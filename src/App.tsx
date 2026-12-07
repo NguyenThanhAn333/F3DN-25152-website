@@ -1,9 +1,11 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { Suspense, lazy, useEffect, useRef, useState } from 'react';
 import { MotionConfig } from 'motion/react';
 import { AppProvider, useAppStore } from './store/appStore';
 import { useLenis } from './hooks/useLenis';
+import { initGlobalLiquidGlassPointer } from './utils/liquidGlassPointer';
 import { AppNavbar } from './components/AppNavbar';
 import { AppFooter } from './components/AppFooter';
+import { AuthModal } from './components/AuthModal';
 import { BackToTopButton } from './components/BackToTopButton';
 import { CommandPalette } from './components/CommandPalette';
 import { ErrorBoundary } from './components/ErrorBoundary';
@@ -15,16 +17,28 @@ import { CommunityPage } from './pages/CommunityPage';
 import { GamesPage } from './pages/GamesPage';
 import { NotFoundPage } from './pages/NotFoundPage';
 
+const TeamHonorGallery = lazy(() =>
+  import('./features/honor/TeamHonorGallery').then((m) => ({ default: m.TeamHonorGallery }))
+);
+const MiniNekoBot = lazy(() =>
+  import('./components/mascot/MiniNekoBot').then((m) => ({ default: m.MiniNekoBot }))
+);
+
 const AppShell: React.FC = () => {
-  const { route, content } = useAppStore();
+  const { route, content, theme, navigate } = useAppStore();
   const [transitioning, setTransitioning] = useState(false);
   const firstRender = useRef(true);
 
-  useLenis(true);
+  useLenis(route !== 'honor');
+
+  useEffect(() => {
+    initGlobalLiquidGlassPointer();
+  }, []);
 
   useEffect(() => {
     const titleMap: Record<typeof route, string> = {
       home: 'FPT 3 Da Nang · FTC #25152',
+      honor: '3D Honor Gallery — FPT 3 Da Nang',
       faq: `${content.nav.faq} — FPT 3 Da Nang`,
       community: `${content.nav.community} — FPT 3 Da Nang`,
       games: `${content.nav.games} — FPT 3 Da Nang`,
@@ -53,16 +67,28 @@ const AppShell: React.FC = () => {
 
         <main id="main-content" className="flex-1">
           <ErrorBoundary key={route}>
-            {route === 'home' && <HomePage />}
-            {route === 'faq' && <FaqPage />}
-            {route === 'community' && <CommunityPage />}
-            {route === 'games' && <GamesPage />}
-            {route === 'not-found' && <NotFoundPage />}
+            <Suspense fallback={<GlobalRouteLoader visible label={content.ui.loading} />}>
+              {route === 'home' && <HomePage />}
+              {route === 'honor' && <TeamHonorGallery onBack={() => navigate('home', 'about')} />}
+              {route === 'faq' && <FaqPage />}
+              {route === 'community' && <CommunityPage />}
+              {route === 'games' && <GamesPage />}
+              {route === 'not-found' && <NotFoundPage />}
+            </Suspense>
           </ErrorBoundary>
         </main>
 
-        <AppFooter />
-        <BackToTopButton />
+        {route !== 'honor' && <AppFooter />}
+        {route !== 'honor' && <BackToTopButton />}
+        {route !== 'honor' && (
+          <Suspense fallback={null}>
+            <div className="fixed left-4 bottom-4 z-40 hidden md:block">
+              <MiniNekoBot theme={theme} />
+            </div>
+          </Suspense>
+        )}
+
+        <AuthModal />
         <CommandPalette />
         <ToastStack />
       </div>

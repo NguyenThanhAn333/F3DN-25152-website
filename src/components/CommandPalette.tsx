@@ -67,6 +67,13 @@ export const CommandPalette: React.FC = () => {
         run: () => closeAnd(() => navigate('home', 'about')),
       },
       {
+        id: 'go-honor',
+        label: '3D Honor Gallery',
+        hint: '#/honor',
+        keywords: 'honor 3d gallery members thanh vien three',
+        run: () => closeAnd(() => navigate('honor')),
+      },
+      {
         id: 'go-achievements',
         label: content.nav.achievements,
         hint: '#achievements',

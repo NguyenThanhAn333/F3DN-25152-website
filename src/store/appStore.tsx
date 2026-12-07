@@ -1,9 +1,18 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { CONTENT } from '../data/content';
-import type { AppRoute, HomeSectionId, Language, LocalizedContent, ThemeMode, ToastItem } from '../types';
+import type {
+  AppRoute,
+  CommunityUser,
+  HomeSectionId,
+  Language,
+  LocalizedContent,
+  ThemeMode,
+  ToastItem,
+} from '../types';
 
 const STORAGE_LANG = 'f3dn_lang';
 const STORAGE_THEME = 'f3dn_theme';
+const STORAGE_USER = 'f3dn_user_v1';
 
 function parseRouteFromHash(): { route: AppRoute; section: HomeSectionId | null } {
   if (typeof window === 'undefined') return { route: 'home', section: null };
@@ -13,6 +22,7 @@ function parseRouteFromHash(): { route: AppRoute; section: HomeSectionId | null 
     return { route: 'home', section: raw };
   }
   const clean = raw.replace(/^\/+/, '').toLowerCase();
+  if (clean === 'honor') return { route: 'honor', section: null };
   if (clean === 'faq') return { route: 'faq', section: null };
   if (clean === 'community') return { route: 'community', section: null };
   if (clean === 'games') return { route: 'games', section: null };
@@ -37,6 +47,13 @@ interface AppContextValue {
   dismissToast: (id: string) => void;
   commandOpen: boolean;
   setCommandOpen: React.Dispatch<React.SetStateAction<boolean>>;
+  user: CommunityUser | null;
+  authModalOpen: boolean;
+  setAuthModalOpen: React.Dispatch<React.SetStateAction<boolean>>;
+  signIn: (username: string, displayName: string, password?: string) => Promise<void>;
+  continueAsGuest: () => void;
+  signOut: () => Promise<void>;
+  visitorCount: number | null;
 }
 
 const AppContext = createContext<AppContextValue | null>(null);
@@ -44,14 +61,22 @@ const AppContext = createContext<AppContextValue | null>(null);
 export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [lang, setLangState] = useState<Language>(() => {
     if (typeof window === 'undefined') return 'Vietnamese';
-    const saved = window.localStorage.getItem(STORAGE_LANG);
-    return saved === 'English' ? 'English' : 'Vietnamese';
+    return window.localStorage.getItem(STORAGE_LANG) === 'English' ? 'English' : 'Vietnamese';
   });
 
   const [theme, setThemeState] = useState<ThemeMode>(() => {
     if (typeof window === 'undefined') return 'dark';
-    const saved = window.localStorage.getItem(STORAGE_THEME);
-    return saved === 'light' ? 'light' : 'dark';
+    return window.localStorage.getItem(STORAGE_THEME) === 'light' ? 'light' : 'dark';
+  });
+
+  const [user, setUser] = useState<CommunityUser | null>(() => {
+    if (typeof window === 'undefined') return null;
+    try {
+      const saved = window.localStorage.getItem(STORAGE_USER);
+      return saved ? (JSON.parse(saved) as CommunityUser) : null;
+    } catch {
+      return null;
+    }
   });
 
   const initial = parseRouteFromHash();
@@ -59,6 +84,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [activeSection, setActiveSection] = useState<HomeSectionId>(initial.section ?? 'home');
   const [toasts, setToasts] = useState<ToastItem[]>([]);
   const [commandOpen, setCommandOpen] = useState(false);
+  const [authModalOpen, setAuthModalOpen] = useState(false);
+  const [visitorCount, setVisitorCount] = useState<number | null>(null);
 
   const pushToast = useCallback((toast: Omit<ToastItem, 'id'>) => {
     const id = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
@@ -95,6 +122,75 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     });
   }, []);
 
+  // Sync optional Vercel API session & visitor metrics (zero-error fallback when offline)
+  useEffect(() => {
+    fetch('/api/metrics/visit', { method: 'POST' })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data: { visitors?: number } | null) => {
+        if (data && typeof data.visitors === 'number') setVisitorCount(data.visitors);
+      })
+      .catch(() => {});
+
+    fetch('/api/auth/me')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data: { user?: CommunityUser | null } | null) => {
+        if (data?.user) {
+          setUser(data.user);
+          window.localStorage.setItem(STORAGE_USER, JSON.stringify(data.user));
+        }
+      })
+      .catch(() => {});
+  }, []);
+
+  const signIn = useCallback(async (username: string, displayName: string, password?: string) => {
+    const cleanUser = username.trim().toLowerCase().replace(/[^a-z0-9._-]/g, '') || 'member';
+    const cleanName = displayName.trim() || cleanUser;
+    let nextUser: CommunityUser = {
+      id: `u_${cleanUser}`,
+      username: cleanUser,
+      displayName: cleanName,
+      role: 'member',
+    };
+    try {
+      const res = await fetch('/api/auth/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username: cleanUser, displayName: cleanName, password: password ?? '' }),
+      });
+      if (res.ok) {
+        const data = (await res.json()) as { user?: CommunityUser };
+        if (data.user) nextUser = data.user;
+      }
+    } catch {
+      // Offline / static hosting fallback
+    }
+    setUser(nextUser);
+    window.localStorage.setItem(STORAGE_USER, JSON.stringify(nextUser));
+    setAuthModalOpen(false);
+  }, []);
+
+  const continueAsGuest = useCallback(() => {
+    const guest: CommunityUser = {
+      id: `guest_${Math.random().toString(36).slice(2, 6)}`,
+      username: 'guest',
+      displayName: lang === 'Vietnamese' ? 'Khách F3DN' : 'F3DN Guest',
+      role: 'guest',
+    };
+    setUser(guest);
+    window.localStorage.setItem(STORAGE_USER, JSON.stringify(guest));
+    setAuthModalOpen(false);
+  }, [lang]);
+
+  const signOut = useCallback(async () => {
+    try {
+      await fetch('/api/auth/logout', { method: 'POST' });
+    } catch {
+      // Ignore
+    }
+    setUser(null);
+    window.localStorage.removeItem(STORAGE_USER);
+  }, []);
+
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', theme);
   }, [theme]);
@@ -106,11 +202,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const scrollToSection = useCallback((section: HomeSectionId) => {
     window.requestAnimationFrame(() => {
       const el = document.getElementById(section);
-      if (el) {
-        el.scrollIntoView({ behavior: 'smooth', block: 'start' });
-      } else {
-        window.scrollTo({ top: 0, behavior: 'smooth' });
-      }
+      if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      else window.scrollTo({ top: 0, behavior: 'smooth' });
     });
   }, []);
 
@@ -121,15 +214,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         const targetSection = section ?? 'home';
         setActiveSection(targetSection);
         const hash = targetSection === 'home' ? '#home' : `#${targetSection}`;
-        if (window.location.hash !== hash) {
-          window.history.pushState(null, '', hash);
-        }
+        if (window.location.hash !== hash) window.history.pushState(null, '', hash);
         window.setTimeout(() => scrollToSection(targetSection), 40);
       } else {
         const hash = `#/${nextRoute}`;
-        if (window.location.hash !== hash) {
-          window.history.pushState(null, '', hash);
-        }
+        if (window.location.hash !== hash) window.history.pushState(null, '', hash);
         window.scrollTo({ top: 0, behavior: 'smooth' });
       }
     },
@@ -171,6 +260,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       dismissToast,
       commandOpen,
       setCommandOpen,
+      user,
+      authModalOpen,
+      setAuthModalOpen,
+      signIn,
+      continueAsGuest,
+      signOut,
+      visitorCount,
     }),
     [
       lang,
@@ -187,6 +283,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       pushToast,
       dismissToast,
       commandOpen,
+      user,
+      authModalOpen,
+      signIn,
+      continueAsGuest,
+      signOut,
+      visitorCount,
     ]
   );
 

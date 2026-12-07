@@ -1,7 +1,42 @@
 export type Language = 'Vietnamese' | 'English';
 export type ThemeMode = 'dark' | 'light';
-export type AppRoute = 'home' | 'faq' | 'community' | 'games' | 'not-found';
+export type AppRoute = 'home' | 'honor' | 'faq' | 'community' | 'games' | 'not-found';
 export type HomeSectionId = 'home' | 'about' | 'achievements' | 'contact';
+
+export interface CommunityUser {
+  id: string;
+  username: string;
+  displayName: string;
+  role: 'member' | 'guest';
+}
+
+export interface CommunityComment {
+  id: string;
+  author: string;
+  body: string;
+  createdAt: string;
+}
+
+export interface CommunityPost {
+  id: string;
+  title: string;
+  body: string;
+  author: string;
+  authorHandle: string;
+  tags: string[];
+  votes: number;
+  voted?: boolean;
+  bookmarked?: boolean;
+  comments: CommunityComment[];
+  createdAt: string;
+}
+
+export interface ChatMessage {
+  id: string;
+  author: string;
+  body: string;
+  createdAt: string;
+}
 
 export interface ToastItem {
   id: string;

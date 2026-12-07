@@ -1,7 +1,11 @@
 {
   "rewrites": [
     {
-      "source": "/((?!Images/|assets/|favicon).*)",
+      "source": "/api/(.*)",
+      "destination": "/api/index.ts"
+    },
+    {
+      "source": "/((?!api/|Images/|assets/|favicon).*)",
       "destination": "/index.html"
     }
   ]

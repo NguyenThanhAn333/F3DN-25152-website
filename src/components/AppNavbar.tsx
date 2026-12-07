@@ -15,6 +15,9 @@ export const AppNavbar: React.FC = () => {
     activeSection,
     navigate,
     setCommandOpen,
+    user,
+    setAuthModalOpen,
+    signOut,
   } = useAppStore();
   const [mobileOpen, setMobileOpen] = useState(false);
 
@@ -27,6 +30,7 @@ export const AppNavbar: React.FC = () => {
   }> = [
     { key: 'home', label: content.nav.home, targetRoute: 'home', section: 'home', active: route === 'home' && activeSection === 'home' },
     { key: 'about', label: content.nav.about, targetRoute: 'home', section: 'about', active: route === 'home' && activeSection === 'about' },
+    { key: 'honor', label: '3D Honor', targetRoute: 'honor', active: route === 'honor' },
     { key: 'achievements', label: content.nav.achievements, targetRoute: 'home', section: 'achievements', active: route === 'home' && activeSection === 'achievements' },
     { key: 'contact', label: content.nav.contact, targetRoute: 'home', section: 'contact', active: route === 'home' && activeSection === 'contact' },
     { key: 'faq', label: content.nav.faq, targetRoute: 'faq', active: route === 'faq' },
@@ -92,8 +96,22 @@ export const AppNavbar: React.FC = () => {
           ))}
         </nav>
 
-        {/* Controls: Command Palette, Theme, Lang, Mobile Menu */}
+        {/* Controls: Command Palette, Auth, Theme, Lang, Mobile Menu */}
         <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => (user ? signOut() : setAuthModalOpen(true))}
+            className="hidden md:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold border cursor-pointer transition"
+            style={{
+              background: user ? 'var(--accent-soft)' : 'var(--bg-glass)',
+              borderColor: 'var(--line)',
+              color: 'var(--fg)',
+            }}
+            title={user ? (lang === 'Vietnamese' ? 'Bấm để đăng xuất' : 'Click to sign out') : undefined}
+          >
+            <span>{user ? `@${user.username}` : lang === 'Vietnamese' ? 'Đăng nhập' : 'Sign in'}</span>
+          </button>
+
           <button
             type="button"
             onClick={() => setCommandOpen(true)}

@@ -70,11 +70,29 @@ img {
 }
 
 .f3-surface {
+  position: relative;
   background: var(--bg-glass);
   border: 1px solid var(--line);
   backdrop-filter: blur(18px);
   -webkit-backdrop-filter: blur(18px);
   box-shadow: var(--shadow-1);
+}
+
+.f3-surface[data-lg-hover='true'] {
+  background-image: radial-gradient(
+    260px circle at var(--lg-x, 50%) var(--lg-y, 50%),
+    rgba(240, 236, 221, 0.11),
+    transparent 65%
+  );
+  border-color: var(--line-strong);
+}
+
+html[data-theme='light'] .f3-surface[data-lg-hover='true'] {
+  background-image: radial-gradient(
+    260px circle at var(--lg-x, 50%) var(--lg-y, 50%),
+    rgba(139, 163, 197, 0.22),
+    transparent 65%
+  );
 }
 
 .f3-btn {

@@ -7,7 +7,7 @@ import { Reveal } from '../ui/Reveal';
 import { ScrollFillText } from '../ui/ScrollFillText';
 
 export const AboutSection: React.FC = () => {
-  const { content } = useAppStore();
+  const { content, navigate, lang } = useAppStore();
   const [selectedMember, setSelectedMember] = useState<TeamMember | null>(null);
 
   const paragraphs = useMemo(
@@ -104,13 +104,24 @@ export const AboutSection: React.FC = () => {
 
         {/* Team Members Board */}
         <div className="space-y-10">
-          <Reveal className="text-center space-y-1.5">
+          <Reveal className="text-center space-y-2.5">
             <h3 className="f3-display m-0" style={{ fontSize: 'var(--text-2xl)' }}>
               {content.about.membersTitle}
             </h3>
             <p className="text-sm m-0" style={{ color: 'var(--fg-muted)' }}>
               {content.about.membersSubtitle}
             </p>
+            <div className="pt-1">
+              <button
+                type="button"
+                onClick={() => navigate('honor')}
+                className="f3-btn f3-btn-primary text-xs"
+              >
+                {lang === 'Vietnamese'
+                  ? '✦ Mở Phòng trưng bày 3D (Honor Gallery)'
+                  : '✦ Open 3D Honor Gallery'}
+              </button>
+            </div>
           </Reveal>
 
           {leaders.length > 0 && (

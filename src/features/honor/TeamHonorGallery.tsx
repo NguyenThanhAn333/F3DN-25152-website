@@ -5,19 +5,24 @@ import { useAppStore } from '../../store/appStore';
 import type { TeamMember } from '../../types';
 
 interface TeamHonorGalleryProps {
-  mode?: 'fullscreen' | 'embedded';
+  mode?: 'fullscreen' | 'embedded' | 'scroll-pinned';
+  scrollProgressRef?: React.MutableRefObject<number>;
+  onJumpToMemberIndex?: (idx: number) => void;
   onBack?: () => void;
   onExpandFullscreen?: () => void;
 }
 
 export const TeamHonorGallery: React.FC<TeamHonorGalleryProps> = ({
   mode = 'fullscreen',
+  scrollProgressRef,
+  onJumpToMemberIndex,
   onBack,
   onExpandFullscreen,
 }) => {
   const { content, theme, lang } = useAppStore();
   const mountRef = useRef<HTMLDivElement>(null);
   const isEmbedded = mode === 'embedded';
+  const isScrollPinned = mode === 'scroll-pinned';
 
   const members = useMemo(
     () => content.members.filter((m) => m.name.trim() !== '' && m.role.trim() !== ''),
@@ -25,6 +30,7 @@ export const TeamHonorGallery: React.FC<TeamHonorGalleryProps> = ({
   );
 
   const [activeIdx, setActiveIdx] = useState(0);
+  const [progressPct, setProgressPct] = useState(0);
   const [inspecting, setInspecting] = useState<TeamMember | null>(null);
   const [webglError, setWebglError] = useState(false);
 
@@ -40,15 +46,20 @@ export const TeamHonorGallery: React.FC<TeamHonorGalleryProps> = ({
   }, [inspecting]);
 
   const jumpToMember = (nextIdx: number) => {
-    const normalized = ((nextIdx % members.length) + members.length) % members.length;
-    targetIdxRef.current = normalized;
+    const clamped = isScrollPinned
+      ? Math.max(0, Math.min(members.length - 1, nextIdx))
+      : ((nextIdx % members.length) + members.length) % members.length;
+    targetIdxRef.current = clamped;
     autoRotateRef.current = false;
     pausedUntilRef.current = Date.now() + 3800;
-    setActiveIdx(normalized);
+    setActiveIdx(clamped);
+    if (isScrollPinned && onJumpToMemberIndex) {
+      onJumpToMemberIndex(clamped);
+    }
   };
 
   useEffect(() => {
-    if (isEmbedded && !inspecting) return undefined;
+    if ((isEmbedded || isScrollPinned) && !inspecting) return undefined;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'ArrowRight') {
         jumpToMember(targetIdxRef.current + 1);
@@ -61,7 +72,7 @@ export const TeamHonorGallery: React.FC<TeamHonorGalleryProps> = ({
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [inspecting, isEmbedded, members.length, onBack]);
+  }, [inspecting, isEmbedded, isScrollPinned, members.length, onBack]);
 
   useEffect(() => {
     const container = mountRef.current;
@@ -292,7 +303,7 @@ export const TeamHonorGallery: React.FC<TeamHonorGalleryProps> = ({
 
     let wheelLock = 0;
     const onWheel = (e: WheelEvent) => {
-      if (isEmbedded) return; // Don't hijack vertical page scrolling when embedded
+      if (isEmbedded || isScrollPinned) return;
       e.preventDefault();
       const now = Date.now();
       if (now - wheelLock < 200) return;
@@ -316,7 +327,7 @@ export const TeamHonorGallery: React.FC<TeamHonorGalleryProps> = ({
     renderer.domElement.addEventListener('pointerleave', onPointerLeave);
     window.addEventListener('pointermove', onPointerMove);
     window.addEventListener('pointerup', onPointerUp);
-    if (!isEmbedded) {
+    if (!isEmbedded && !isScrollPinned) {
       renderer.domElement.addEventListener('wheel', onWheel, { passive: false });
     }
 
@@ -333,35 +344,57 @@ export const TeamHonorGallery: React.FC<TeamHonorGalleryProps> = ({
     camera.lookAt(0, 2.0, RADIUS - 1.5);
 
     const stepRad = (Math.PI * 2) / members.length;
+    const totalScrollAngle = ((members.length - 1) / members.length) * Math.PI * 2;
     const prefersReduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     let rafId = 0;
     let lastTime = performance.now();
+    let lastReportedPct = -1;
 
     const animate = (now: number) => {
       rafId = window.requestAnimationFrame(animate);
       const dt = Math.min(0.05, Math.max(0.001, (now - lastTime) / 1000));
       lastTime = now;
 
-      if (!autoRotateRef.current && Date.now() >= pausedUntilRef.current && !dragging) {
-        autoRotateRef.current = true;
-      }
+      if (isScrollPinned && scrollProgressRef) {
+        // Scroll-locked progression across Member 1 -> Member N
+        const p = Math.max(0, Math.min(1, scrollProgressRef.current));
+        const desired = -p * totalScrollAngle;
+        currentAngleRef.current += (desired - currentAngleRef.current) * 0.14;
 
-      if (autoRotateRef.current && !hoveringRef.current && !inspectingRef.current && !prefersReduced) {
-        // Gentle slow continuous orbit (~0.11 rad/s ≈ 57s per full revolution)
-        currentAngleRef.current -= 0.11 * dt;
-        const frontIdx =
-          ((Math.round(-currentAngleRef.current / stepRad) % members.length) + members.length) %
-          members.length;
+        const frontIdx = Math.max(
+          0,
+          Math.min(members.length - 1, Math.round(p * (members.length - 1)))
+        );
         if (frontIdx !== targetIdxRef.current) {
           targetIdxRef.current = frontIdx;
           setActiveIdx(frontIdx);
         }
+        const pct = Math.round(p * 100);
+        if (pct !== lastReportedPct) {
+          lastReportedPct = pct;
+          setProgressPct(pct);
+        }
       } else {
-        const desired = -(targetIdxRef.current / members.length) * Math.PI * 2;
-        let delta = (desired - currentAngleRef.current) % (Math.PI * 2);
-        if (delta > Math.PI) delta -= Math.PI * 2;
-        if (delta < -Math.PI) delta += Math.PI * 2;
-        currentAngleRef.current += delta * 0.085;
+        if (!autoRotateRef.current && Date.now() >= pausedUntilRef.current && !dragging) {
+          autoRotateRef.current = true;
+        }
+
+        if (autoRotateRef.current && !hoveringRef.current && !inspectingRef.current && !prefersReduced) {
+          currentAngleRef.current -= 0.11 * dt;
+          const frontIdx =
+            ((Math.round(-currentAngleRef.current / stepRad) % members.length) + members.length) %
+            members.length;
+          if (frontIdx !== targetIdxRef.current) {
+            targetIdxRef.current = frontIdx;
+            setActiveIdx(frontIdx);
+          }
+        } else {
+          const desired = -(targetIdxRef.current / members.length) * Math.PI * 2;
+          let delta = (desired - currentAngleRef.current) % (Math.PI * 2);
+          if (delta > Math.PI) delta -= Math.PI * 2;
+          if (delta < -Math.PI) delta += Math.PI * 2;
+          currentAngleRef.current += delta * 0.085;
+        }
       }
 
       carousel.rotation.y = currentAngleRef.current;
@@ -381,7 +414,7 @@ export const TeamHonorGallery: React.FC<TeamHonorGalleryProps> = ({
       renderer.domElement.removeEventListener('pointerleave', onPointerLeave);
       window.removeEventListener('pointermove', onPointerMove);
       window.removeEventListener('pointerup', onPointerUp);
-      if (!isEmbedded) {
+      if (!isEmbedded && !isScrollPinned) {
         renderer.domElement.removeEventListener('wheel', onWheel);
       }
       window.removeEventListener('resize', onResize);
@@ -392,25 +425,30 @@ export const TeamHonorGallery: React.FC<TeamHonorGalleryProps> = ({
       moteGeo.dispose();
       renderer.dispose();
     };
-  }, [isEmbedded, members, theme]);
+  }, [isEmbedded, isScrollPinned, members, scrollProgressRef, theme]);
 
   const activeMember = members[activeIdx];
+  const isInSection = isEmbedded || isScrollPinned;
 
   return (
     <div
       className={
-        isEmbedded
-          ? 'relative w-full rounded-3xl overflow-hidden border'
-          : 'relative w-full min-h-screen overflow-hidden'
+        isScrollPinned
+          ? 'relative w-full h-full overflow-hidden'
+          : isEmbedded
+            ? 'relative w-full rounded-3xl overflow-hidden border'
+            : 'relative w-full min-h-screen overflow-hidden'
       }
       style={
-        isEmbedded
-          ? {
-              borderColor: 'var(--line-strong)',
-              background: 'var(--bg)',
-              boxShadow: 'var(--shadow-2)',
-            }
-          : { paddingTop: 'var(--nav-h)', background: 'var(--bg)' }
+        isScrollPinned
+          ? { background: 'var(--bg)' }
+          : isEmbedded
+            ? {
+                borderColor: 'var(--line-strong)',
+                background: 'var(--bg)',
+                boxShadow: 'var(--shadow-2)',
+              }
+            : { paddingTop: 'var(--nav-h)', background: 'var(--bg)' }
       }
     >
       {/* 3D Canvas */}
@@ -418,9 +456,11 @@ export const TeamHonorGallery: React.FC<TeamHonorGalleryProps> = ({
         <div
           ref={mountRef}
           className={
-            isEmbedded
-              ? 'w-full h-[500px] sm:h-[580px] cursor-grab active:cursor-grabbing'
-              : 'w-full h-[calc(100vh-var(--nav-h))] cursor-grab active:cursor-grabbing'
+            isScrollPinned
+              ? 'w-full h-full cursor-grab active:cursor-grabbing'
+              : isEmbedded
+                ? 'w-full h-[500px] sm:h-[580px] cursor-grab active:cursor-grabbing'
+                : 'w-full h-[calc(100vh-var(--nav-h))] cursor-grab active:cursor-grabbing'
           }
         />
       ) : (
@@ -435,25 +475,31 @@ export const TeamHonorGallery: React.FC<TeamHonorGalleryProps> = ({
       {/* Top HUD */}
       <div
         className={
-          isEmbedded
-            ? 'pointer-events-none absolute top-4 left-4 right-4 z-20 flex items-center justify-between gap-3'
+          isInSection
+            ? 'pointer-events-none absolute top-4 left-4 right-4 z-20'
             : 'pointer-events-none fixed left-0 right-0 z-20 px-4 sm:px-8'
         }
-        style={isEmbedded ? undefined : { top: 'calc(var(--nav-h) + 16px)' }}
+        style={isInSection ? undefined : { top: 'calc(var(--nav-h) + 16px)' }}
       >
-        <div className={isEmbedded ? 'flex items-center justify-between w-full gap-3' : 'f3-container flex items-center justify-between gap-3'}>
+        <div className="f3-container flex items-center justify-between gap-3">
           <div className="pointer-events-auto f3-surface rounded-full px-3.5 py-1.5 flex items-center gap-2.5">
             <span className="font-mono text-xs" style={{ color: 'var(--accent)' }}>
-              3D TEAM STAGE
+              {isScrollPinned
+                ? `${String(activeIdx + 1).padStart(2, '0')} / ${String(members.length).padStart(2, '0')}`
+                : '3D TEAM STAGE'}
             </span>
             <span className="text-xs hidden sm:inline" style={{ color: 'var(--fg-muted)' }}>
-              {lang === 'Vietnamese'
-                ? 'Kéo ngang hoặc bấm vào khung ảnh 3D'
-                : 'Drag horizontally or click any 3D frame'}
+              {isScrollPinned
+                ? lang === 'Vietnamese'
+                  ? 'Cuộn xuống để lần lượt xem hết các thành viên F3DN'
+                  : 'Scroll down to explore every F3DN member'
+                : lang === 'Vietnamese'
+                  ? 'Kéo ngang hoặc bấm vào khung ảnh 3D'
+                  : 'Drag horizontally or click any 3D frame'}
             </span>
           </div>
 
-          {isEmbedded && onExpandFullscreen ? (
+          {isInSection && onExpandFullscreen ? (
             <button
               type="button"
               onClick={onExpandFullscreen}
@@ -469,45 +515,60 @@ export const TeamHonorGallery: React.FC<TeamHonorGalleryProps> = ({
         </div>
       </div>
 
-      {/* Bottom Carousel Controls */}
+      {/* Bottom Carousel Controls + Scroll Progress Bar */}
       {activeMember && (
         <div
           className={
-            isEmbedded
-              ? 'pointer-events-none absolute bottom-4 left-4 right-4 z-20'
+            isInSection
+              ? 'pointer-events-none absolute bottom-5 left-4 right-4 z-20'
               : 'pointer-events-none fixed bottom-6 left-0 right-0 z-20 px-4'
           }
         >
-          <div className="pointer-events-auto f3-surface max-w-lg mx-auto rounded-full px-3.5 py-2 flex items-center justify-between gap-3">
-            <button
-              type="button"
-              onClick={() => jumpToMember(targetIdxRef.current - 1)}
-              className="f3-btn f3-btn-line text-xs px-3 py-1.5"
-              aria-label="Previous member"
-            >
-              ←
-            </button>
+          <div className="pointer-events-auto f3-surface max-w-lg mx-auto rounded-3xl px-4 py-2.5 space-y-2">
+            <div className="flex items-center justify-between gap-3">
+              <button
+                type="button"
+                onClick={() => jumpToMember(targetIdxRef.current - 1)}
+                className="f3-btn f3-btn-line text-xs px-3 py-1.5"
+                aria-label="Previous member"
+              >
+                ←
+              </button>
 
-            <button
-              type="button"
-              onClick={() => setInspecting(activeMember)}
-              className="flex-1 min-w-0 border-0 bg-transparent text-center cursor-pointer px-2"
-              style={{ color: 'var(--fg)' }}
-            >
-              <div className="text-sm font-bold truncate">{activeMember.name}</div>
-              <div className="font-mono text-[11px] truncate" style={{ color: 'var(--fg-faint)' }}>
-                {activeMember.role} · {activeIdx + 1}/{members.length}
+              <button
+                type="button"
+                onClick={() => setInspecting(activeMember)}
+                className="flex-1 min-w-0 border-0 bg-transparent text-center cursor-pointer px-2"
+                style={{ color: 'var(--fg)' }}
+              >
+                <div className="text-sm font-bold truncate">{activeMember.name}</div>
+                <div className="font-mono text-[11px] truncate" style={{ color: 'var(--fg-faint)' }}>
+                  {activeMember.role} · {activeIdx + 1}/{members.length}
+                </div>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => jumpToMember(targetIdxRef.current + 1)}
+                className="f3-btn f3-btn-line text-xs px-3 py-1.5"
+                aria-label="Next member"
+              >
+                →
+              </button>
+            </div>
+
+            {isScrollPinned && (
+              <div
+                className="h-1 w-full rounded-full overflow-hidden"
+                style={{ background: 'var(--line)' }}
+                aria-label="Team gallery scroll progress"
+              >
+                <div
+                  className="h-full rounded-full transition-[width] duration-100"
+                  style={{ width: `${progressPct}%`, background: 'var(--accent)' }}
+                />
               </div>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => jumpToMember(targetIdxRef.current + 1)}
-              className="f3-btn f3-btn-line text-xs px-3 py-1.5"
-              aria-label="Next member"
-            >
-              →
-            </button>
+            )}
           </div>
         </div>
       )}

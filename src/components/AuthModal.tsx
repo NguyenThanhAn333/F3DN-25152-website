@@ -6,16 +6,26 @@ type FieldKey = 'username' | 'email' | 'password' | 'terms';
 
 export const AuthModal: React.FC = () => {
   const { authModalOpen, setAuthModalOpen, signIn, continueAsGuest, lang, pushToast } = useAppStore();
+  const [mode, setMode] = useState<'signin' | 'signup'>('signin');
+
+  // Shared fields
   const [username, setUsername] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [agreed, setAgreed] = useState(false);
-  const [showPass, setShowPass] = useState(false);
+
+  // Focus & visibility
+  const [emailFocused, setEmailFocused] = useState(false);
   const [passFocused, setPassFocused] = useState(false);
+  const [showPass, setShowPass] = useState(false);
+
+  // Validation & 3-stage morphing submit (idle -> busy spinner -> green checkmark)
   const [tried, setTried] = useState(false);
   const [listedErrors, setListedErrors] = useState<FieldKey[]>([]);
+  const [signInErr, setSignInErr] = useState<string>('');
+  const [signInErrField, setSignInErrField] = useState<'email' | 'password' | null>(null);
   const [shakeTick, setShakeTick] = useState(0);
-  const [doneOk, setDoneOk] = useState(false);
+  const [submitState, setSubmitState] = useState<'idle' | 'busy' | 'ok'>('idle');
 
   const userRef = useRef<HTMLInputElement>(null);
   const emailRef = useRef<HTMLInputElement>(null);
@@ -50,12 +60,12 @@ export const AuthModal: React.FC = () => {
   const valid = {
     username: username.trim().length >= 2,
     email: /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email.trim()),
-    password: rules.every((r) => r.ok),
+    password: mode === 'signin' ? password.length >= 4 : rules.every((r) => r.ok),
     terms: agreed,
   };
 
-  const currentBad = (['username', 'email', 'password', 'terms'] as FieldKey[]).filter((k) => !valid[k]);
-  const ready = currentBad.length === 0;
+  const signupBad = (['username', 'email', 'password', 'terms'] as FieldKey[]).filter((k) => !valid[k]);
+  const ready = mode === 'signin' ? valid.email && valid.password : signupBad.length === 0;
 
   const fieldMeta: Record<FieldKey, { label: string; err: string }> = {
     username: {
@@ -64,7 +74,7 @@ export const AuthModal: React.FC = () => {
     },
     email: {
       label: 'Email',
-      err: isVi ? 'Email chưa đúng định dạng (vd: ten@fpt.edu.vn)' : 'That does not look like a valid email',
+      err: isVi ? 'Email chưa đúng định dạng (vd: ten@fpt.edu.vn)' : 'Check your email address',
     },
     password: {
       label: isVi ? 'Mật khẩu' : 'Password',
@@ -74,6 +84,15 @@ export const AuthModal: React.FC = () => {
       label: isVi ? 'Quy tắc cộng đồng' : 'Community terms',
       err: isVi ? 'Vui lòng đồng ý quy tắc Cộng đồng F3DN' : 'Please agree to the F3DN terms',
     },
+  };
+
+  const switchMode = (next: 'signin' | 'signup') => {
+    setMode(next);
+    setTried(false);
+    setListedErrors([]);
+    setSignInErr('');
+    setSignInErrField(null);
+    setSubmitState('idle');
   };
 
   const focusField = (key: FieldKey) => {
@@ -86,30 +105,60 @@ export const AuthModal: React.FC = () => {
     map[key]?.focus({ preventScroll: false });
   };
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  const completeAuth = (handle: string) => {
+    setSubmitState('busy');
+    window.setTimeout(() => {
+      setSubmitState('ok');
+      window.setTimeout(async () => {
+        await signIn(handle, handle, password);
+        pushToast({
+          title: isVi ? 'Đăng nhập thành công' : 'Signed in successfully',
+          message: `@${handle.trim().toLowerCase()}`,
+          type: 'success',
+        });
+        setSubmitState('idle');
+        setPassword('');
+        setTried(false);
+      }, 750);
+    }, 520);
+  };
+
+  const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (doneOk) return;
-    setTried(true);
-    if (currentBad.length > 0) {
-      setListedErrors(currentBad);
-      setShakeTick((t) => t + 1);
-      window.setTimeout(() => focusField(currentBad[0]), 160);
+    if (submitState !== 'idle') return;
+
+    if (mode === 'signin') {
+      setSignInErr('');
+      setSignInErrField(null);
+      if (!valid.email) {
+        setSignInErrField('email');
+        setSignInErr(fieldMeta.email.err);
+        setShakeTick((t) => t + 1);
+        emailRef.current?.focus();
+        return;
+      }
+      if (!valid.password) {
+        setSignInErrField('password');
+        setSignInErr(isVi ? 'Mật khẩu cần ít nhất 4 ký tự' : 'Password must be at least 4 characters');
+        setShakeTick((t) => t + 1);
+        passRef.current?.focus();
+        return;
+      }
+      const handle = email.split('@')[0] || 'member';
+      completeAuth(handle);
       return;
     }
 
+    // Signup validation (Lucian #244 + #404)
+    setTried(true);
+    if (signupBad.length > 0) {
+      setListedErrors(signupBad);
+      setShakeTick((t) => t + 1);
+      window.setTimeout(() => focusField(signupBad[0]), 160);
+      return;
+    }
     setListedErrors([]);
-    setDoneOk(true);
-    window.setTimeout(async () => {
-      await signIn(username, username, password);
-      pushToast({
-        title: isVi ? 'Đăng nhập thành công' : 'Signed in successfully',
-        message: `@${username.trim().toLowerCase()}`,
-        type: 'success',
-      });
-      setDoneOk(false);
-      setPassword('');
-      setTried(false);
-    }, 850);
+    completeAuth(username.trim());
   };
 
   return (
@@ -129,15 +178,22 @@ export const AuthModal: React.FC = () => {
             exit={{ opacity: 0, scale: 0.95, y: 8 }}
             onClick={(e) => e.stopPropagation()}
             className={`f3-surface f3-u404 f3-u244 rounded-3xl p-6 sm:p-7 max-w-md w-full space-y-4 ${
-              tried && currentBad.length > 0 ? 'is-err' : ''
+              mode === 'signup' && tried && signupBad.length > 0 ? 'is-err' : ''
             }`}
             data-lv={strength}
           >
+            {/* Header */}
             <div className="flex items-start justify-between gap-3">
               <div>
                 <p className="f3-eyebrow m-0">F3DN · #25152</p>
                 <h2 className="f3-display text-3xl mt-1 mb-0">
-                  {isVi ? 'Tham gia Cộng đồng' : 'Join F3DN Community'}
+                  {mode === 'signin'
+                    ? isVi
+                      ? 'Đăng nhập F3DN'
+                      : 'Sign in to F3DN'
+                    : isVi
+                      ? 'Tạo tài khoản mới'
+                      : 'Create F3DN Account'}
                 </h2>
               </div>
               <button
@@ -151,112 +207,186 @@ export const AuthModal: React.FC = () => {
               </button>
             </div>
 
-            {/* Lucian #244 Collapsible Error Summary Banner */}
-            <div className="f3-u244-sm" role="alert">
-              <div>
-                <div className="f3-u244-sb">
-                  <b>
-                    <i aria-hidden="true">!</i>
-                    <span>
-                      {isVi
-                        ? `${currentBad.length} mục cần kiểm tra lại`
-                        : `${currentBad.length} fields need attention`}
-                    </span>
-                  </b>
-                  <ul>
-                    {listedErrors.map((key) => {
-                      const isFixed = !currentBad.includes(key);
-                      return (
-                        <li key={key} className={isFixed ? 'is-fixed' : ''}>
-                          <button type="button" onClick={() => focusField(key)}>
-                            {fieldMeta[key].label}
-                          </button>
-                        </li>
-                      );
-                    })}
-                  </ul>
-                </div>
-              </div>
+            {/* Sign in / Sign up Mode Switcher */}
+            <div
+              className="grid grid-cols-2 rounded-full p-1 border"
+              style={{ background: 'var(--bg-raised)', borderColor: 'var(--line)' }}
+            >
+              {(['signin', 'signup'] as const).map((m) => {
+                const active = mode === m;
+                return (
+                  <button
+                    key={m}
+                    type="button"
+                    onClick={() => switchMode(m)}
+                    className="py-1.5 rounded-full text-xs font-semibold border-0 cursor-pointer transition"
+                    style={{
+                      background: active ? 'var(--accent-fill)' : 'transparent',
+                      color: active ? 'var(--on-accent)' : 'var(--fg-muted)',
+                    }}
+                  >
+                    {m === 'signin'
+                      ? isVi
+                        ? 'Đăng nhập'
+                        : 'Sign in'
+                      : isVi
+                        ? 'Đăng ký'
+                        : 'Sign up'}
+                  </button>
+                );
+              })}
             </div>
 
-            <form onSubmit={handleSubmit} noValidate className="space-y-3.5">
-              {/* Username */}
-              <div
-                key={`u-${shakeTick}`}
-                className={`f3-u244-fd ${tried && !valid.username ? 'is-bad is-shake' : ''} ${
-                  valid.username && username ? 'is-good' : ''
-                }`}
-              >
-                <label className="text-xs font-semibold block mb-1" style={{ color: 'var(--fg-muted)' }}>
-                  {fieldMeta.username.label}
-                </label>
-                <div className="f3-u244-bx">
-                  <input
-                    ref={userRef}
-                    type="text"
-                    value={username}
-                    onChange={(e) => setUsername(e.target.value)}
-                    placeholder="f3dn_builder"
-                    className="f3-u244-in"
-                  />
-                  <span className="f3-u244-ok" aria-hidden="true" />
-                </div>
-                <div className="f3-u244-ms">
-                  <div>
-                    <span>{fieldMeta.username.err}</span>
+            {/* Lucian #244 Error Summary Banner (Signup) */}
+            {mode === 'signup' && (
+              <div className="f3-u244-sm" role="alert">
+                <div>
+                  <div className="f3-u244-sb">
+                    <b>
+                      <i aria-hidden="true">!</i>
+                      <span>
+                        {isVi
+                          ? `${signupBad.length} mục cần kiểm tra lại`
+                          : `${signupBad.length} fields need attention`}
+                      </span>
+                    </b>
+                    <ul>
+                      {listedErrors.map((key) => {
+                        const isFixed = !signupBad.includes(key);
+                        return (
+                          <li key={key} className={isFixed ? 'is-fixed' : ''}>
+                            <button type="button" onClick={() => focusField(key)}>
+                              {fieldMeta[key].label}
+                            </button>
+                          </li>
+                        );
+                      })}
+                    </ul>
                   </div>
                 </div>
               </div>
+            )}
 
-              {/* Email */}
-              <div
-                key={`e-${shakeTick}`}
-                className={`f3-u244-fd ${tried && !valid.email ? 'is-bad is-shake' : ''} ${
-                  valid.email && email ? 'is-good' : ''
-                }`}
-              >
-                <label className="text-xs font-semibold block mb-1" style={{ color: 'var(--fg-muted)' }}>
-                  Email
-                </label>
-                <div className="f3-u244-bx">
+            <form onSubmit={handleSubmit} noValidate className="space-y-3.5">
+              {/* Username (Signup only) */}
+              {mode === 'signup' && (
+                <div
+                  key={`u-${shakeTick}`}
+                  className={`f3-u244-fd ${tried && !valid.username ? 'is-bad is-shake' : ''} ${
+                    valid.username && username ? 'is-good' : ''
+                  }`}
+                >
+                  <label className="text-xs font-semibold block mb-1" style={{ color: 'var(--fg-muted)' }}>
+                    {fieldMeta.username.label}
+                  </label>
+                  <div className="f3-u244-bx">
+                    <input
+                      ref={userRef}
+                      type="text"
+                      value={username}
+                      onChange={(e) => setUsername(e.target.value)}
+                      placeholder="f3dn_builder"
+                      className="f3-u244-in"
+                    />
+                    <span className="f3-u244-ok" aria-hidden="true" />
+                  </div>
+                  <div className="f3-u244-ms">
+                    <div>
+                      <span>{fieldMeta.username.err}</span>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {/* Email — Floating Label on Sign in (Lucian #403) / Validation field on Sign up (#244) */}
+              {mode === 'signin' ? (
+                <div
+                  key={`em403-${shakeTick}`}
+                  className={`f3-u404-f ${emailFocused ? 'is-f' : ''} ${
+                    emailFocused || email ? 'is-up' : ''
+                  } ${signInErrField === 'email' ? 'is-err f3-u244-fd is-shake' : ''}`}
+                >
                   <input
                     ref={emailRef}
+                    id="f3-auth-email"
+                    className="f3-u404-in"
+                    style={{ letterSpacing: 0 }}
                     type="email"
+                    autoComplete="username"
+                    spellCheck={false}
                     value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                    placeholder="member@fpt.edu.vn"
-                    className="f3-u244-in"
+                    onFocus={() => setEmailFocused(true)}
+                    onBlur={() => setEmailFocused(false)}
+                    onChange={(e) => {
+                      setEmail(e.target.value);
+                      if (signInErrField === 'email') {
+                        setSignInErrField(null);
+                        setSignInErr('');
+                      }
+                    }}
                   />
-                  <span className="f3-u244-ok" aria-hidden="true" />
+                  <label htmlFor="f3-auth-email">Email</label>
                 </div>
-                <div className="f3-u244-ms">
-                  <div>
-                    <span>{fieldMeta.email.err}</span>
+              ) : (
+                <div
+                  key={`e-${shakeTick}`}
+                  className={`f3-u244-fd ${tried && !valid.email ? 'is-bad is-shake' : ''} ${
+                    valid.email && email ? 'is-good' : ''
+                  }`}
+                >
+                  <label className="text-xs font-semibold block mb-1" style={{ color: 'var(--fg-muted)' }}>
+                    Email
+                  </label>
+                  <div className="f3-u244-bx">
+                    <input
+                      ref={emailRef}
+                      type="email"
+                      value={email}
+                      onChange={(e) => setEmail(e.target.value)}
+                      placeholder="member@fpt.edu.vn"
+                      className="f3-u244-in"
+                    />
+                    <span className="f3-u244-ok" aria-hidden="true" />
+                  </div>
+                  <div className="f3-u244-ms">
+                    <div>
+                      <span>{fieldMeta.email.err}</span>
+                    </div>
                   </div>
                 </div>
-              </div>
+              )}
 
-              {/* Lucian #404 Floating-label Password + Blinking Eyelid + Strength Meter */}
+              {/* Floating-label Password + Blinking Eyelid Toggle */}
               <div
                 key={`p-${shakeTick}`}
-                className={`f3-u244-fd ${tried && !valid.password ? 'is-bad is-shake' : ''}`}
+                className={`f3-u244-fd ${
+                  (mode === 'signup' && tried && !valid.password) || signInErrField === 'password'
+                    ? 'is-bad is-shake'
+                    : ''
+                }`}
               >
                 <div className="f3-u244-bx">
                   <div
                     className={`f3-u404-f ${passFocused ? 'is-f' : ''} ${
                       passFocused || password ? 'is-up' : ''
-                    }`}
+                    } ${signInErrField === 'password' ? 'is-err' : ''}`}
                   >
                     <input
                       ref={passRef}
                       id="f3-auth-pass"
                       className="f3-u404-in"
                       type={showPass ? 'text' : 'password'}
-                      autoComplete="new-password"
+                      autoComplete={mode === 'signin' ? 'current-password' : 'new-password'}
                       value={password}
                       onFocus={() => setPassFocused(true)}
                       onBlur={() => setPassFocused(false)}
-                      onChange={(e) => setPassword(e.target.value)}
+                      onChange={(e) => {
+                        setPassword(e.target.value);
+                        if (signInErrField === 'password') {
+                          setSignInErrField(null);
+                          setSignInErr('');
+                        }
+                      }}
                     />
                     <label htmlFor="f3-auth-pass">{fieldMeta.password.label}</label>
                     <button
@@ -279,60 +409,84 @@ export const AuthModal: React.FC = () => {
                   </div>
                 </div>
 
-                <div className="f3-u404-st">
-                  <div
-                    className="f3-u404-bars"
-                    role="meter"
-                    aria-label="Password strength"
-                    aria-valuemin={0}
-                    aria-valuemax={4}
-                    aria-valuenow={strength}
-                  >
-                    {[0, 1, 2, 3].map((i) => (
-                      <i key={i} className={i < strength ? 'is-on' : ''} />
-                    ))}
-                  </div>
-                  <em>{strengthLabels[strength]}</em>
-                </div>
+                {mode === 'signin' && signInErr && (
+                  <p className="mt-1.5 mb-0 text-xs font-semibold" style={{ color: 'var(--danger)' }}>
+                    {signInErr}
+                  </p>
+                )}
 
-                <ul className="f3-u404-rules">
-                  {rules.map((r, idx) => (
-                    <li key={idx} className={r.ok ? 'is-ok' : ''}>
-                      <svg viewBox="0 0 18 18" aria-hidden="true">
-                        <circle cx="9" cy="9" r="8" />
-                        <path d="M5.6 9.3l2.3 2.3 4.6-4.8" />
-                      </svg>
-                      <span>{r.label}</span>
-                    </li>
-                  ))}
-                </ul>
+                {mode === 'signup' && (
+                  <>
+                    <div className="f3-u404-st">
+                      <div
+                        className="f3-u404-bars"
+                        role="meter"
+                        aria-label="Password strength"
+                        aria-valuemin={0}
+                        aria-valuemax={4}
+                        aria-valuenow={strength}
+                      >
+                        {[0, 1, 2, 3].map((i) => (
+                          <i key={i} className={i < strength ? 'is-on' : ''} />
+                        ))}
+                      </div>
+                      <em>{strengthLabels[strength]}</em>
+                    </div>
+
+                    <ul className="f3-u404-rules">
+                      {rules.map((r, idx) => (
+                        <li key={idx} className={r.ok ? 'is-ok' : ''}>
+                          <svg viewBox="0 0 18 18" aria-hidden="true">
+                            <circle cx="9" cy="9" r="8" />
+                            <path d="M5.6 9.3l2.3 2.3 4.6-4.8" />
+                          </svg>
+                          <span>{r.label}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </>
+                )}
               </div>
 
-              {/* Lucian #244 Terms Checkbox */}
-              <button
-                key={`t-${shakeTick}`}
-                ref={termsRef}
-                type="button"
-                role="checkbox"
-                aria-checked={agreed}
-                onClick={() => setAgreed((prev) => !prev)}
-                className={`f3-u244-ag ${tried && !valid.terms ? 'is-bad is-shake' : ''}`}
-              >
-                <i aria-hidden="true" />
-                <span>
-                  {isVi
-                    ? 'Tôi đồng ý với quy tắc văn minh của Cộng đồng F3DN'
-                    : 'I agree to the F3DN Community guidelines'}
-                </span>
-              </button>
+              {/* Terms Checkbox (Signup) */}
+              {mode === 'signup' && (
+                <button
+                  key={`t-${shakeTick}`}
+                  ref={termsRef}
+                  type="button"
+                  role="checkbox"
+                  aria-checked={agreed}
+                  onClick={() => setAgreed((prev) => !prev)}
+                  className={`f3-u244-ag ${tried && !valid.terms ? 'is-bad is-shake' : ''}`}
+                >
+                  <i aria-hidden="true" />
+                  <span>
+                    {isVi
+                      ? 'Tôi đồng ý với quy tắc văn minh của Cộng đồng F3DN'
+                      : 'I agree to the F3DN Community guidelines'}
+                  </span>
+                </button>
+              )}
 
+              {/* 3-Stage Morphing Submit Button (Lucian #403 + #404) */}
               <div className="flex flex-col gap-2 pt-1">
                 <button
                   type="submit"
-                  className={`f3-u404-go ${ready ? 'is-awake' : ''} ${doneOk ? 'is-ok' : ''}`}
+                  className={`f3-u404-go ${ready || mode === 'signin' ? 'is-awake' : ''} ${
+                    submitState === 'busy' ? 'is-busy' : ''
+                  } ${submitState === 'ok' ? 'is-ok' : ''}`}
                   style={{ cursor: 'pointer' }}
                 >
-                  <span>{isVi ? 'Đăng nhập / Tạo nhanh' : 'Sign in / Quick join'}</span>
+                  <span>
+                    {mode === 'signin'
+                      ? isVi
+                        ? 'Đăng nhập'
+                        : 'Sign in'
+                      : isVi
+                        ? 'Tạo tài khoản'
+                        : 'Sign up'}
+                  </span>
+                  <i className="f3-u403-spin" aria-hidden="true" />
                   <svg viewBox="0 0 22 22" aria-hidden="true">
                     <path d="M5.5 11.5l4 4L17 7.5" />
                   </svg>

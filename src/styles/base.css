@@ -1825,6 +1825,57 @@ html[data-theme='light'] .f3-u439-bar {
   transition: opacity 200ms, transform 400ms var(--ease-spring);
 }
 
+.f3-u404-go i.f3-u403-spin {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  opacity: 0;
+  transform: scale(0.5);
+  animation: f3-u403-rot 700ms linear infinite;
+}
+
+@keyframes f3-u403-rot {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.f3-u404-go.is-busy {
+  width: 46px;
+  border-radius: 23px;
+  cursor: default;
+}
+
+.f3-u404-go.is-busy span {
+  opacity: 0;
+  transform: scale(0.8);
+}
+
+.f3-u404-go.is-busy i.f3-u403-spin {
+  opacity: 1;
+  transform: none;
+}
+
+.f3-u404-f::after {
+  content: '';
+  position: absolute;
+  left: 12px;
+  right: 12px;
+  bottom: -1px;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--danger);
+  transform: scaleX(0);
+  transform-origin: left;
+  transition: transform 480ms var(--ease-ux);
+}
+
+.f3-u404-f.is-err::after {
+  transform: scaleX(1);
+}
+
 .f3-u404-go svg {
   width: 22px;
   height: 22px;

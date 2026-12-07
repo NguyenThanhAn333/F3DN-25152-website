@@ -30,18 +30,30 @@ export const TeamHonorGallery: React.FC<TeamHonorGalleryProps> = ({
 
   const targetIdxRef = useRef(0);
   const currentAngleRef = useRef(0);
+  const autoRotateRef = useRef(true);
+  const pausedUntilRef = useRef(0);
+  const hoveringRef = useRef(false);
+  const inspectingRef = useRef(false);
 
   useEffect(() => {
-    targetIdxRef.current = activeIdx;
-  }, [activeIdx]);
+    inspectingRef.current = Boolean(inspecting);
+  }, [inspecting]);
+
+  const jumpToMember = (nextIdx: number) => {
+    const normalized = ((nextIdx % members.length) + members.length) % members.length;
+    targetIdxRef.current = normalized;
+    autoRotateRef.current = false;
+    pausedUntilRef.current = Date.now() + 3800;
+    setActiveIdx(normalized);
+  };
 
   useEffect(() => {
     if (isEmbedded && !inspecting) return undefined;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'ArrowRight') {
-        setActiveIdx((prev) => (prev + 1) % members.length);
+        jumpToMember(targetIdxRef.current + 1);
       } else if (e.key === 'ArrowLeft') {
-        setActiveIdx((prev) => (prev - 1 + members.length) % members.length);
+        jumpToMember(targetIdxRef.current - 1);
       } else if (e.key === 'Escape') {
         if (inspecting) setInspecting(null);
         else onBack?.();
@@ -240,6 +252,8 @@ export const TeamHonorGallery: React.FC<TeamHonorGalleryProps> = ({
       dragging = true;
       dragStartX = e.clientX;
       movedDist = 0;
+      autoRotateRef.current = false;
+      pausedUntilRef.current = Date.now() + 3800;
     };
 
     const onPointerMove = (e: PointerEvent) => {
@@ -248,9 +262,7 @@ export const TeamHonorGallery: React.FC<TeamHonorGalleryProps> = ({
       movedDist += Math.abs(dx);
       if (Math.abs(dx) > 44) {
         dragStartX = e.clientX;
-        setActiveIdx((prev) =>
-          dx > 0 ? (prev - 1 + members.length) % members.length : (prev + 1) % members.length
-        );
+        jumpToMember(dx > 0 ? targetIdxRef.current - 1 : targetIdxRef.current + 1);
       }
     };
 
@@ -272,7 +284,7 @@ export const TeamHonorGallery: React.FC<TeamHonorGalleryProps> = ({
           if (hitItem.memberIndex === targetIdxRef.current) {
             setInspecting(members[hitItem.memberIndex]);
           } else {
-            setActiveIdx(hitItem.memberIndex);
+            jumpToMember(hitItem.memberIndex);
           }
         }
       }
@@ -286,13 +298,22 @@ export const TeamHonorGallery: React.FC<TeamHonorGalleryProps> = ({
       if (now - wheelLock < 200) return;
       wheelLock = now;
       if (e.deltaY > 0 || e.deltaX > 0) {
-        setActiveIdx((prev) => (prev + 1) % members.length);
+        jumpToMember(targetIdxRef.current + 1);
       } else {
-        setActiveIdx((prev) => (prev - 1 + members.length) % members.length);
+        jumpToMember(targetIdxRef.current - 1);
       }
     };
 
+    const onPointerEnter = () => {
+      hoveringRef.current = true;
+    };
+    const onPointerLeave = () => {
+      hoveringRef.current = false;
+    };
+
     renderer.domElement.addEventListener('pointerdown', onPointerDown);
+    renderer.domElement.addEventListener('pointerenter', onPointerEnter);
+    renderer.domElement.addEventListener('pointerleave', onPointerLeave);
     window.addEventListener('pointermove', onPointerMove);
     window.addEventListener('pointerup', onPointerUp);
     if (!isEmbedded) {
@@ -311,27 +332,53 @@ export const TeamHonorGallery: React.FC<TeamHonorGalleryProps> = ({
     camera.position.set(0, 2.15, RADIUS + 4.35);
     camera.lookAt(0, 2.0, RADIUS - 1.5);
 
+    const stepRad = (Math.PI * 2) / members.length;
+    const prefersReduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     let rafId = 0;
-    const animate = () => {
+    let lastTime = performance.now();
+
+    const animate = (now: number) => {
       rafId = window.requestAnimationFrame(animate);
-      const desired = -(targetIdxRef.current / members.length) * Math.PI * 2;
-      let delta = (desired - currentAngleRef.current) % (Math.PI * 2);
-      if (delta > Math.PI) delta -= Math.PI * 2;
-      if (delta < -Math.PI) delta += Math.PI * 2;
-      currentAngleRef.current += delta * 0.085;
+      const dt = Math.min(0.05, Math.max(0.001, (now - lastTime) / 1000));
+      lastTime = now;
+
+      if (!autoRotateRef.current && Date.now() >= pausedUntilRef.current && !dragging) {
+        autoRotateRef.current = true;
+      }
+
+      if (autoRotateRef.current && !hoveringRef.current && !inspectingRef.current && !prefersReduced) {
+        // Gentle slow continuous orbit (~0.11 rad/s ≈ 57s per full revolution)
+        currentAngleRef.current -= 0.11 * dt;
+        const frontIdx =
+          ((Math.round(-currentAngleRef.current / stepRad) % members.length) + members.length) %
+          members.length;
+        if (frontIdx !== targetIdxRef.current) {
+          targetIdxRef.current = frontIdx;
+          setActiveIdx(frontIdx);
+        }
+      } else {
+        const desired = -(targetIdxRef.current / members.length) * Math.PI * 2;
+        let delta = (desired - currentAngleRef.current) % (Math.PI * 2);
+        if (delta > Math.PI) delta -= Math.PI * 2;
+        if (delta < -Math.PI) delta += Math.PI * 2;
+        currentAngleRef.current += delta * 0.085;
+      }
+
       carousel.rotation.y = currentAngleRef.current;
 
-      coreMesh.rotation.y += 0.008;
-      coreMesh.rotation.x += 0.004;
-      motes.rotation.y += 0.0012;
+      coreMesh.rotation.y += 0.45 * dt;
+      coreMesh.rotation.x += 0.22 * dt;
+      motes.rotation.y += 0.06 * dt;
 
       renderer.render(scene, camera);
     };
-    animate();
+    rafId = window.requestAnimationFrame(animate);
 
     return () => {
       window.cancelAnimationFrame(rafId);
       renderer.domElement.removeEventListener('pointerdown', onPointerDown);
+      renderer.domElement.removeEventListener('pointerenter', onPointerEnter);
+      renderer.domElement.removeEventListener('pointerleave', onPointerLeave);
       window.removeEventListener('pointermove', onPointerMove);
       window.removeEventListener('pointerup', onPointerUp);
       if (!isEmbedded) {
@@ -434,7 +481,7 @@ export const TeamHonorGallery: React.FC<TeamHonorGalleryProps> = ({
           <div className="pointer-events-auto f3-surface max-w-lg mx-auto rounded-full px-3.5 py-2 flex items-center justify-between gap-3">
             <button
               type="button"
-              onClick={() => setActiveIdx((prev) => (prev - 1 + members.length) % members.length)}
+              onClick={() => jumpToMember(targetIdxRef.current - 1)}
               className="f3-btn f3-btn-line text-xs px-3 py-1.5"
               aria-label="Previous member"
             >
@@ -455,7 +502,7 @@ export const TeamHonorGallery: React.FC<TeamHonorGalleryProps> = ({
 
             <button
               type="button"
-              onClick={() => setActiveIdx((prev) => (prev + 1) % members.length)}
+              onClick={() => jumpToMember(targetIdxRef.current + 1)}
               className="f3-btn f3-btn-line text-xs px-3 py-1.5"
               aria-label="Next member"
             >

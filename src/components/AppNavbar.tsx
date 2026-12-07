@@ -139,26 +139,48 @@ export const AppNavbar: React.FC = () => {
           </div>
         </button>
 
-        {/* Desktop links */}
-        <nav className="hidden lg:flex items-center gap-1" aria-label="Main navigation">
-          {navItems.map((item, idx) => (
-            <button
-              key={item.key}
-              type="button"
-              onClick={() => handleNav(item.targetRoute, item.section)}
-              className="relative px-3.5 py-2 rounded-full text-sm font-medium border-0 bg-transparent cursor-pointer transition-colors"
-              style={{
-                color: item.active ? 'var(--fg)' : 'var(--fg-muted)',
-                background: item.active ? 'var(--accent-soft)' : 'transparent',
-              }}
+        {/* Centered Search Bar */}
+        <div className="flex-1 flex justify-center px-2 sm:px-4 min-w-0">
+          <button
+            type="button"
+            onClick={() => setCommandOpen(true)}
+            className="w-full max-w-[420px] h-9 px-3.5 rounded-full border flex items-center gap-2.5 text-left cursor-pointer transition"
+            style={{
+              background: 'var(--bg-glass)',
+              borderColor: 'var(--line-strong)',
+              color: 'var(--fg-muted)',
+              backdropFilter: 'blur(12px)',
+            }}
+            aria-label="Search (Ctrl+K)"
+            title="Command Palette (Ctrl+K)"
+          >
+            <svg
+              width="15"
+              height="15"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              className="shrink-0"
+              style={{ color: 'var(--accent)' }}
+              aria-hidden="true"
             >
-              <LangRoll index={idx}>{item.label}</LangRoll>
-            </button>
-          ))}
-        </nav>
+              <circle cx="11" cy="11" r="8" />
+              <path d="m21 21-4.3-4.3" />
+            </svg>
+            <span className="flex-1 min-w-0 truncate text-xs sm:text-sm">
+              <LangRoll index={0}>
+                {lang === 'Vietnamese'
+                  ? 'Tìm kiếm trang, thành viên, lệnh...'
+                  : 'Search pages, members, commands...'}
+              </LangRoll>
+            </span>
+            <kbd className="cmdp-kbd hidden sm:inline-block shrink-0">Ctrl K</kbd>
+          </button>
+        </div>
 
-        {/* Controls: Command Palette, Auth, Theme, Lang, Mobile Menu */}
-        <div className="flex items-center gap-2">
+        {/* Right Controls: Auth, Theme, Lang, Mobile Menu */}
+        <div className="flex items-center gap-2 shrink-0">
           <button
             type="button"
             onClick={() => (user ? signOut() : setAuthModalOpen(true))}
@@ -171,20 +193,6 @@ export const AppNavbar: React.FC = () => {
             title={user ? (lang === 'Vietnamese' ? 'Bấm để đăng xuất' : 'Click to sign out') : undefined}
           >
             <span>{user ? `@${user.username}` : lang === 'Vietnamese' ? 'Đăng nhập' : 'Sign in'}</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setCommandOpen(true)}
-            className="hidden sm:inline-flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-mono border cursor-pointer transition"
-            style={{
-              background: 'var(--bg-glass)',
-              borderColor: 'var(--line)',
-              color: 'var(--fg-muted)',
-            }}
-            title="Command Palette (Ctrl+K)"
-          >
-            <span>Ctrl K</span>
           </button>
 
           {/* Theme toggle — Lucian #219 circular ripple + spring icon */}
@@ -270,11 +278,11 @@ export const AppNavbar: React.FC = () => {
             </div>
           </div>
 
-          {/* Mobile menu button */}
+          {/* Mobile / Tablet menu button (hidden on xl where FloatingSidebar is visible) */}
           <button
             type="button"
             onClick={() => setMobileOpen((prev) => !prev)}
-            className="lg:hidden inline-flex h-9 w-9 items-center justify-center rounded-full border cursor-pointer"
+            className="xl:hidden inline-flex h-9 w-9 items-center justify-center rounded-full border cursor-pointer"
             style={{
               background: 'var(--bg-glass)',
               borderColor: 'var(--line)',
@@ -301,7 +309,7 @@ export const AppNavbar: React.FC = () => {
         </div>
       </div>
 
-      {/* Mobile Drawer */}
+      {/* Mobile / Tablet Drawer */}
       <AnimatePresence>
         {mobileOpen && (
           <motion.div
@@ -309,7 +317,7 @@ export const AppNavbar: React.FC = () => {
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -10 }}
             transition={{ duration: 0.2 }}
-            className="lg:hidden border-b px-4 py-3"
+            className="xl:hidden border-b px-4 py-3"
             style={{
               background: 'var(--bg-raised)',
               borderColor: 'var(--line-strong)',

@@ -22,7 +22,54 @@ export const AppNavbar: React.FC = () => {
   } = useAppStore();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [langOpen, setLangOpen] = useState(false);
+  const [headerSolid, setHeaderSolid] = useState(false);
+  const [headerHidden, setHeaderHidden] = useState(false);
   const langWrapRef = useRef<HTMLDivElement>(null);
+  const progressBarRef = useRef<HTMLSpanElement>(null);
+
+  // Lucian #212: smart auto-hide on scroll down, reveal on scroll up + 2px reading progress bar
+  useEffect(() => {
+    let lastY = window.scrollY || 0;
+    let acc = 0;
+    let rafId = 0;
+
+    const update = () => {
+      rafId = 0;
+      const y = window.scrollY || document.documentElement.scrollTop || 0;
+      const d = y - lastY;
+      lastY = y;
+      acc = (d > 0) === (acc > 0) ? acc + d : d;
+
+      setHeaderSolid(y > 20 || route !== 'home');
+
+      if (y < 80 || mobileOpen || langOpen) {
+        setHeaderHidden(false);
+      } else if (acc > 10) {
+        setHeaderHidden(true);
+      } else if (acc < -6) {
+        setHeaderHidden(false);
+      }
+
+      if (progressBarRef.current) {
+        const max = Math.max(1, document.documentElement.scrollHeight - window.innerHeight);
+        const pct = Math.min(100, Math.max(0, (y / max) * 100));
+        progressBarRef.current.style.width = `${pct.toFixed(1)}%`;
+      }
+    };
+
+    const onScroll = () => {
+      if (!rafId) rafId = window.requestAnimationFrame(update);
+    };
+
+    update();
+    window.addEventListener('scroll', onScroll, { passive: true });
+    window.addEventListener('resize', onScroll, { passive: true });
+    return () => {
+      if (rafId) window.cancelAnimationFrame(rafId);
+      window.removeEventListener('scroll', onScroll);
+      window.removeEventListener('resize', onScroll);
+    };
+  }, [langOpen, mobileOpen, route]);
 
   useEffect(() => {
     if (!langOpen) return undefined;
@@ -66,14 +113,7 @@ export const AppNavbar: React.FC = () => {
 
   return (
     <header
-      className="fixed top-0 left-0 right-0 z-[60] border-b transition-colors"
-      style={{
-        height: 'var(--nav-h)',
-        background: 'var(--bg-veil)',
-        borderColor: 'var(--line)',
-        backdropFilter: 'blur(18px)',
-        WebkitBackdropFilter: 'blur(18px)',
-      }}
+      className={`f3-header ${headerSolid ? 'is-solid' : ''} ${headerHidden ? 'is-hide' : ''}`}
     >
       <div className="f3-container h-full flex items-center justify-between gap-3">
         {/* Brand */}
@@ -295,6 +335,8 @@ export const AppNavbar: React.FC = () => {
           </motion.div>
         )}
       </AnimatePresence>
+      {/* Scroll Progress Hairline */}
+      <span ref={progressBarRef} className="f3-header-pg" aria-hidden="true" />
     </header>
   );
 };

@@ -97,45 +97,47 @@ export const AchievementsSection: React.FC = () => {
         </Reveal>
       </div>
 
-      {/* View 1: Dual-row Infinite Marquee Picker */}
+      {/* View 1: Dual-row Diagonal Tilted Infinite Marquee Picker (f_forumv3 style) */}
       {view === 'picker' && (
-        <div className="space-y-5">
-          {[
-            { items: row1, dir: 'left' as const },
-            { items: row2, dir: 'right' as const },
-          ].map((row, rowIdx) => (
-            <div key={rowIdx} className="f3-marquee-row overflow-hidden py-2">
-              <div
-                className={`flex items-center gap-5 w-max ${
-                  row.dir === 'left' ? 'f3-marquee-track-left' : 'f3-marquee-track-right'
-                }`}
-              >
-                {[...row.items, ...row.items].map((entry, idx) => (
-                  <button
-                    key={`${rowIdx}-${idx}-${entry.file}`}
-                    type="button"
-                    onClick={() => {
-                      setPicked({ categoryId: entry.categoryId, imageIndex: entry.imageIndex });
-                      setView('picked');
-                    }}
-                    className="group relative w-[240px] sm:w-[300px] aspect-[16/10] rounded-2xl overflow-hidden border p-0 cursor-pointer shrink-0 transition-transform duration-300 hover:scale-[1.04]"
-                    style={{
-                      borderColor: 'var(--line-strong)',
-                      background: 'var(--bg-high)',
-                      boxShadow: 'var(--shadow-2)',
-                    }}
-                  >
-                    <img
-                      src={achievementImage(entry.file)}
-                      alt={entry.description}
-                      loading="lazy"
-                      className="w-full h-full object-cover"
-                    />
-                  </button>
-                ))}
+        <div className="f3-marquee-viewport">
+          <div className="f3-marquee-stage">
+            {[
+              { items: row1, dir: 'left' as const },
+              { items: row2, dir: 'right' as const },
+            ].map((row, rowIdx) => (
+              <div key={rowIdx} className="f3-marquee-row overflow-hidden py-2">
+                <div
+                  className={`flex items-center gap-5 w-max ${
+                    row.dir === 'left' ? 'f3-marquee-track-left' : 'f3-marquee-track-right'
+                  }`}
+                >
+                  {[...row.items, ...row.items].map((entry, idx) => (
+                    <button
+                      key={`${rowIdx}-${idx}-${entry.file}`}
+                      type="button"
+                      onClick={() => {
+                        setPicked({ categoryId: entry.categoryId, imageIndex: entry.imageIndex });
+                        setView('picked');
+                      }}
+                      className="group relative w-[240px] sm:w-[300px] aspect-[16/10] rounded-2xl overflow-hidden border p-0 cursor-pointer shrink-0 transition-transform duration-300 hover:scale-[1.04]"
+                      style={{
+                        borderColor: 'var(--line-strong)',
+                        background: 'var(--bg-high)',
+                        boxShadow: 'var(--shadow-2)',
+                      }}
+                    >
+                      <img
+                        src={achievementImage(entry.file)}
+                        alt={entry.description}
+                        loading="lazy"
+                        className="w-full h-full object-cover"
+                      />
+                    </button>
+                  ))}
+                </div>
               </div>
-            </div>
-          ))}
+            ))}
+          </div>
         </div>
       )}
 

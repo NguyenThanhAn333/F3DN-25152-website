@@ -103,32 +103,6 @@ export const FloatingSidebar: React.FC = () => {
           </svg>
         ),
       },
-      {
-        key: 'community',
-        label: content.nav.community,
-        shortLabel: 'Chat',
-        targetRoute: 'community',
-        active: route === 'community',
-        badge: '•',
-        icon: (
-          <svg viewBox="0 0 24 24">
-            <path d="M4.5 6h15a1.5 1.5 0 0 1 1.5 1.5v8.5a1.5 1.5 0 0 1-1.5 1.5H9.5L5 20.5v-3H4.5A1.5 1.5 0 0 1 3 16V7.5A1.5 1.5 0 0 1 4.5 6z" />
-          </svg>
-        ),
-      },
-      {
-        key: 'games',
-        label: content.nav.games,
-        shortLabel: 'Play',
-        targetRoute: 'games',
-        active: route === 'games',
-        icon: (
-          <svg viewBox="0 0 24 24">
-            <rect x="3" y="7" width="18" height="10" rx="5" />
-            <path d="M8 10v4M6 12h4M15.5 11h.01M17.5 13h.01" />
-          </svg>
-        ),
-      },
     ],
     [activeSection, content.nav, isVi, route]
   );

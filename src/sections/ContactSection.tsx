@@ -10,9 +10,24 @@ export const ContactSection: React.FC = () => {
 
   const copyItems = useMemo(
     () => [
-      { id: 'email', tab: 'Email', prefix: '@', value: c.email },
-      { id: 'team', tab: 'FTC ID', prefix: '#', value: 'FTC #25152 · FPT 3 Da Nang (F3DN)' },
-      { id: 'address', tab: isVi ? 'Địa chỉ' : 'Address', prefix: '⌖', value: c.address },
+      {
+        id: 'email',
+        tab: 'Email',
+        icon: `${ASSET_BASE}/Contact%20us/Email%20logo.png`,
+        value: c.email,
+      },
+      {
+        id: 'team',
+        tab: 'FTC ID',
+        icon: `${ASSET_BASE}/F3DN%20logo.jpg`,
+        value: 'FTC #25152 · FPT 3 Da Nang (F3DN)',
+      },
+      {
+        id: 'address',
+        tab: isVi ? 'Địa chỉ' : 'Address',
+        icon: `${ASSET_BASE}/Contact%20us/Address%20logo.png`,
+        value: c.address,
+      },
     ],
     [c.address, c.email, isVi]
   );
@@ -92,8 +107,14 @@ export const ContactSection: React.FC = () => {
               </div>
 
               <div className="f3-u008-box">
+                <img
+                  src={activeItem.icon}
+                  alt={activeItem.tab}
+                  className="w-12 h-12 rounded-full object-cover border shrink-0"
+                  style={{ borderColor: 'var(--line-strong)' }}
+                />
+
                 <code className="f3-u008-code">
-                  <em aria-hidden="true">{activeItem.prefix}</em>
                   <span ref={cmdRef} className="inline-block">
                     {activeItem.value}
                   </span>

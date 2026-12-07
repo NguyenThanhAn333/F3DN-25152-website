@@ -986,8 +986,9 @@ html[data-theme='light'] .f3-surface[data-lg-hover='true'] {
   position: relative;
   display: flex;
   align-items: center;
-  min-height: 62px;
-  padding: 8px 8px 8px 18px;
+  gap: 14px;
+  min-height: 78px;
+  padding: 12px 12px 12px 18px;
   border-radius: 18px;
   background: var(--bg-raised);
   box-shadow: 0 0 0 1px var(--line-strong), var(--shadow-2);
@@ -1000,8 +1001,9 @@ html[data-theme='light'] .f3-surface[data-lg-hover='true'] {
   flex: 1;
   min-width: 0;
   overflow: hidden;
-  font-family: var(--font-mono);
-  font-size: 14px;
+  font-family: var(--font-ui);
+  font-size: 1rem;
+  font-weight: 600;
   white-space: nowrap;
   text-overflow: ellipsis;
   color: var(--fg);

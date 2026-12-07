@@ -5,12 +5,19 @@ import { useAppStore } from '../../store/appStore';
 import type { TeamMember } from '../../types';
 
 interface TeamHonorGalleryProps {
-  onBack: () => void;
+  mode?: 'fullscreen' | 'embedded';
+  onBack?: () => void;
+  onExpandFullscreen?: () => void;
 }
 
-export const TeamHonorGallery: React.FC<TeamHonorGalleryProps> = ({ onBack }) => {
+export const TeamHonorGallery: React.FC<TeamHonorGalleryProps> = ({
+  mode = 'fullscreen',
+  onBack,
+  onExpandFullscreen,
+}) => {
   const { content, theme, lang } = useAppStore();
   const mountRef = useRef<HTMLDivElement>(null);
+  const isEmbedded = mode === 'embedded';
 
   const members = useMemo(
     () => content.members.filter((m) => m.name.trim() !== '' && m.role.trim() !== ''),
@@ -29,6 +36,7 @@ export const TeamHonorGallery: React.FC<TeamHonorGalleryProps> = ({ onBack }) =>
   }, [activeIdx]);
 
   useEffect(() => {
+    if (isEmbedded && !inspecting) return undefined;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'ArrowRight') {
         setActiveIdx((prev) => (prev + 1) % members.length);
@@ -36,12 +44,12 @@ export const TeamHonorGallery: React.FC<TeamHonorGalleryProps> = ({ onBack }) =>
         setActiveIdx((prev) => (prev - 1 + members.length) % members.length);
       } else if (e.key === 'Escape') {
         if (inspecting) setInspecting(null);
-        else onBack();
+        else onBack?.();
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [inspecting, members.length, onBack]);
+  }, [inspecting, isEmbedded, members.length, onBack]);
 
   useEffect(() => {
     const container = mountRef.current;
@@ -61,7 +69,7 @@ export const TeamHonorGallery: React.FC<TeamHonorGalleryProps> = ({ onBack }) =>
     const frameHex = isDark ? 0x23354d : 0x495b7d;
 
     const width = container.clientWidth || window.innerWidth;
-    const height = container.clientHeight || window.innerHeight;
+    const height = container.clientHeight || (isEmbedded ? 560 : window.innerHeight);
     renderer.setSize(width, height);
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -74,7 +82,6 @@ export const TeamHonorGallery: React.FC<TeamHonorGalleryProps> = ({ onBack }) =>
     scene.fog = new THREE.FogExp2(bgHex, 0.042);
 
     const camera = new THREE.PerspectiveCamera(48, width / height, 0.1, 100);
-    camera.position.set(0, 1.85, 6.2);
 
     // Lighting
     scene.add(new THREE.AmbientLight(0xf0ecdd, isDark ? 0.65 : 1.05));
@@ -83,7 +90,7 @@ export const TeamHonorGallery: React.FC<TeamHonorGalleryProps> = ({ onBack }) =>
     keyLight.position.set(4, 9, 7);
     scene.add(keyLight);
 
-    // Reflective architectural floor grid
+    // Architectural floor & radial grid
     const floor = new THREE.Mesh(
       new THREE.CircleGeometry(28, 64),
       new THREE.MeshStandardMaterial({
@@ -101,8 +108,8 @@ export const TeamHonorGallery: React.FC<TeamHonorGalleryProps> = ({ onBack }) =>
     (grid.material as THREE.Material).transparent = true;
     scene.add(grid);
 
-    // Floating dust / frost motes
-    const moteCount = 160;
+    // Floating frost motes
+    const moteCount = 140;
     const motePos = new Float32Array(moteCount * 3);
     for (let i = 0; i < moteCount; i += 1) {
       const r = 4 + Math.random() * 14;
@@ -124,7 +131,7 @@ export const TeamHonorGallery: React.FC<TeamHonorGalleryProps> = ({ onBack }) =>
     );
     scene.add(motes);
 
-    // Circular gallery carousel of all F3DN members
+    // Circular 3D gallery ring of all F3DN members
     const carousel = new THREE.Group();
     scene.add(carousel);
 
@@ -146,7 +153,6 @@ export const TeamHonorGallery: React.FC<TeamHonorGalleryProps> = ({ onBack }) =>
         ctx.fillStyle = isDark ? '#0d203e' : '#f8f5ec';
         ctx.fillRect(0, 0, 512, 640);
 
-        // Portrait area
         ctx.fillStyle = isDark ? '#172b48' : '#e4decb';
         ctx.fillRect(28, 28, 456, 456);
         if (img) {
@@ -158,17 +164,15 @@ export const TeamHonorGallery: React.FC<TeamHonorGalleryProps> = ({ onBack }) =>
           ctx.drawImage(img, sx, sy, sw, sh, 28, 28, 456, 456);
         }
 
-        // Border line
         ctx.strokeStyle = isDark ? 'rgba(139,163,197,0.45)' : 'rgba(35,53,77,0.3)';
         ctx.lineWidth = 3;
         ctx.strokeRect(28, 28, 456, 456);
 
-        // Badge
+        const tierLabel = member.id <= 3 ? 'LEADER' : 'MEMBER';
         ctx.fillStyle = isDark ? '#8ba3c5' : '#495b7d';
         ctx.font = '600 18px monospace';
-        ctx.fillText(`F3DN #25152 · MEMBER ${String(member.id).padStart(2, '0')}`, 28, 522);
+        ctx.fillText(`F3DN #25152 · ${tierLabel} ${String(member.id).padStart(2, '0')}`, 28, 522);
 
-        // Name & Role
         ctx.fillStyle = isDark ? '#f0ecdd' : '#02122f';
         ctx.font = '700 32px Georgia, serif';
         ctx.fillText(member.name.slice(0, 22), 28, 566);
@@ -203,14 +207,10 @@ export const TeamHonorGallery: React.FC<TeamHonorGalleryProps> = ({ onBack }) =>
       group.position.set(Math.sin(angle) * RADIUS, 2.05, Math.cos(angle) * RADIUS);
       group.rotation.y = angle;
 
-      const frameMesh = new THREE.Mesh(frameGeo, frameMat);
-      group.add(frameMesh);
+      group.add(new THREE.Mesh(frameGeo, frameMat));
 
       const artTex = makeMemberTexture(member);
-      const artMesh = new THREE.Mesh(
-        artGeo,
-        new THREE.MeshBasicMaterial({ map: artTex })
-      );
+      const artMesh = new THREE.Mesh(artGeo, new THREE.MeshBasicMaterial({ map: artTex }));
       artMesh.position.z = 0.08;
       group.add(artMesh);
 
@@ -218,7 +218,6 @@ export const TeamHonorGallery: React.FC<TeamHonorGalleryProps> = ({ onBack }) =>
       carousel.add(group);
     });
 
-    // Center emblem pedestal
     const coreMesh = new THREE.Mesh(
       new THREE.OctahedronGeometry(0.62, 0),
       new THREE.MeshStandardMaterial({
@@ -231,7 +230,6 @@ export const TeamHonorGallery: React.FC<TeamHonorGalleryProps> = ({ onBack }) =>
     coreMesh.position.set(0, 2.0, 0);
     scene.add(coreMesh);
 
-    // Drag & wheel controls
     const raycaster = new THREE.Raycaster();
     const pointer = new THREE.Vector2();
     let dragging = false;
@@ -248,7 +246,7 @@ export const TeamHonorGallery: React.FC<TeamHonorGalleryProps> = ({ onBack }) =>
       if (!dragging) return;
       const dx = e.clientX - dragStartX;
       movedDist += Math.abs(dx);
-      if (Math.abs(dx) > 48) {
+      if (Math.abs(dx) > 44) {
         dragStartX = e.clientX;
         setActiveIdx((prev) =>
           dx > 0 ? (prev - 1 + members.length) % members.length : (prev + 1) % members.length
@@ -257,13 +255,17 @@ export const TeamHonorGallery: React.FC<TeamHonorGalleryProps> = ({ onBack }) =>
     };
 
     const onPointerUp = (e: PointerEvent) => {
+      if (!dragging) return;
       dragging = false;
       if (movedDist > 12) return;
       const rect = renderer.domElement.getBoundingClientRect();
       pointer.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
       pointer.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
       raycaster.setFromCamera(pointer, camera);
-      const hits = raycaster.intersectObjects(clickableMeshes.map((c) => c.mesh), false);
+      const hits = raycaster.intersectObjects(
+        clickableMeshes.map((c) => c.mesh),
+        false
+      );
       if (hits[0]) {
         const hitItem = clickableMeshes.find((c) => c.mesh === hits[0].object);
         if (hitItem) {
@@ -278,6 +280,7 @@ export const TeamHonorGallery: React.FC<TeamHonorGalleryProps> = ({ onBack }) =>
 
     let wheelLock = 0;
     const onWheel = (e: WheelEvent) => {
+      if (isEmbedded) return; // Don't hijack vertical page scrolling when embedded
       e.preventDefault();
       const now = Date.now();
       if (now - wheelLock < 200) return;
@@ -292,19 +295,20 @@ export const TeamHonorGallery: React.FC<TeamHonorGalleryProps> = ({ onBack }) =>
     renderer.domElement.addEventListener('pointerdown', onPointerDown);
     window.addEventListener('pointermove', onPointerMove);
     window.addEventListener('pointerup', onPointerUp);
-    renderer.domElement.addEventListener('wheel', onWheel, { passive: false });
+    if (!isEmbedded) {
+      renderer.domElement.addEventListener('wheel', onWheel, { passive: false });
+    }
 
     const onResize = () => {
       const w = container.clientWidth || window.innerWidth;
-      const h = container.clientHeight || window.innerHeight;
+      const h = container.clientHeight || (isEmbedded ? 560 : window.innerHeight);
       camera.aspect = w / h;
       camera.updateProjectionMatrix();
       renderer.setSize(w, h);
     };
     window.addEventListener('resize', onResize);
 
-    // Camera stands outside the ring looking at the front-most member
-    camera.position.set(0, 2.15, RADIUS + 4.2);
+    camera.position.set(0, 2.15, RADIUS + 4.35);
     camera.lookAt(0, 2.0, RADIUS - 1.5);
 
     let rafId = 0;
@@ -330,7 +334,9 @@ export const TeamHonorGallery: React.FC<TeamHonorGalleryProps> = ({ onBack }) =>
       renderer.domElement.removeEventListener('pointerdown', onPointerDown);
       window.removeEventListener('pointermove', onPointerMove);
       window.removeEventListener('pointerup', onPointerUp);
-      renderer.domElement.removeEventListener('wheel', onWheel);
+      if (!isEmbedded) {
+        renderer.domElement.removeEventListener('wheel', onWheel);
+      }
       window.removeEventListener('resize', onResize);
       createdTextures.forEach((t) => t.dispose());
       frameGeo.dispose();
@@ -339,52 +345,93 @@ export const TeamHonorGallery: React.FC<TeamHonorGalleryProps> = ({ onBack }) =>
       moteGeo.dispose();
       renderer.dispose();
     };
-  }, [members, theme]);
+  }, [isEmbedded, members, theme]);
 
   const activeMember = members[activeIdx];
 
   return (
-    <section
-      className="relative w-full min-h-screen overflow-hidden"
-      style={{ paddingTop: 'var(--nav-h)', background: 'var(--bg)' }}
+    <div
+      className={
+        isEmbedded
+          ? 'relative w-full rounded-3xl overflow-hidden border'
+          : 'relative w-full min-h-screen overflow-hidden'
+      }
+      style={
+        isEmbedded
+          ? {
+              borderColor: 'var(--line-strong)',
+              background: 'var(--bg)',
+              boxShadow: 'var(--shadow-2)',
+            }
+          : { paddingTop: 'var(--nav-h)', background: 'var(--bg)' }
+      }
     >
       {/* 3D Canvas */}
       {!webglError ? (
         <div
           ref={mountRef}
-          className="w-full h-[calc(100vh-var(--nav-h))] cursor-grab active:cursor-grabbing"
+          className={
+            isEmbedded
+              ? 'w-full h-[500px] sm:h-[580px] cursor-grab active:cursor-grabbing'
+              : 'w-full h-[calc(100vh-var(--nav-h))] cursor-grab active:cursor-grabbing'
+          }
         />
       ) : (
-        <div className="f3-container py-20 text-center space-y-3">
-          <h2 className="f3-display text-3xl">3D Honor Gallery</h2>
-          <p style={{ color: 'var(--fg-muted)' }}>WebGL is unavailable in this browser.</p>
+        <div className="p-16 text-center space-y-2">
+          <h3 className="f3-display text-2xl m-0">3D Honor Gallery</h3>
+          <p className="text-sm m-0" style={{ color: 'var(--fg-muted)' }}>
+            WebGL is unavailable in this browser.
+          </p>
         </div>
       )}
 
       {/* Top HUD */}
-      <div className="pointer-events-none fixed left-0 right-0 z-20 px-4 sm:px-8" style={{ top: 'calc(var(--nav-h) + 16px)' }}>
-        <div className="f3-container flex items-center justify-between gap-3">
-          <div className="pointer-events-auto f3-surface rounded-full px-4 py-2 flex items-center gap-3">
+      <div
+        className={
+          isEmbedded
+            ? 'pointer-events-none absolute top-4 left-4 right-4 z-20 flex items-center justify-between gap-3'
+            : 'pointer-events-none fixed left-0 right-0 z-20 px-4 sm:px-8'
+        }
+        style={isEmbedded ? undefined : { top: 'calc(var(--nav-h) + 16px)' }}
+      >
+        <div className={isEmbedded ? 'flex items-center justify-between w-full gap-3' : 'f3-container flex items-center justify-between gap-3'}>
+          <div className="pointer-events-auto f3-surface rounded-full px-3.5 py-1.5 flex items-center gap-2.5">
             <span className="font-mono text-xs" style={{ color: 'var(--accent)' }}>
-              3D HONOR GALLERY
+              3D TEAM STAGE
             </span>
             <span className="text-xs hidden sm:inline" style={{ color: 'var(--fg-muted)' }}>
               {lang === 'Vietnamese'
-                ? 'Kéo ngang, cuộn chuột hoặc dùng phím ← →'
-                : 'Drag, scroll, or use ← → keys'}
+                ? 'Kéo ngang hoặc bấm vào khung ảnh 3D'
+                : 'Drag horizontally or click any 3D frame'}
             </span>
           </div>
 
-          <button type="button" onClick={onBack} className="pointer-events-auto f3-btn f3-btn-line text-xs">
-            ← {content.nav.about}
-          </button>
+          {isEmbedded && onExpandFullscreen ? (
+            <button
+              type="button"
+              onClick={onExpandFullscreen}
+              className="pointer-events-auto f3-btn f3-btn-line text-xs px-3.5 py-1.5"
+            >
+              {lang === 'Vietnamese' ? 'Toàn màn hình ↗' : 'Fullscreen ↗'}
+            </button>
+          ) : onBack ? (
+            <button type="button" onClick={onBack} className="pointer-events-auto f3-btn f3-btn-line text-xs">
+              ← {content.nav.about}
+            </button>
+          ) : null}
         </div>
       </div>
 
       {/* Bottom Carousel Controls */}
       {activeMember && (
-        <div className="pointer-events-none fixed bottom-6 left-0 right-0 z-20 px-4">
-          <div className="pointer-events-auto f3-surface max-w-xl mx-auto rounded-full px-4 py-2.5 flex items-center justify-between gap-3">
+        <div
+          className={
+            isEmbedded
+              ? 'pointer-events-none absolute bottom-4 left-4 right-4 z-20'
+              : 'pointer-events-none fixed bottom-6 left-0 right-0 z-20 px-4'
+          }
+        >
+          <div className="pointer-events-auto f3-surface max-w-lg mx-auto rounded-full px-3.5 py-2 flex items-center justify-between gap-3">
             <button
               type="button"
               onClick={() => setActiveIdx((prev) => (prev - 1 + members.length) % members.length)}
@@ -454,6 +501,6 @@ export const TeamHonorGallery: React.FC<TeamHonorGalleryProps> = ({ onBack }) =>
           </div>
         </div>
       )}
-    </section>
+    </div>
   );
 };

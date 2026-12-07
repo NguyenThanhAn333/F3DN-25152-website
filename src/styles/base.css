@@ -310,6 +310,68 @@ html[data-theme='light'] .f3-surface[data-lg-hover='true'] {
   color: var(--fg-faint);
 }
 
+/* Circular ripple theme transition (Lucian #219) */
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+
+::view-transition-old(root) {
+  z-index: 1;
+}
+
+::view-transition-new(root) {
+  z-index: 9999;
+}
+
+.f3-theme-tg {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  border: 1px solid var(--line-strong);
+  background: var(--bg-glass);
+  color: var(--fg);
+  cursor: pointer;
+  transition: border-color 180ms var(--ease-ux), transform 180ms var(--ease-ux);
+}
+
+.f3-theme-tg:hover {
+  border-color: var(--accent);
+}
+
+.f3-theme-tg svg {
+  grid-area: 1 / 1;
+  width: 16px;
+  height: 16px;
+  transition:
+    transform 600ms cubic-bezier(0.3, 1.4, 0.5, 1),
+    opacity 320ms var(--ease-ux);
+}
+
+.f3-theme-tg[data-mode='light'] .f3-tg-sun {
+  opacity: 1;
+  transform: rotate(0deg) scale(1);
+}
+
+.f3-theme-tg[data-mode='light'] .f3-tg-moon {
+  opacity: 0;
+  transform: rotate(90deg) scale(0.5);
+}
+
+.f3-theme-tg[data-mode='dark'] .f3-tg-sun {
+  opacity: 0;
+  transform: rotate(-90deg) scale(0.5);
+}
+
+.f3-theme-tg[data-mode='dark'] .f3-tg-moon {
+  opacity: 1;
+  transform: rotate(0deg) scale(1);
+}
+
 @media (prefers-reduced-motion: reduce) {
   html {
     scroll-behavior: auto;

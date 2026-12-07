@@ -1,4 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { CONTENT } from '../data/content';
 import type {
   AppRoute,
@@ -36,7 +37,7 @@ interface AppContextValue {
   toggleLang: () => void;
   theme: ThemeMode;
   setTheme: (theme: ThemeMode) => void;
-  toggleTheme: () => void;
+  toggleTheme: (origin?: { x: number; y: number } | null) => void;
   route: AppRoute;
   activeSection: HomeSectionId;
   setActiveSection: (section: HomeSectionId) => void;
@@ -114,13 +115,55 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     window.localStorage.setItem(STORAGE_THEME, next);
   }, []);
 
-  const toggleTheme = useCallback(() => {
-    setThemeState((prev) => {
-      const next: ThemeMode = prev === 'dark' ? 'light' : 'dark';
+  const toggleTheme = useCallback((origin?: { x: number; y: number } | null) => {
+    const next: ThemeMode = theme === 'dark' ? 'light' : 'dark';
+    const apply = () => {
+      document.documentElement.setAttribute('data-theme', next);
       window.localStorage.setItem(STORAGE_THEME, next);
-      return next;
+      flushSync(() => setThemeState(next));
+    };
+
+    const reduced =
+      typeof window !== 'undefined' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const doc = document as Document & {
+      startViewTransition?: (cb: () => void) => { ready: Promise<void> };
+    };
+
+    if (!doc.startViewTransition || reduced) {
+      apply();
+      return;
+    }
+
+    const x = origin?.x ?? window.innerWidth - 48;
+    const y = origin?.y ?? 34;
+    const endRadius = Math.hypot(
+      Math.max(x, window.innerWidth - x),
+      Math.max(y, window.innerHeight - y)
+    );
+
+    const transition = doc.startViewTransition(() => {
+      apply();
     });
-  }, []);
+
+    transition.ready
+      .then(() => {
+        document.documentElement.animate(
+          {
+            clipPath: [
+              `circle(0px at ${x}px ${y}px)`,
+              `circle(${endRadius}px at ${x}px ${y}px)`,
+            ],
+          },
+          {
+            duration: 700,
+            easing: 'cubic-bezier(0.65, 0, 0.35, 1)',
+            pseudoElement: '::view-transition-new(root)',
+          }
+        );
+      })
+      .catch(() => {});
+  }, [theme]);
 
   // Sync optional Vercel API session & visitor metrics (zero-error fallback when offline)
   useEffect(() => {

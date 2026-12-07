@@ -126,29 +126,28 @@ export const AppNavbar: React.FC = () => {
             <span>Ctrl K</span>
           </button>
 
-          {/* Theme toggle */}
+          {/* Theme toggle — Lucian #219 circular ripple + spring icon */}
           <button
             type="button"
-            onClick={toggleTheme}
-            className="inline-flex h-9 w-9 items-center justify-center rounded-full border cursor-pointer transition"
-            style={{
-              background: 'var(--bg-glass)',
-              borderColor: 'var(--line)',
-              color: 'var(--fg)',
+            data-mode={theme}
+            onClick={(e) => {
+              const rect = e.currentTarget.getBoundingClientRect();
+              toggleTheme({ x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 });
             }}
+            className="f3-theme-tg"
             aria-label={theme === 'dark' ? content.ui.switchToLight : content.ui.switchToDark}
+            aria-pressed={theme === 'dark'}
             title={theme === 'dark' ? 'Moonlight (Light)' : 'Oxford Blue (Dark)'}
           >
-            {theme === 'dark' ? (
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                <circle cx="12" cy="12" r="4" />
-                <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41" />
-              </svg>
-            ) : (
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" />
-              </svg>
-            )}
+            <svg className="f3-tg-sun" viewBox="0 0 16 16" aria-hidden="true">
+              <circle cx="8" cy="8" r="3" fill="currentColor" />
+              <g stroke="currentColor" strokeWidth="1.5" strokeLinecap="round">
+                <path d="M8 1.5v1.4M8 13.1v1.4M1.5 8h1.4M13.1 8h1.4M3.4 3.4l1 1M11.6 11.6l1 1M3.4 12.6l1-1M11.6 4.4l1-1" />
+              </g>
+            </svg>
+            <svg className="f3-tg-moon" viewBox="0 0 16 16" aria-hidden="true">
+              <path d="M13.5 9.8A5.6 5.6 0 0 1 6.2 2.5a5.6 5.6 0 1 0 7.3 7.3z" fill="currentColor" />
+            </svg>
           </button>
 
           {/* VI / EN toggle */}

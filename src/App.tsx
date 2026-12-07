@@ -9,6 +9,7 @@ import { AuthModal } from './components/AuthModal';
 import { BackToTopButton } from './components/BackToTopButton';
 import { CommandPalette } from './components/CommandPalette';
 import { ErrorBoundary } from './components/ErrorBoundary';
+import { FloatingSidebar } from './components/FloatingSidebar';
 import { GlobalRouteLoader } from './components/GlobalRouteLoader';
 import { ToastStack } from './components/ToastStack';
 import { HomePage } from './pages/HomePage';
@@ -64,6 +65,7 @@ const AppShell: React.FC = () => {
 
         <GlobalRouteLoader visible={transitioning} label={content.ui.loading} />
         <AppNavbar />
+        <FloatingSidebar />
 
         <main id="main-content" className="flex-1">
           <ErrorBoundary key={route}>

@@ -1537,6 +1537,334 @@ html[data-theme='light'] .f3-u439-bar {
   }
 }
 
+/* Lucian #404 Animated Password Field, Eyelid Toggle, Strength Meter & Morphing Submit */
+.f3-u404[data-lv='1'] {
+  --u404-c: var(--danger);
+}
+
+.f3-u404[data-lv='2'] {
+  --u404-c: var(--amber);
+}
+
+.f3-u404[data-lv='3'],
+.f3-u404[data-lv='4'] {
+  --u404-c: var(--green);
+}
+
+.f3-u404-f {
+  position: relative;
+  height: 52px;
+  border-radius: 12px;
+  background: var(--bg-raised);
+  box-shadow: inset 0 0 0 1px var(--line-strong);
+  transition: box-shadow 200ms var(--ease-ux);
+}
+
+.f3-u404-f.is-f {
+  box-shadow: inset 0 0 0 1.5px var(--accent), 0 0 0 4px var(--accent-soft);
+}
+
+.f3-u404-f label {
+  position: absolute;
+  left: 15px;
+  top: 16px;
+  font-size: 13.5px;
+  color: var(--fg-faint);
+  transform-origin: left top;
+  transition: transform 400ms var(--ease-spring), color 200ms;
+  pointer-events: none;
+}
+
+.f3-u404-f.is-up label {
+  transform: translateY(-10px) scale(0.76);
+  color: var(--fg-muted);
+}
+
+.f3-u404-f.is-f label {
+  color: var(--accent);
+}
+
+.f3-u404-in {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  padding: 20px 48px 6px 15px;
+  border: 0;
+  border-radius: 12px;
+  background: transparent;
+  outline: none;
+  font-size: 14px;
+  color: var(--fg);
+  letter-spacing: 0.14em;
+}
+
+.f3-u404-in[type='text'] {
+  letter-spacing: 0;
+}
+
+.f3-u404-eye {
+  position: absolute;
+  right: 8px;
+  top: 9px;
+  width: 34px;
+  height: 34px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--fg-faint);
+  cursor: pointer;
+  transition: color 200ms, background-color 200ms;
+}
+
+.f3-u404-eye:hover {
+  color: var(--fg);
+  background: var(--accent-soft);
+}
+
+.f3-u404-eye svg {
+  width: 20px;
+  height: 20px;
+  overflow: visible;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.f3-u404-eye .lid {
+  transform-origin: 10px 10px;
+  transform: scaleY(0.1);
+  transition: transform 450ms var(--ease-spring);
+}
+
+.f3-u404-eye .lash {
+  transition: opacity 200ms, transform 400ms var(--ease-spring);
+}
+
+.f3-u404-eye[aria-pressed='true'] .lid {
+  transform: none;
+}
+
+.f3-u404-eye[aria-pressed='true'] .lash {
+  opacity: 0;
+  transform: translateY(-3px);
+}
+
+.f3-u404-st {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 16px;
+  margin-top: 10px;
+}
+
+.f3-u404-bars {
+  flex: 1;
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 5px;
+}
+
+.f3-u404-bars i {
+  position: relative;
+  height: 5px;
+  border-radius: 3px;
+  background: var(--line);
+  overflow: hidden;
+}
+
+.f3-u404-bars i::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: var(--u404-c, var(--fg-faint));
+  transform: scaleX(0);
+  transform-origin: left;
+  transition: transform 500ms var(--ease-spring), background-color 300ms;
+}
+
+.f3-u404-bars i.is-on::after {
+  transform: none;
+}
+
+.f3-u404-st em {
+  min-width: 76px;
+  flex: none;
+  text-align: right;
+  font-style: normal;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--u404-c, var(--fg-faint));
+  transition: color 300ms;
+}
+
+.f3-u404-rules {
+  margin: 12px 0 0;
+  padding: 0 2px;
+  list-style: none;
+  display: grid;
+  gap: 7px;
+}
+
+.f3-u404-rules li {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  font-size: 12.5px;
+  color: var(--fg-faint);
+  transition: color 300ms;
+}
+
+.f3-u404-rules svg {
+  width: 17px;
+  height: 17px;
+  flex: none;
+  overflow: visible;
+}
+
+.f3-u404-rules circle {
+  fill: transparent;
+  stroke: var(--line-strong);
+  stroke-width: 1.5;
+  transition: fill 300ms, stroke 300ms;
+}
+
+.f3-u404-rules path {
+  fill: none;
+  stroke: var(--bg);
+  stroke-width: 2.2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-dasharray: 12;
+  stroke-dashoffset: 12;
+  transition: stroke-dashoffset 350ms var(--ease-ux) 80ms;
+}
+
+.f3-u404-rules li.is-ok {
+  color: var(--fg);
+}
+
+.f3-u404-rules li.is-ok circle {
+  fill: var(--green);
+  stroke: var(--green);
+}
+
+.f3-u404-rules li.is-ok path {
+  stroke-dashoffset: 0;
+}
+
+.f3-u404-rules li.is-ok svg {
+  animation: f3-u404-pop 500ms var(--ease-spring);
+}
+
+@keyframes f3-u404-pop {
+  0% {
+    transform: scale(0.6);
+  }
+  55% {
+    transform: scale(1.25);
+  }
+  100% {
+    transform: none;
+  }
+}
+
+.f3-u404-go {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 46px;
+  margin: 14px auto 0;
+  padding: 0;
+  border: 0;
+  border-radius: 14px;
+  background: var(--line);
+  color: var(--fg-faint);
+  font-size: 14px;
+  font-weight: 600;
+  overflow: hidden;
+  cursor: not-allowed;
+  transition:
+    width 550ms var(--ease-spring),
+    border-radius 450ms var(--ease-ux),
+    background-color 350ms,
+    color 350ms,
+    transform 450ms var(--ease-spring),
+    box-shadow 350ms;
+}
+
+.f3-u404-go.is-awake {
+  background: var(--bg-inverse);
+  color: var(--fg-inverse);
+  cursor: pointer;
+  animation: f3-u404-wake 600ms var(--ease-spring);
+  box-shadow: var(--shadow-2);
+}
+
+@keyframes f3-u404-wake {
+  40% {
+    transform: scale(1.04, 0.94) translateY(-2px);
+  }
+  70% {
+    transform: scale(0.98, 1.03);
+  }
+}
+
+.f3-u404-go.is-awake:hover {
+  transform: translateY(-1px);
+}
+
+.f3-u404-go > * {
+  grid-area: 1 / 1;
+  transition: opacity 200ms, transform 400ms var(--ease-spring);
+}
+
+.f3-u404-go svg {
+  width: 22px;
+  height: 22px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  opacity: 0;
+  transform: scale(0.5);
+}
+
+.f3-u404-go svg path {
+  stroke-dasharray: 20;
+  stroke-dashoffset: 20;
+  transition: stroke-dashoffset 400ms var(--ease-ux) 150ms;
+}
+
+.f3-u404-go.is-ok {
+  width: 46px;
+  border-radius: 23px;
+  background: var(--green);
+  color: #02122f;
+  box-shadow: none;
+}
+
+.f3-u404-go.is-ok span {
+  opacity: 0;
+  transform: scale(0.8);
+}
+
+.f3-u404-go.is-ok svg {
+  opacity: 1;
+  transform: none;
+}
+
+.f3-u404-go.is-ok svg path {
+  stroke-dashoffset: 0;
+}
+
 @media (prefers-reduced-motion: reduce) {
   html {
     scroll-behavior: auto;

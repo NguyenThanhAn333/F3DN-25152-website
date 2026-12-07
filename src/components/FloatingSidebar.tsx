@@ -17,7 +17,7 @@ export const FloatingSidebar: React.FC = () => {
   const { content, route, activeSection, navigate, lang } = useAppStore();
   const rootRef = useRef<HTMLDivElement>(null);
   const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
-  const springRef = useRef({ y: 40, v: 0, target: 40, raf: 0, initialized: false });
+  const springRef = useRef({ x: 40, v: 0, target: 40, raf: 0, initialized: false });
 
   const isVi = lang === 'Vietnamese';
 
@@ -79,7 +79,7 @@ export const FloatingSidebar: React.FC = () => {
       {
         key: 'contact',
         label: content.nav.contact,
-        shortLabel: isVi ? 'Mail' : 'Mail',
+        shortLabel: 'Mail',
         targetRoute: 'home',
         section: 'contact',
         active: route === 'home' && activeSection === 'contact',
@@ -138,66 +138,74 @@ export const FloatingSidebar: React.FC = () => {
     items.findIndex((item) => item.active)
   );
 
-  // Hooke's law spring physics (exact Lucian #041 constants: k=0.16, damping=0.42)
+  // Horizontal Hooke's law spring physics (exact Lucian #041: k=0.16, damping=0.42)
   useEffect(() => {
-    const root = rootRef.current;
-    const btn = tabRefs.current[activeIndex];
-    if (!root || !btn) return undefined;
+    const syncPosition = (instant: boolean) => {
+      const root = rootRef.current;
+      const btn = tabRefs.current[activeIndex];
+      const li = btn?.parentElement;
+      if (!root || !li) return;
 
-    const li = btn.parentElement;
-    if (!li) return undefined;
-    const targetY = li.offsetTop + li.offsetHeight / 2;
-    const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    const st = springRef.current;
+      const targetX = li.offsetLeft + li.offsetWidth / 2;
+      const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      const st = springRef.current;
 
-    if (!st.initialized || reduced) {
-      st.initialized = true;
-      st.y = targetY;
-      st.target = targetY;
-      st.v = 0;
-      root.style.setProperty('--y', `${targetY.toFixed(2)}px`);
-      return undefined;
-    }
-
-    st.target = targetY;
-    const step = () => {
-      const a = (st.target - st.y) * 0.16 - st.v * 0.42;
-      st.v += a;
-      st.y += st.v;
-      root.style.setProperty('--y', `${st.y.toFixed(2)}px`);
-      if (Math.abs(st.target - st.y) > 0.25 || Math.abs(st.v) > 0.25) {
-        st.raf = window.requestAnimationFrame(step);
-      } else {
-        st.y = st.target;
+      if (instant || !st.initialized || reduced) {
+        st.initialized = true;
+        st.x = targetX;
+        st.target = targetX;
         st.v = 0;
-        root.style.setProperty('--y', `${st.y.toFixed(2)}px`);
-        st.raf = 0;
+        root.style.setProperty('--x', `${targetX.toFixed(2)}px`);
+        return;
+      }
+
+      st.target = targetX;
+      const step = () => {
+        const a = (st.target - st.x) * 0.16 - st.v * 0.42;
+        st.v += a;
+        st.x += st.v;
+        root.style.setProperty('--x', `${st.x.toFixed(2)}px`);
+        if (Math.abs(st.target - st.x) > 0.25 || Math.abs(st.v) > 0.25) {
+          st.raf = window.requestAnimationFrame(step);
+        } else {
+          st.x = st.target;
+          st.v = 0;
+          root.style.setProperty('--x', `${st.x.toFixed(2)}px`);
+          st.raf = 0;
+        }
+      };
+
+      if (!st.raf) {
+        st.raf = window.requestAnimationFrame(step);
       }
     };
 
-    if (!st.raf) {
-      st.raf = window.requestAnimationFrame(step);
-    }
+    syncPosition(false);
+    const onResize = () => syncPosition(true);
+    window.addEventListener('resize', onResize);
 
     return () => {
-      if (st.raf) {
-        window.cancelAnimationFrame(st.raf);
-        st.raf = 0;
+      window.removeEventListener('resize', onResize);
+      if (springRef.current.raf) {
+        window.cancelAnimationFrame(springRef.current.raf);
+        springRef.current.raf = 0;
       }
     };
   }, [activeIndex]);
 
+  if (route === 'honor') return null;
+
   return (
-    <div
+    <nav
       ref={rootRef}
-      className="f3-u041 hidden xl:flex"
-      aria-label="Quick navigation dock"
+      className="f3-u041"
+      aria-label="Bottom navigation"
     >
       <span className="f3-u041-shadow" aria-hidden="true" />
       <div className="f3-u041-bar" aria-hidden="true" />
       <span className="f3-u041-bub" aria-hidden="true" />
 
-      <ul className="f3-u041-tabs" role="tablist" aria-orientation="vertical">
+      <ul className="f3-u041-tabs" role="tablist">
         {items.map((item, idx) => (
           <li key={item.key} role="none">
             <button
@@ -225,6 +233,6 @@ export const FloatingSidebar: React.FC = () => {
           </li>
         ))}
       </ul>
-    </div>
+    </nav>
   );
 };

@@ -6,7 +6,7 @@ export const AppFooter: React.FC = () => {
 
   return (
     <footer
-      className="border-t py-10"
+      className="border-t pt-10 pb-32"
       style={{
         borderColor: 'var(--line)',
         background: 'var(--bg-sunken)',

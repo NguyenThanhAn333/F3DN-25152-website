@@ -499,17 +499,18 @@ html[data-theme='light'] .f3-surface[data-lg-hover='true'] {
   }
 }
 
-/* Lucian #041 Vertical Liquid-Cutout Spring Sidebar Dock */
+/* Lucian #041 Centered Bottom Floating Navigation Bar (Mobile-style) */
 .f3-u041 {
-  --y: 38px;
+  --x: 42px;
   position: fixed;
-  left: 14px;
-  top: 50%;
-  transform: translateY(-50%);
-  z-index: 45;
-  width: 72px;
-  height: 468px;
-  align-items: center;
+  left: 50%;
+  bottom: calc(14px + env(safe-area-inset-bottom));
+  transform: translateX(-50%);
+  z-index: 50;
+  width: min(560px, calc(100vw - 24px));
+  height: 74px;
+  display: flex;
+  align-items: flex-end;
 }
 
 .f3-u041-shadow {
@@ -528,12 +529,12 @@ html[data-theme='light'] .f3-surface[data-lg-hover='true'] {
   background: var(--bg-raised);
   box-shadow: inset 0 0 0 1px var(--line-strong);
   -webkit-mask: radial-gradient(
-    circle 34px at calc(100% + 4px) var(--y),
+    circle 36px at var(--x) -4px,
     transparent 96%,
     #000 100%
   );
   mask: radial-gradient(
-    circle 34px at calc(100% + 4px) var(--y),
+    circle 36px at var(--x) -4px,
     transparent 96%,
     #000 100%
   );
@@ -541,11 +542,11 @@ html[data-theme='light'] .f3-surface[data-lg-hover='true'] {
 
 .f3-u041-bub {
   position: absolute;
-  left: calc(100% - 22px);
-  top: var(--y);
-  width: 52px;
-  height: 52px;
-  margin-top: -26px;
+  left: var(--x);
+  top: -31px;
+  width: 54px;
+  height: 54px;
+  margin-left: -27px;
   border-radius: 50%;
   background: linear-gradient(135deg, var(--frost), var(--steel) 55%, var(--storm));
   box-shadow:
@@ -558,9 +559,8 @@ html[data-theme='light'] .f3-surface[data-lg-hover='true'] {
   position: absolute;
   inset: 0;
   display: flex;
-  flex-direction: column;
   margin: 0;
-  padding: 12px 0;
+  padding: 0 10px;
   list-style: none;
 }
 
@@ -572,7 +572,7 @@ html[data-theme='light'] .f3-surface[data-lg-hover='true'] {
 .f3-u041-tab {
   position: relative;
   flex: 1;
-  width: 100%;
+  height: 100%;
   border: 0;
   padding: 0;
   background: transparent;
@@ -587,11 +587,10 @@ html[data-theme='light'] .f3-surface[data-lg-hover='true'] {
 .f3-u041-ic {
   position: absolute;
   left: 50%;
-  top: 50%;
+  top: 22px;
   width: 22px;
   height: 22px;
   margin-left: -11px;
-  margin-top: -11px;
   transition: transform 550ms var(--ease-spring), color 300ms;
 }
 
@@ -607,22 +606,22 @@ html[data-theme='light'] .f3-surface[data-lg-hover='true'] {
 
 .f3-u041-lab {
   position: absolute;
-  left: 4px;
-  right: 16px;
-  top: 50%;
-  transform: translateY(-50%) translateX(-6px);
+  left: 0;
+  right: 0;
+  bottom: 10px;
   font-family: var(--font-mono);
-  font-size: 9.5px;
+  font-size: 10.5px;
   font-weight: 700;
   text-align: center;
   color: var(--fg);
   opacity: 0;
+  transform: translateY(6px);
   pointer-events: none;
   transition: opacity 280ms var(--ease-ux), transform 450ms var(--ease-spring);
 }
 
 .f3-u041-tab[aria-selected='true'] .f3-u041-ic {
-  transform: translateX(40px);
+  transform: translateY(-37px);
   color: #f0ecdd;
 }
 
@@ -632,13 +631,13 @@ html[data-theme='light'] .f3-surface[data-lg-hover='true'] {
 
 .f3-u041-tab[aria-selected='true'] .f3-u041-lab {
   opacity: 1;
-  transform: translateY(-50%) translateX(0);
+  transform: none;
 }
 
 .f3-u041-bd {
   position: absolute;
-  right: 16px;
-  top: 10px;
+  left: calc(50% + 7px);
+  top: 16px;
   width: 9px;
   height: 9px;
   border-radius: 50%;

@@ -1,0 +1,160 @@
+/*
+ * F3DN 25152 — Moonlight & Oxford Design System
+ * Palette:
+ *   Moonlight   #F0ECDD
+ *   Frost Blue  #8BA3C5
+ *   Steel       #495B7D
+ *   Storm       #23354D
+ *   Oxford Blue #02122F
+ * Typography & motion tokens adapted from f_forumv3.
+ */
+
+:root {
+  --font-display: 'Cormorant Garamond', 'Iowan Old Style', Georgia, serif;
+  --font-ui: 'Be Vietnam Pro', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-mono: 'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Menlo, monospace;
+
+  /* Raw brand palette */
+  --moonlight: #f0ecdd;
+  --frost: #8ba3c5;
+  --steel: #495b7d;
+  --storm: #23354d;
+  --oxford: #02122f;
+
+  /* Type scale */
+  --text-2xs: 0.6875rem;
+  --text-xs: 0.75rem;
+  --text-sm: 0.875rem;
+  --text-base: 1rem;
+  --text-lg: 1.125rem;
+  --text-xl: clamp(1.25rem, 1.1rem + 0.6vw, 1.5rem);
+  --text-2xl: clamp(1.6rem, 1.3rem + 1.2vw, 2.25rem);
+  --text-3xl: clamp(2.1rem, 1.5rem + 2.4vw, 3.25rem);
+  --text-4xl: clamp(2.75rem, 1.6rem + 4.8vw, 5.25rem);
+  --text-hero: clamp(3.15rem, 2rem + 5.5vw, 6.4rem);
+
+  --leading-display: 1.02;
+  --leading-tight: 1.22;
+  --leading-body: 1.68;
+  --tracking-display: -0.025em;
+  --tracking-caps: 0.16em;
+
+  /* Spacing & layout */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --space-6: 32px;
+  --space-7: 48px;
+  --space-8: 64px;
+  --space-9: 96px;
+  --space-section: clamp(72px, 9vw, 132px);
+
+  --radius-xs: 6px;
+  --radius-sm: 10px;
+  --radius-md: 16px;
+  --radius-lg: 22px;
+  --radius-xl: 30px;
+  --radius-pill: 9999px;
+
+  /* Motion curves (ported from f_forumv3) */
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-ux: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --ease-fade: cubic-bezier(0.25, 0.1, 0.25, 1);
+  --ease-spring: cubic-bezier(0.34, 1.45, 0.64, 1);
+  --dur-1: 120ms;
+  --dur-2: 220ms;
+  --dur-3: 420ms;
+
+  --container: 1200px;
+  --gutter: clamp(18px, 4vw, 48px);
+  --nav-h: 68px;
+
+  --z-nav: 60;
+  --z-overlay: 80;
+  --z-toast: 95;
+}
+
+/* Dark Mode: Oxford Blue & Frost Blue */
+:root,
+html[data-theme='dark'] {
+  color-scheme: dark;
+  --bg: #02122f;
+  --bg-sunken: #010b1f;
+  --bg-raised: #0d203e;
+  --bg-high: #172b48;
+  --bg-glass: rgba(13, 32, 62, 0.72);
+  --bg-veil: rgba(2, 18, 47, 0.82);
+
+  --fg: #f0ecdd;
+  --fg-muted: #c2cfe2;
+  --fg-faint: #8ba3c5;
+  --fg-inverse: #02122f;
+  --bg-inverse: #f0ecdd;
+
+  --line: rgba(139, 163, 197, 0.18);
+  --line-strong: rgba(240, 236, 221, 0.28);
+
+  --accent: #8ba3c5;
+  --accent-fill: #495b7d;
+  --accent-hover: #5b7098;
+  --on-accent: #f0ecdd;
+  --accent-soft: rgba(139, 163, 197, 0.16);
+
+  --accent-secondary: #f0ecdd;
+  --accent-secondary-soft: rgba(240, 236, 221, 0.12);
+
+  --green: #7dd3b0;
+  --amber: #f0cf85;
+  --danger: #f28b82;
+
+  --shadow-1: 0 2px 8px rgba(1, 8, 22, 0.45);
+  --shadow-2: 0 16px 38px -12px rgba(1, 8, 22, 0.72);
+  --shadow-3: 0 36px 80px -24px rgba(1, 8, 22, 0.86);
+
+  --mesh-bg:
+    radial-gradient(58% 48% at 14% 8%, rgba(139, 163, 197, 0.16), transparent 64%),
+    radial-gradient(52% 46% at 86% 84%, rgba(73, 91, 125, 0.24), transparent 68%);
+}
+
+/* Light Mode: Moonlight & Storm */
+html[data-theme='light'] {
+  color-scheme: light;
+  --bg: #f0ecdd;
+  --bg-sunken: #e4decb;
+  --bg-raised: #f8f5ec;
+  --bg-high: #ffffff;
+  --bg-glass: rgba(248, 245, 236, 0.82);
+  --bg-veil: rgba(240, 236, 221, 0.88);
+
+  --fg: #02122f;
+  --fg-muted: #23354d;
+  --fg-faint: #495b7d;
+  --fg-inverse: #f0ecdd;
+  --bg-inverse: #02122f;
+
+  --line: rgba(35, 53, 77, 0.14);
+  --line-strong: rgba(2, 18, 47, 0.26);
+
+  --accent: #23354d;
+  --accent-fill: #23354d;
+  --accent-hover: #02122f;
+  --on-accent: #f0ecdd;
+  --accent-soft: rgba(139, 163, 197, 0.28);
+
+  --accent-secondary: #495b7d;
+  --accent-secondary-soft: rgba(73, 91, 125, 0.14);
+
+  --green: #166534;
+  --amber: #92400e;
+  --danger: #b91c1c;
+
+  --shadow-1: 0 2px 8px rgba(2, 18, 47, 0.08);
+  --shadow-2: 0 16px 36px -14px rgba(2, 18, 47, 0.16);
+  --shadow-3: 0 32px 70px -24px rgba(2, 18, 47, 0.24);
+
+  --mesh-bg:
+    radial-gradient(58% 48% at 12% 8%, rgba(139, 163, 197, 0.26), transparent 64%),
+    radial-gradient(52% 46% at 88% 85%, rgba(73, 91, 125, 0.14), transparent 68%);
+}

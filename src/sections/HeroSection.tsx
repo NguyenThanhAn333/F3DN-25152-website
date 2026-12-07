@@ -2,6 +2,7 @@ import React from 'react';
 import { motion } from 'motion/react';
 import { ASSET_BASE } from '../data/content';
 import { useAppStore } from '../store/appStore';
+import { LangRoll } from '../ui/LangRoll';
 
 export const HeroSection: React.FC = () => {
   const { content, navigate } = useAppStore();
@@ -43,7 +44,7 @@ export const HeroSection: React.FC = () => {
           }}
         >
           <span className="h-2 w-2 rounded-full" style={{ background: '#8ba3c5' }} />
-          <span>{content.hero.badge}</span>
+          <LangRoll index={0}>{content.hero.badge}</LangRoll>
         </motion.div>
 
         <motion.p
@@ -53,7 +54,7 @@ export const HeroSection: React.FC = () => {
           className="m-0 text-lg sm:text-2xl font-medium tracking-wide"
           style={{ color: '#8ba3c5' }}
         >
-          {content.nav.homeSubtitle}
+          <LangRoll index={1} block>{content.nav.homeSubtitle}</LangRoll>
         </motion.p>
 
         <motion.h1
@@ -82,7 +83,7 @@ export const HeroSection: React.FC = () => {
             className="f3-btn f3-btn-primary"
             style={{ background: '#f0ecdd', color: '#02122f' }}
           >
-            {content.hero.ctaPrimary}
+            <LangRoll index={2}>{content.hero.ctaPrimary}</LangRoll>
           </button>
           <button
             type="button"
@@ -95,7 +96,7 @@ export const HeroSection: React.FC = () => {
               backdropFilter: 'blur(12px)',
             }}
           >
-            {content.hero.ctaSecondary}
+            <LangRoll index={3}>{content.hero.ctaSecondary}</LangRoll>
           </button>
         </motion.div>
 

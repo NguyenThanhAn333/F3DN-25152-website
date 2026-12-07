@@ -1,8 +1,9 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { ASSET_BASE } from '../data/content';
 import { useAppStore } from '../store/appStore';
 import type { AppRoute, HomeSectionId } from '../types';
+import { LangRoll } from '../ui/LangRoll';
 
 export const AppNavbar: React.FC = () => {
   const {
@@ -20,6 +21,26 @@ export const AppNavbar: React.FC = () => {
     signOut,
   } = useAppStore();
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [langOpen, setLangOpen] = useState(false);
+  const langWrapRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!langOpen) return undefined;
+    const onPointerDown = (e: MouseEvent) => {
+      if (langWrapRef.current && !langWrapRef.current.contains(e.target as Node)) {
+        setLangOpen(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setLangOpen(false);
+    };
+    document.addEventListener('mousedown', onPointerDown);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', onPointerDown);
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [langOpen]);
 
   const navItems: Array<{
     key: string;
@@ -80,7 +101,7 @@ export const AppNavbar: React.FC = () => {
 
         {/* Desktop links */}
         <nav className="hidden lg:flex items-center gap-1" aria-label="Main navigation">
-          {navItems.map((item) => (
+          {navItems.map((item, idx) => (
             <button
               key={item.key}
               type="button"
@@ -91,7 +112,7 @@ export const AppNavbar: React.FC = () => {
                 background: item.active ? 'var(--accent-soft)' : 'transparent',
               }}
             >
-              {item.label}
+              <LangRoll index={idx}>{item.label}</LangRoll>
             </button>
           ))}
         </nav>
@@ -150,31 +171,63 @@ export const AppNavbar: React.FC = () => {
             </svg>
           </button>
 
-          {/* VI / EN toggle */}
-          <div
-            className="inline-flex items-center rounded-full p-0.5 border"
-            style={{ background: 'var(--bg-glass)', borderColor: 'var(--line)' }}
-            role="group"
-            aria-label="Language switcher"
-          >
-            {(['Vietnamese', 'English'] as const).map((code) => {
-              const active = lang === code;
-              return (
-                <button
-                  key={code}
-                  type="button"
-                  onClick={() => setLang(code)}
-                  aria-pressed={active}
-                  className="px-2.5 py-1 rounded-full text-xs font-semibold border-0 cursor-pointer transition"
-                  style={{
-                    background: active ? 'var(--accent-fill)' : 'transparent',
-                    color: active ? 'var(--on-accent)' : 'var(--fg-muted)',
-                  }}
-                >
-                  {code === 'Vietnamese' ? 'VI' : 'EN'}
-                </button>
-              );
-            })}
+          {/* VI / EN Globe Dropdown — Lucian #267 */}
+          <div ref={langWrapRef} className="f3-lang-wrap" data-open={langOpen ? 'true' : 'false'}>
+            <button
+              type="button"
+              className="f3-lang-btn"
+              aria-haspopup="listbox"
+              aria-expanded={langOpen}
+              aria-label={lang === 'Vietnamese' ? 'Tiếng Việt' : 'English'}
+              onClick={() => setLangOpen((prev) => !prev)}
+            >
+              <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true">
+                <circle cx="7" cy="7" r="5.5" fill="none" stroke="currentColor" strokeWidth="1.3" />
+                <path
+                  d="M1.5 7h11M7 1.5c1.8 1.6 1.8 9.4 0 11M7 1.5c-1.8 1.6-1.8 9.4 0 11"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.3"
+                />
+              </svg>
+              <span>{lang === 'Vietnamese' ? 'VI' : 'EN'}</span>
+            </button>
+
+            <div className="f3-lang-dd" role="listbox" aria-label="Choose language">
+              {[
+                { code: 'Vietnamese' as const, flag: '🇻🇳', label: 'Tiếng Việt' },
+                { code: 'English' as const, flag: '🇺🇸', label: 'English' },
+              ].map((opt) => {
+                const active = lang === opt.code;
+                return (
+                  <button
+                    key={opt.code}
+                    type="button"
+                    role="option"
+                    aria-selected={active}
+                    data-active={active ? 'true' : 'false'}
+                    className="f3-lang-op"
+                    onClick={() => {
+                      setLangOpen(false);
+                      setLang(opt.code);
+                    }}
+                  >
+                    <span aria-hidden="true" className="text-sm">{opt.flag}</span>
+                    <span>{opt.label}</span>
+                    <svg viewBox="0 0 14 14" aria-hidden="true">
+                      <path
+                        d="M2.5 7.5l3 3 6-6.5"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="2"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                      />
+                    </svg>
+                  </button>
+                );
+              })}
+            </div>
           </div>
 
           {/* Mobile menu button */}

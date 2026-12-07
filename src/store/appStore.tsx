@@ -33,6 +33,7 @@ function parseRouteFromHash(): { route: AppRoute; section: HomeSectionId | null 
 
 interface AppContextValue {
   lang: Language;
+  langPhase: 'idle' | 'out' | 'in';
   setLang: (lang: Language) => void;
   toggleLang: () => void;
   theme: ThemeMode;
@@ -64,6 +65,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (typeof window === 'undefined') return 'Vietnamese';
     return window.localStorage.getItem(STORAGE_LANG) === 'English' ? 'English' : 'Vietnamese';
   });
+  const [langPhase, setLangPhase] = useState<'idle' | 'out' | 'in'>('idle');
 
   const [theme, setThemeState] = useState<ThemeMode>(() => {
     if (typeof window === 'undefined') return 'dark';
@@ -97,18 +99,31 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setToasts((prev) => prev.filter((item) => item.id !== id));
   }, []);
 
-  const setLang = useCallback((next: Language) => {
-    setLangState(next);
-    window.localStorage.setItem(STORAGE_LANG, next);
-  }, []);
+  const setLang = useCallback(
+    (next: Language) => {
+      if (next === lang) return;
+      const reduced =
+        typeof window !== 'undefined' &&
+        window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      if (reduced) {
+        setLangState(next);
+        window.localStorage.setItem(STORAGE_LANG, next);
+        return;
+      }
+      setLangPhase('out');
+      window.setTimeout(() => {
+        setLangState(next);
+        window.localStorage.setItem(STORAGE_LANG, next);
+        setLangPhase('in');
+        window.setTimeout(() => setLangPhase('idle'), 420);
+      }, 240);
+    },
+    [lang]
+  );
 
   const toggleLang = useCallback(() => {
-    setLangState((prev) => {
-      const next: Language = prev === 'Vietnamese' ? 'English' : 'Vietnamese';
-      window.localStorage.setItem(STORAGE_LANG, next);
-      return next;
-    });
-  }, []);
+    setLang(lang === 'Vietnamese' ? 'English' : 'Vietnamese');
+  }, [lang, setLang]);
 
   const setTheme = useCallback((next: ThemeMode) => {
     setThemeState(next);
@@ -288,6 +303,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const value = useMemo<AppContextValue>(
     () => ({
       lang,
+      langPhase,
       setLang,
       toggleLang,
       theme,
@@ -313,6 +329,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }),
     [
       lang,
+      langPhase,
       setLang,
       toggleLang,
       theme,

@@ -3,7 +3,7 @@ import { AnimatePresence, motion } from 'motion/react';
 import { ASSET_BASE } from '../data/content';
 import { useAppStore } from '../store/appStore';
 import type { AppRoute, HomeSectionId } from '../types';
-import { LangRoll } from '../ui/LangRoll';
+import { TactileSearchBar } from './TactileSearchBar';
 
 export const AppNavbar: React.FC = () => {
   const {
@@ -15,7 +15,6 @@ export const AppNavbar: React.FC = () => {
     route,
     activeSection,
     navigate,
-    setCommandOpen,
     user,
     setAuthModalOpen,
     signOut,
@@ -139,44 +138,9 @@ export const AppNavbar: React.FC = () => {
           </div>
         </button>
 
-        {/* Centered Search Bar */}
+        {/* Centered Tactile 3D Keycap Search Bar (Lucian #471) */}
         <div className="flex-1 flex justify-center px-2 sm:px-4 min-w-0">
-          <button
-            type="button"
-            onClick={() => setCommandOpen(true)}
-            className="w-full max-w-[420px] h-9 px-3.5 rounded-full border flex items-center gap-2.5 text-left cursor-pointer transition"
-            style={{
-              background: 'var(--bg-glass)',
-              borderColor: 'var(--line-strong)',
-              color: 'var(--fg-muted)',
-              backdropFilter: 'blur(12px)',
-            }}
-            aria-label="Search (Ctrl+K)"
-            title="Command Palette (Ctrl+K)"
-          >
-            <svg
-              width="15"
-              height="15"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-              className="shrink-0"
-              style={{ color: 'var(--accent)' }}
-              aria-hidden="true"
-            >
-              <circle cx="11" cy="11" r="8" />
-              <path d="m21 21-4.3-4.3" />
-            </svg>
-            <span className="flex-1 min-w-0 truncate text-xs sm:text-sm">
-              <LangRoll index={0}>
-                {lang === 'Vietnamese'
-                  ? 'Tìm kiếm trang, thành viên, lệnh...'
-                  : 'Search pages, members, commands...'}
-              </LangRoll>
-            </span>
-            <kbd className="cmdp-kbd hidden sm:inline-block shrink-0">Ctrl K</kbd>
-          </button>
+          <TactileSearchBar />
         </div>
 
         {/* Right Controls: Auth, Theme, Lang, Mobile Menu */}

@@ -1,12 +1,11 @@
-import React, { useMemo, useState } from 'react';
-import { ASSET_BASE } from '../data/content';
+import React, { useEffect, useMemo, useRef } from 'react';
 import { useAppStore } from '../store/appStore';
 import type { AppRoute, HomeSectionId } from '../types';
-import { LangRoll } from '../ui/LangRoll';
 
-interface NavEntry {
+interface DockItem {
   key: string;
   label: string;
+  shortLabel: string;
   targetRoute: AppRoute;
   section?: HomeSectionId;
   active: boolean;
@@ -16,111 +15,122 @@ interface NavEntry {
 
 export const FloatingSidebar: React.FC = () => {
   const { content, route, activeSection, navigate, lang } = useAppStore();
-  // Start collapsed as a sleek 64px rail so it never crowds content; click chevron to expand to 220px
-  const [rail, setRail] = useState(true);
+  const rootRef = useRef<HTMLDivElement>(null);
+  const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
+  const springRef = useRef({ y: 40, v: 0, target: 40, raf: 0, initialized: false });
 
-  const items = useMemo<NavEntry[]>(
+  const isVi = lang === 'Vietnamese';
+
+  const items = useMemo<DockItem[]>(
     () => [
       {
         key: 'home',
         label: content.nav.home,
+        shortLabel: isVi ? 'Chính' : 'Home',
         targetRoute: 'home',
         section: 'home',
         active: route === 'home' && activeSection === 'home',
         icon: (
-          <svg viewBox="0 0 18 18" aria-hidden="true">
-            <path d="M3 8.2 9 3.2l6 5V15h-3.8v-3.8H6.8V15H3z" />
+          <svg viewBox="0 0 24 24">
+            <path d="M4 11l8-6.5 8 6.5V19a1 1 0 0 1-1 1h-4.5v-5h-5v5H5a1 1 0 0 1-1-1z" />
           </svg>
         ),
       },
       {
         key: 'about',
         label: content.nav.about,
+        shortLabel: isVi ? 'Đội' : 'Team',
         targetRoute: 'home',
         section: 'about',
         active: route === 'home' && activeSection === 'about',
         icon: (
-          <svg viewBox="0 0 18 18" aria-hidden="true">
-            <circle cx="9" cy="6.2" r="2.7" />
-            <path d="M3.6 15a5.4 5.4 0 0 1 10.8 0" />
+          <svg viewBox="0 0 24 24">
+            <circle cx="12" cy="8.5" r="3.8" />
+            <path d="M4.5 20c.9-3.8 3.8-5.8 7.5-5.8s6.6 2 7.5 5.8" />
           </svg>
         ),
       },
       {
         key: 'honor',
         label: '3D Honor',
+        shortLabel: '3D',
         targetRoute: 'honor',
         active: route === 'honor',
         icon: (
-          <svg viewBox="0 0 18 18" aria-hidden="true">
-            <path d="M9 2.5 14.8 5.8v6.4L9 15.5 3.2 12.2V5.8z" />
-            <path d="M3.2 5.8 9 9l5.8-3.2M9 9v6.5" />
+          <svg viewBox="0 0 24 24">
+            <path d="M12 3 20 7.5v9L12 21 4 16.5v-9z" />
+            <path d="M4 7.5 12 12l8-4.5M12 12v9" />
           </svg>
         ),
       },
       {
         key: 'achievements',
         label: content.nav.achievements,
+        shortLabel: isVi ? 'Cúp' : 'Awards',
         targetRoute: 'home',
         section: 'achievements',
         active: route === 'home' && activeSection === 'achievements',
         icon: (
-          <svg viewBox="0 0 18 18" aria-hidden="true">
-            <path d="M5.5 3.2h7v4.3a3.5 3.5 0 0 1-7 0zM5.5 4.6H3.2v1.6a2.3 2.3 0 0 0 2.3 2.3M12.5 4.6h2.3v1.6a2.3 2.3 0 0 1-2.3 2.3M9 11v3.5M6.2 14.5h5.6" />
+          <svg viewBox="0 0 24 24">
+            <path d="M7 4h10v5.5a5 5 0 0 1-10 0zM7 6H4v2a3 3 0 0 0 3 3M17 6h3v2a3 3 0 0 1-3 3M12 14.5V19M8.5 19h7" />
           </svg>
         ),
       },
       {
         key: 'contact',
         label: content.nav.contact,
+        shortLabel: isVi ? 'Mail' : 'Mail',
         targetRoute: 'home',
         section: 'contact',
         active: route === 'home' && activeSection === 'contact',
         icon: (
-          <svg viewBox="0 0 18 18" aria-hidden="true">
-            <rect x="2.6" y="4" width="12.8" height="10" rx="2" />
-            <path d="m3.3 5 5.7 4.4L14.7 5" />
+          <svg viewBox="0 0 24 24">
+            <rect x="3.5" y="5.5" width="17" height="13" rx="2.5" />
+            <path d="m4.5 7 7.5 5.6L19.5 7" />
           </svg>
         ),
       },
       {
         key: 'faq',
         label: content.nav.faq,
+        shortLabel: 'FAQ',
         targetRoute: 'faq',
         active: route === 'faq',
         icon: (
-          <svg viewBox="0 0 18 18" aria-hidden="true">
-            <circle cx="9" cy="9" r="6.3" />
-            <path d="M7.3 7.1a1.9 1.9 0 0 1 3.5.9c0 1.2-1.8 1.4-1.8 2.6M9 13h.01" />
+          <svg viewBox="0 0 24 24">
+            <circle cx="12" cy="12" r="8.5" />
+            <path d="M9.6 9.4a2.5 2.5 0 0 1 4.6 1.2c0 1.6-2.2 1.9-2.2 3.3M12 17h.01" />
           </svg>
         ),
       },
       {
         key: 'community',
         label: content.nav.community,
+        shortLabel: 'Chat',
         targetRoute: 'community',
         active: route === 'community',
-        badge: 'LIVE',
+        badge: '•',
         icon: (
-          <svg viewBox="0 0 18 18" aria-hidden="true">
-            <path d="M3.2 4.5h11.6a1.2 1.2 0 0 1 1.2 1.2v6.6a1.2 1.2 0 0 1-1.2 1.2H7l-3.8 2.2v-2.2a1.2 1.2 0 0 1-1.2-1.2V5.7a1.2 1.2 0 0 1 1.2-1.2z" />
+          <svg viewBox="0 0 24 24">
+            <path d="M4.5 6h15a1.5 1.5 0 0 1 1.5 1.5v8.5a1.5 1.5 0 0 1-1.5 1.5H9.5L5 20.5v-3H4.5A1.5 1.5 0 0 1 3 16V7.5A1.5 1.5 0 0 1 4.5 6z" />
           </svg>
         ),
       },
       {
         key: 'games',
         label: content.nav.games,
+        shortLabel: 'Play',
         targetRoute: 'games',
         active: route === 'games',
         icon: (
-          <svg viewBox="0 0 18 18" aria-hidden="true">
-            <rect x="2.5" y="5.5" width="13" height="7.5" rx="3.5" />
-            <path d="M6.2 7.8v2.8M4.8 9.2h2.8M11.7 8.6h.01M13.2 9.8h.01" />
+          <svg viewBox="0 0 24 24">
+            <rect x="3" y="7" width="18" height="10" rx="5" />
+            <path d="M8 10v4M6 12h4M15.5 11h.01M17.5 13h.01" />
           </svg>
         ),
       },
     ],
-    [activeSection, content.nav, route]
+    [activeSection, content.nav, isVi, route]
   );
 
   const activeIndex = Math.max(
@@ -128,70 +138,93 @@ export const FloatingSidebar: React.FC = () => {
     items.findIndex((item) => item.active)
   );
 
+  // Hooke's law spring physics (exact Lucian #041 constants: k=0.16, damping=0.42)
+  useEffect(() => {
+    const root = rootRef.current;
+    const btn = tabRefs.current[activeIndex];
+    if (!root || !btn) return undefined;
+
+    const li = btn.parentElement;
+    if (!li) return undefined;
+    const targetY = li.offsetTop + li.offsetHeight / 2;
+    const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const st = springRef.current;
+
+    if (!st.initialized || reduced) {
+      st.initialized = true;
+      st.y = targetY;
+      st.target = targetY;
+      st.v = 0;
+      root.style.setProperty('--y', `${targetY.toFixed(2)}px`);
+      return undefined;
+    }
+
+    st.target = targetY;
+    const step = () => {
+      const a = (st.target - st.y) * 0.16 - st.v * 0.42;
+      st.v += a;
+      st.y += st.v;
+      root.style.setProperty('--y', `${st.y.toFixed(2)}px`);
+      if (Math.abs(st.target - st.y) > 0.25 || Math.abs(st.v) > 0.25) {
+        st.raf = window.requestAnimationFrame(step);
+      } else {
+        st.y = st.target;
+        st.v = 0;
+        root.style.setProperty('--y', `${st.y.toFixed(2)}px`);
+        st.raf = 0;
+      }
+    };
+
+    if (!st.raf) {
+      st.raf = window.requestAnimationFrame(step);
+    }
+
+    return () => {
+      if (st.raf) {
+        window.cancelAnimationFrame(st.raf);
+        st.raf = 0;
+      }
+    };
+  }, [activeIndex]);
+
   return (
     <div
-      className={`f3-sb-wrap hidden xl:block ${rail ? 'is-rail' : ''}`}
-      aria-label="Quick navigation sidebar"
+      ref={rootRef}
+      className="f3-u041 hidden xl:flex"
+      aria-label="Quick navigation dock"
     >
-      <aside className="f3-sb">
-        <div className="f3-sb-hd">
-          <img
-            src={`${ASSET_BASE}/F3DN%20logo.jpg`}
-            alt="F3DN"
-            className="f3-sb-mk"
-          />
-          <b className="f3-sb-lb">F3DN · 25152</b>
-        </div>
+      <span className="f3-u041-shadow" aria-hidden="true" />
+      <div className="f3-u041-bar" aria-hidden="true" />
+      <span className="f3-u041-bub" aria-hidden="true" />
 
-        <ul className="f3-sb-nav">
-          <li
-            className="f3-sb-pl"
-            aria-hidden="true"
-            style={{ '--py': `${activeIndex * 40}px` } as React.CSSProperties}
-          />
-          {items.map((item, idx) => (
-            <li key={item.key}>
-              <button
-                type="button"
-                title={item.label}
-                aria-current={item.active ? 'page' : undefined}
-                onClick={() => navigate(item.targetRoute, item.section)}
-                className="f3-sb-it"
-              >
+      <ul className="f3-u041-tabs" role="tablist" aria-orientation="vertical">
+        {items.map((item, idx) => (
+          <li key={item.key} role="none">
+            <button
+              ref={(el) => {
+                tabRefs.current[idx] = el;
+              }}
+              type="button"
+              role="tab"
+              title={item.label}
+              aria-label={item.label}
+              aria-selected={item.active}
+              className="f3-u041-tab"
+              onClick={() => navigate(item.targetRoute, item.section)}
+            >
+              <span className="f3-u041-ic" aria-hidden="true">
                 {item.icon}
-                <span className="f3-sb-lb">
-                  <LangRoll index={idx}>{item.label}</LangRoll>
-                </span>
-                {item.badge && (
-                  <span className="f3-sb-bd" aria-hidden="true">
-                    {rail ? '•' : item.badge}
-                  </span>
-                )}
-              </button>
-            </li>
-          ))}
-        </ul>
-
-        <button
-          type="button"
-          className="f3-sb-tg"
-          aria-expanded={!rail}
-          aria-label={
-            rail
-              ? lang === 'Vietnamese'
-                ? 'Mở rộng thanh bên'
-                : 'Expand sidebar'
-              : lang === 'Vietnamese'
-                ? 'Thu gọn thanh bên'
-                : 'Collapse sidebar'
-          }
-          onClick={() => setRail((prev) => !prev)}
-        >
-          <svg viewBox="0 0 12 12" aria-hidden="true">
-            <path d="M7.5 2.5 4 6l3.5 3.5" />
-          </svg>
-        </button>
-      </aside>
+              </span>
+              {item.badge && (
+                <em className="f3-u041-bd" aria-hidden="true">
+                  {item.badge}
+                </em>
+              )}
+              <span className="f3-u041-lab">{item.shortLabel}</span>
+            </button>
+          </li>
+        ))}
+      </ul>
     </div>
   );
 };

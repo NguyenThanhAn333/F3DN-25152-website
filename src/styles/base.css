@@ -499,205 +499,159 @@ html[data-theme='light'] .f3-surface[data-lg-hover='true'] {
   }
 }
 
-/* Lucian #417 Spring Collapsible Rail Sidebar */
-.f3-sb-wrap {
+/* Lucian #041 Vertical Liquid-Cutout Spring Sidebar Dock */
+.f3-u041 {
+  --y: 38px;
   position: fixed;
-  left: 16px;
+  left: 14px;
   top: 50%;
   transform: translateY(-50%);
   z-index: 45;
-}
-
-.f3-sb {
-  position: relative;
-  width: 220px;
-  padding: 12px 10px;
-  border-radius: 22px;
-  background: var(--bg-glass);
-  border: 1px solid var(--line-strong);
-  backdrop-filter: blur(20px);
-  -webkit-backdrop-filter: blur(20px);
-  box-shadow: var(--shadow-2);
-  transition: width 600ms cubic-bezier(0.3, 1.3, 0.45, 1);
-}
-
-.f3-sb-wrap.is-rail .f3-sb {
-  width: 64px;
-}
-
-.f3-sb-hd {
-  display: flex;
+  width: 72px;
+  height: 468px;
   align-items: center;
-  gap: 10px;
-  height: 36px;
-  padding-left: 7px;
-  margin-bottom: 8px;
 }
 
-.f3-sb-mk {
-  width: 28px;
-  height: 28px;
-  flex: none;
-  border-radius: 9px;
-  object-fit: cover;
-  border: 1px solid var(--line-strong);
-}
-
-.f3-sb-lb {
-  white-space: nowrap;
-  overflow: hidden;
-  transition:
-    opacity 300ms var(--ease-ux) 120ms,
-    transform 450ms var(--ease-ux) 100ms;
-}
-
-.f3-sb-wrap.is-rail .f3-sb-lb {
-  opacity: 0;
-  transform: translateX(-8px);
-  transition: opacity 150ms, transform 250ms;
-}
-
-.f3-sb-hd b {
-  font-size: 13px;
-  font-weight: 800;
-  letter-spacing: -0.02em;
-  color: var(--fg);
-}
-
-.f3-sb-nav {
-  position: relative;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.f3-sb-pl {
+.f3-u041-shadow {
   position: absolute;
-  left: 0;
-  right: 0;
-  top: 0;
-  height: 40px;
-  border-radius: 11px;
-  background: var(--accent-soft);
-  box-shadow: inset 0 0 0 1px var(--line-strong);
-  transform: translateY(var(--py, 0px));
-  transition: transform 550ms cubic-bezier(0.3, 1.45, 0.5, 1);
+  inset: 0;
+  border-radius: 26px;
+  box-shadow: var(--shadow-3);
   pointer-events: none;
 }
 
-.f3-sb-it {
+.f3-u041-bar {
   position: relative;
-  display: flex;
-  align-items: center;
-  gap: 12px;
   width: 100%;
-  height: 40px;
-  padding: 0 10px 0 12px;
+  height: 100%;
+  border-radius: 26px;
+  background: var(--bg-raised);
+  box-shadow: inset 0 0 0 1px var(--line-strong);
+  -webkit-mask: radial-gradient(
+    circle 34px at calc(100% + 4px) var(--y),
+    transparent 96%,
+    #000 100%
+  );
+  mask: radial-gradient(
+    circle 34px at calc(100% + 4px) var(--y),
+    transparent 96%,
+    #000 100%
+  );
+}
+
+.f3-u041-bub {
+  position: absolute;
+  left: calc(100% - 22px);
+  top: var(--y);
+  width: 52px;
+  height: 52px;
+  margin-top: -26px;
+  border-radius: 50%;
+  background: linear-gradient(135deg, var(--frost), var(--steel) 55%, var(--storm));
+  box-shadow:
+    0 12px 26px -8px rgba(2, 18, 47, 0.72),
+    inset 0 1px 0 rgba(240, 236, 221, 0.35);
+  pointer-events: none;
+}
+
+.f3-u041-tabs {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 12px 0;
+  list-style: none;
+}
+
+.f3-u041-tabs > li {
+  flex: 1;
+  display: flex;
+}
+
+.f3-u041-tab {
+  position: relative;
+  flex: 1;
+  width: 100%;
   border: 0;
-  border-radius: 11px;
+  padding: 0;
   background: transparent;
   color: var(--fg-faint);
-  font-size: 13px;
-  font-weight: 600;
-  text-align: left;
   cursor: pointer;
-  transition: color 200ms var(--ease-ux);
 }
 
-.f3-sb-it:hover,
-.f3-sb-it[aria-current='page'] {
+.f3-u041-tab:hover .f3-u041-ic {
   color: var(--fg);
 }
 
-.f3-sb-it svg {
-  width: 18px;
-  height: 18px;
-  flex: none;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1.6;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-  transition: transform 450ms var(--ease-spring), color 200ms var(--ease-ux);
-}
-
-.f3-sb-it[aria-current='page'] svg {
-  color: var(--accent);
-}
-
-.f3-sb-it:active svg {
-  transform: scale(0.85);
-}
-
-.f3-sb-it .f3-sb-lb {
-  flex: 1;
-}
-
-.f3-sb-bd {
+.f3-u041-ic {
   position: absolute;
-  right: 9px;
-  top: 11px;
-  min-width: 18px;
-  height: 18px;
-  padding: 0 5px;
-  border-radius: 99px;
-  background: var(--accent-fill);
-  color: var(--on-accent);
-  font-family: var(--font-mono);
-  font-size: 9px;
-  font-weight: 700;
-  line-height: 18px;
-  text-align: center;
-  box-shadow: 0 0 0 2px var(--bg-raised);
+  left: 50%;
+  top: 50%;
+  width: 22px;
+  height: 22px;
+  margin-left: -11px;
+  margin-top: -11px;
+  transition: transform 550ms var(--ease-spring), color 300ms;
 }
 
-.f3-sb-wrap.is-rail .f3-sb-bd {
-  right: auto;
-  left: 26px;
-  top: 6px;
-  min-width: 12px;
-  height: 12px;
-  padding: 0;
-  font-size: 8px;
-  line-height: 12px;
-}
-
-.f3-sb-tg {
-  position: absolute;
-  right: -12px;
-  top: 20px;
-  z-index: 2;
-  display: grid;
-  place-items: center;
-  width: 24px;
-  height: 24px;
-  border: 1px solid var(--line-strong);
-  border-radius: 50%;
-  background: var(--bg-raised);
-  color: var(--fg-muted);
-  box-shadow: var(--shadow-1);
-  cursor: pointer;
-  transition: transform 500ms cubic-bezier(0.3, 1.6, 0.5, 1), color 200ms;
-}
-
-.f3-sb-tg:hover {
-  color: var(--fg);
-  transform: scale(1.12);
-}
-
-.f3-sb-tg svg {
-  width: 12px;
-  height: 12px;
+.f3-u041-ic svg {
+  width: 100%;
+  height: 100%;
   fill: none;
   stroke: currentColor;
   stroke-width: 1.9;
   stroke-linecap: round;
   stroke-linejoin: round;
-  transition: transform 550ms cubic-bezier(0.3, 1.6, 0.5, 1);
 }
 
-.f3-sb-wrap.is-rail .f3-sb-tg svg {
-  transform: rotate(180deg);
+.f3-u041-lab {
+  position: absolute;
+  left: 4px;
+  right: 16px;
+  top: 50%;
+  transform: translateY(-50%) translateX(-6px);
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  font-weight: 700;
+  text-align: center;
+  color: var(--fg);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 280ms var(--ease-ux), transform 450ms var(--ease-spring);
+}
+
+.f3-u041-tab[aria-selected='true'] .f3-u041-ic {
+  transform: translateX(40px);
+  color: #f0ecdd;
+}
+
+.f3-u041-tab[aria-selected='true'] .f3-u041-ic svg {
+  stroke-width: 2.2;
+}
+
+.f3-u041-tab[aria-selected='true'] .f3-u041-lab {
+  opacity: 1;
+  transform: translateY(-50%) translateX(0);
+}
+
+.f3-u041-bd {
+  position: absolute;
+  right: 16px;
+  top: 10px;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--green);
+  font-style: normal;
+  font-size: 0;
+  box-shadow: 0 0 0 2px var(--bg-raised);
+  transition: transform 420ms var(--ease-spring), opacity 250ms;
+}
+
+.f3-u041-tab[aria-selected='true'] .f3-u041-bd {
+  transform: scale(0);
+  opacity: 0;
 }
 
 /* Lucian #212 Smart Auto-Hiding Glass Header + Scroll Progress Bar */

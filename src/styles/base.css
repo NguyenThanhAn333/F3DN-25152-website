@@ -1865,6 +1865,224 @@ html[data-theme='light'] .f3-u439-bar {
   stroke-dashoffset: 0;
 }
 
+/* Lucian #244 Smart Form Validation Summary, Shake & Animated Checkbox */
+.f3-u244-sm {
+  display: grid;
+  grid-template-rows: 0fr;
+  margin-top: 0;
+  transition: grid-template-rows 400ms cubic-bezier(0.3, 1, 0.4, 1), margin 400ms;
+}
+
+.f3-u244-sm > div {
+  min-height: 0;
+  overflow: hidden;
+}
+
+.f3-u244.is-err .f3-u244-sm {
+  grid-template-rows: 1fr;
+  margin-top: 6px;
+}
+
+.f3-u244-sb {
+  padding: 11px 13px;
+  border-radius: 13px;
+  background: color-mix(in srgb, var(--danger) 12%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--danger) 35%, transparent);
+}
+
+.f3-u244-sb b {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--danger);
+}
+
+.f3-u244-sb b i {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--danger);
+  color: #fff;
+  font-style: normal;
+  font-size: 10px;
+  font-weight: 900;
+  display: grid;
+  place-items: center;
+}
+
+.f3-u244-sb ul {
+  margin: 6px 0 0;
+  padding: 0 0 0 22px;
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.f3-u244-sb li {
+  margin-top: 2px;
+  transition: opacity 250ms;
+}
+
+.f3-u244-sb li.is-fixed {
+  opacity: 0.42;
+  text-decoration: line-through;
+}
+
+.f3-u244-sb button {
+  border: 0;
+  background: transparent;
+  padding: 0;
+  color: var(--danger);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+  font: inherit;
+}
+
+.f3-u244-bx {
+  position: relative;
+}
+
+.f3-u244-in {
+  width: 100%;
+  height: 44px;
+  padding: 0 38px 0 13px;
+  border: 0;
+  border-radius: 12px;
+  background: var(--bg-raised);
+  box-shadow: inset 0 0 0 1px var(--line-strong);
+  color: var(--fg);
+  font-size: 13.5px;
+  font-weight: 500;
+  outline: none;
+  transition: box-shadow 200ms;
+}
+
+.f3-u244-in:focus {
+  box-shadow: inset 0 0 0 1.5px var(--accent), 0 0 0 4px var(--accent-soft);
+}
+
+.f3-u244-fd.is-bad .f3-u244-in {
+  box-shadow: inset 0 0 0 1.5px var(--danger);
+}
+
+.f3-u244-fd.is-good .f3-u244-in {
+  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--green) 65%, transparent);
+}
+
+.f3-u244-fd.is-shake .f3-u244-bx,
+.f3-u244-ag.is-shake {
+  animation: f3-u244-sh 400ms;
+}
+
+@keyframes f3-u244-sh {
+  20%,
+  60% {
+    transform: translateX(-5px);
+  }
+  40%,
+  80% {
+    transform: translateX(5px);
+  }
+}
+
+.f3-u244-ok {
+  position: absolute;
+  right: 11px;
+  top: 12px;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--green);
+  transform: scale(0);
+  transition: transform 350ms cubic-bezier(0.3, 1.7, 0.5, 1);
+  pointer-events: none;
+}
+
+.f3-u244-ok::after {
+  content: '';
+  position: absolute;
+  left: 7px;
+  top: 4px;
+  width: 4px;
+  height: 8px;
+  border: solid #02122f;
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
+}
+
+.f3-u244-fd.is-good .f3-u244-ok {
+  transform: none;
+}
+
+.f3-u244-ms {
+  display: grid;
+  grid-template-rows: 0fr;
+  transition: grid-template-rows 300ms cubic-bezier(0.3, 1, 0.4, 1);
+}
+
+.f3-u244-ms > div {
+  min-height: 0;
+  overflow: hidden;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--danger);
+}
+
+.f3-u244-ms > div > span {
+  display: block;
+  padding-top: 4px;
+}
+
+.f3-u244-fd.is-bad .f3-u244-ms {
+  grid-template-rows: 1fr;
+}
+
+.f3-u244-ag {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--fg-muted);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  text-align: left;
+}
+
+.f3-u244-ag i {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  border-radius: 6px;
+  box-shadow: inset 0 0 0 1.5px var(--line-strong);
+  display: grid;
+  place-items: center;
+  transition: background-color 200ms, box-shadow 200ms;
+}
+
+.f3-u244-ag[aria-checked='true'] i {
+  background: var(--accent-fill);
+  box-shadow: none;
+}
+
+.f3-u244-ag[aria-checked='true'] i::after {
+  content: '';
+  width: 4px;
+  height: 8px;
+  margin-top: -2px;
+  border: solid var(--on-accent);
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
+}
+
+.f3-u244-ag.is-bad i {
+  box-shadow: inset 0 0 0 2px var(--danger);
+}
+
 @media (prefers-reduced-motion: reduce) {
   html {
     scroll-behavior: auto;

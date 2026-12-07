@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { computeFeedScore } from '../features/community/feedRanking';
 import { moderateFields } from '../features/community/moderationFilter';
 import { useAppStore } from '../store/appStore';
@@ -59,6 +59,20 @@ export const CommunityPage: React.FC = () => {
   const [tab, setTab] = useState<'feed' | 'chat'>('feed');
   const [sortMode, setSortMode] = useState<'trending' | 'latest'>('trending');
   const [activeTag, setActiveTag] = useState<string>('ALL');
+  const [feedLoading, setFeedLoading] = useState(true);
+  const loadTimerRef = useRef<number>(0);
+
+  const triggerFeedShimmer = useCallback(() => {
+    window.clearTimeout(loadTimerRef.current);
+    setFeedLoading(true);
+    const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    loadTimerRef.current = window.setTimeout(() => setFeedLoading(false), reduced ? 180 : 650);
+  }, []);
+
+  useEffect(() => {
+    triggerFeedShimmer();
+    return () => window.clearTimeout(loadTimerRef.current);
+  }, [triggerFeedShimmer]);
 
   const [posts, setPosts] = useState<CommunityPost[]>(() => {
     try {
@@ -357,8 +371,8 @@ export const CommunityPage: React.FC = () => {
               </button>
             </form>
 
-            {/* Posts List */}
-            <div className="lg:col-span-7 space-y-4">
+            {/* Posts List with Lucian #439 Shimmer Skeleton Reveal */}
+            <div className={`lg:col-span-7 space-y-4 f3-u439 ${feedLoading ? 'is-loading' : ''}`}>
               {/* Filters */}
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex flex-wrap gap-1.5">
@@ -366,7 +380,10 @@ export const CommunityPage: React.FC = () => {
                     <button
                       key={tag}
                       type="button"
-                      onClick={() => setActiveTag(tag)}
+                      onClick={() => {
+                        setActiveTag(tag);
+                        triggerFeedShimmer();
+                      }}
                       className="px-3 py-1 rounded-full text-xs font-mono border cursor-pointer"
                       style={{
                         background: activeTag === tag ? 'var(--accent-soft)' : 'transparent',
@@ -379,12 +396,15 @@ export const CommunityPage: React.FC = () => {
                   ))}
                 </div>
 
-                <div className="flex items-center gap-1 text-xs">
+                <div className="flex items-center gap-1.5 text-xs">
                   {(['trending', 'latest'] as const).map((m) => (
                     <button
                       key={m}
                       type="button"
-                      onClick={() => setSortMode(m)}
+                      onClick={() => {
+                        setSortMode(m);
+                        triggerFeedShimmer();
+                      }}
                       className="px-2.5 py-1 rounded-full border cursor-pointer"
                       style={{
                         background: sortMode === m ? 'var(--accent-fill)' : 'transparent',
@@ -395,109 +415,161 @@ export const CommunityPage: React.FC = () => {
                       {m === 'trending' ? (isVi ? 'Nổi bật' : 'Trending') : isVi ? 'Mới nhất' : 'Latest'}
                     </button>
                   ))}
+
+                  <button
+                    type="button"
+                    className="f3-u439-rl"
+                    onClick={triggerFeedShimmer}
+                    aria-label={isVi ? 'Làm mới bảng tin' : 'Reload feed'}
+                    title={isVi ? 'Làm mới' : 'Reload'}
+                  >
+                    <svg viewBox="0 0 24 24" aria-hidden="true">
+                      <path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3L19.5 9" />
+                      <path d="M19.5 4.5V9H15" />
+                    </svg>
+                  </button>
                 </div>
               </div>
 
               {sortedPosts.map((post) => (
-                <article key={post.id} className="f3-surface rounded-3xl p-5 sm:p-6 space-y-3.5">
-                  <div className="flex items-center justify-between gap-2 text-xs" style={{ color: 'var(--fg-faint)' }}>
-                    <span className="font-semibold" style={{ color: 'var(--fg)' }}>
-                      {post.author}{' '}
-                      <span className="font-mono font-normal" style={{ color: 'var(--fg-faint)' }}>
-                        @{post.authorHandle}
-                      </span>
-                    </span>
-                    <span className="font-mono">{new Date(post.createdAt).toLocaleDateString()}</span>
-                  </div>
-
-                  <h3 className="f3-display text-2xl m-0">{post.title}</h3>
-                  <p className="text-sm m-0 leading-relaxed whitespace-pre-line" style={{ color: 'var(--fg-muted)' }}>
-                    {post.body}
-                  </p>
-
-                  <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-                    <div className="flex flex-wrap gap-1.5">
-                      {post.tags.map((t) => (
-                        <span
-                          key={t}
-                          className="px-2.5 py-0.5 rounded-full font-mono text-[11px] border"
-                          style={{ borderColor: 'var(--line)', color: 'var(--fg-faint)' }}
-                        >
-                          #{t}
+                <article
+                  key={post.id}
+                  aria-busy={feedLoading}
+                  className="f3-surface f3-u439-c rounded-3xl p-5 sm:p-6"
+                >
+                  {/* Real content layer */}
+                  <div className="f3-u439-real space-y-3.5">
+                    <div
+                      className="flex items-center justify-between gap-2 text-xs"
+                      style={{ '--d': '0s', color: 'var(--fg-faint)' } as React.CSSProperties}
+                    >
+                      <span className="font-semibold" style={{ color: 'var(--fg)' }}>
+                        {post.author}{' '}
+                        <span className="font-mono font-normal" style={{ color: 'var(--fg-faint)' }}>
+                          @{post.authorHandle}
                         </span>
-                      ))}
+                      </span>
+                      <span className="font-mono">{new Date(post.createdAt).toLocaleDateString()}</span>
                     </div>
 
-                    <div className="flex items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={() => toggleVote(post.id)}
-                        className="px-3 py-1 rounded-full text-xs font-mono border cursor-pointer"
-                        style={{
-                          background: post.voted ? 'var(--accent-soft)' : 'transparent',
-                          borderColor: post.voted ? 'var(--accent)' : 'var(--line)',
-                          color: 'var(--fg)',
-                        }}
-                      >
-                        ▲ {post.votes}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => toggleBookmark(post.id)}
-                        className="px-3 py-1 rounded-full text-xs border cursor-pointer"
-                        style={{
-                          background: post.bookmarked ? 'var(--accent-soft)' : 'transparent',
-                          borderColor: 'var(--line)',
-                          color: 'var(--fg)',
-                        }}
-                      >
-                        {post.bookmarked ? '★' : '☆'}
-                      </button>
+                    <h3 className="f3-display text-2xl m-0" style={{ '--d': '0.08s' } as React.CSSProperties}>
+                      {post.title}
+                    </h3>
+                    <p
+                      className="text-sm m-0 leading-relaxed whitespace-pre-line"
+                      style={{ '--d': '0.14s', color: 'var(--fg-muted)' } as React.CSSProperties}
+                    >
+                      {post.body}
+                    </p>
+
+                    <div
+                      className="flex flex-wrap items-center justify-between gap-3 pt-1"
+                      style={{ '--d': '0.18s' } as React.CSSProperties}
+                    >
+                      <div className="flex flex-wrap gap-1.5">
+                        {post.tags.map((t) => (
+                          <span
+                            key={t}
+                            className="px-2.5 py-0.5 rounded-full font-mono text-[11px] border"
+                            style={{ borderColor: 'var(--line)', color: 'var(--fg-faint)' }}
+                          >
+                            #{t}
+                          </span>
+                        ))}
+                      </div>
+
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => toggleVote(post.id)}
+                          className="px-3 py-1 rounded-full text-xs font-mono border cursor-pointer"
+                          style={{
+                            background: post.voted ? 'var(--accent-soft)' : 'transparent',
+                            borderColor: post.voted ? 'var(--accent)' : 'var(--line)',
+                            color: 'var(--fg)',
+                          }}
+                        >
+                          ▲ {post.votes}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => toggleBookmark(post.id)}
+                          className="px-3 py-1 rounded-full text-xs border cursor-pointer"
+                          style={{
+                            background: post.bookmarked ? 'var(--accent-soft)' : 'transparent',
+                            borderColor: 'var(--line)',
+                            color: 'var(--fg)',
+                          }}
+                        >
+                          {post.bookmarked ? '★' : '☆'}
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* Comments */}
+                    <div
+                      className="pt-3 border-t space-y-2.5"
+                      style={{ '--d': '0.22s', borderColor: 'var(--line)' } as React.CSSProperties}
+                    >
+                      {post.comments.map((c) => (
+                        <div
+                          key={c.id}
+                          className="rounded-xl px-3.5 py-2 text-xs space-y-0.5"
+                          style={{ background: 'var(--bg-raised)' }}
+                        >
+                          <span className="font-semibold">{c.author}</span>
+                          <p className="m-0" style={{ color: 'var(--fg-muted)' }}>
+                            {c.body}
+                          </p>
+                        </div>
+                      ))}
+                      <div className="flex gap-2">
+                        <input
+                          type="text"
+                          value={commentDrafts[post.id] ?? ''}
+                          onChange={(e) =>
+                            setCommentDrafts((prev) => ({ ...prev, [post.id]: e.target.value }))
+                          }
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') {
+                              e.preventDefault();
+                              handleAddComment(post.id);
+                            }
+                          }}
+                          placeholder={isVi ? 'Viết bình luận...' : 'Write a comment...'}
+                          className="flex-1 px-3 py-2 rounded-xl border text-xs outline-none"
+                          style={{
+                            background: 'var(--bg-raised)',
+                            borderColor: 'var(--line)',
+                            color: 'var(--fg)',
+                          }}
+                        />
+                        <button
+                          type="button"
+                          onClick={() => handleAddComment(post.id)}
+                          className="f3-btn f3-btn-line text-xs px-3.5 py-1.5"
+                        >
+                          {isVi ? 'Gửi' : 'Send'}
+                        </button>
+                      </div>
                     </div>
                   </div>
 
-                  {/* Comments */}
-                  <div className="pt-3 border-t space-y-2.5" style={{ borderColor: 'var(--line)' }}>
-                    {post.comments.map((c) => (
-                      <div
-                        key={c.id}
-                        className="rounded-xl px-3.5 py-2 text-xs space-y-0.5"
-                        style={{ background: 'var(--bg-raised)' }}
-                      >
-                        <span className="font-semibold">{c.author}</span>
-                        <p className="m-0" style={{ color: 'var(--fg-muted)' }}>
-                          {c.body}
-                        </p>
-                      </div>
-                    ))}
-                    <div className="flex gap-2">
-                      <input
-                        type="text"
-                        value={commentDrafts[post.id] ?? ''}
-                        onChange={(e) =>
-                          setCommentDrafts((prev) => ({ ...prev, [post.id]: e.target.value }))
-                        }
-                        onKeyDown={(e) => {
-                          if (e.key === 'Enter') {
-                            e.preventDefault();
-                            handleAddComment(post.id);
-                          }
-                        }}
-                        placeholder={isVi ? 'Viết bình luận...' : 'Write a comment...'}
-                        className="flex-1 px-3 py-2 rounded-xl border text-xs outline-none"
-                        style={{
-                          background: 'var(--bg-raised)',
-                          borderColor: 'var(--line)',
-                          color: 'var(--fg)',
-                        }}
-                      />
-                      <button
-                        type="button"
-                        onClick={() => handleAddComment(post.id)}
-                        className="f3-btn f3-btn-line text-xs px-3.5 py-1.5"
-                      >
-                        {isVi ? 'Gửi' : 'Send'}
-                      </button>
+                  {/* Shimmer skeleton overlay */}
+                  <div className="f3-u439-sk" aria-hidden="true">
+                    <div className="flex items-center justify-between" style={{ '--d': '0s' } as React.CSSProperties}>
+                      <span className="f3-u439-bar h-3.5 w-32" />
+                      <span className="f3-u439-bar h-3 w-20" />
+                    </div>
+                    <span className="f3-u439-bar h-7 w-4/5" style={{ '--d': '0.08s' } as React.CSSProperties} />
+                    <div className="space-y-2" style={{ '--d': '0.14s' } as React.CSSProperties}>
+                      <span className="f3-u439-bar h-3.5 w-full" />
+                      <span className="f3-u439-bar h-3.5 w-11/12" />
+                      <span className="f3-u439-bar h-3.5 w-2/3" />
+                    </div>
+                    <div className="flex gap-2 pt-2" style={{ '--d': '0.2s' } as React.CSSProperties}>
+                      <span className="f3-u439-bar h-6 w-16 rounded-full" />
+                      <span className="f3-u439-bar h-6 w-20 rounded-full" />
                     </div>
                   </div>
                 </article>

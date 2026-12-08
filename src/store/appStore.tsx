@@ -1,4 +1,4 @@
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { CONTENT } from '../data/content';
 import type {
@@ -66,6 +66,19 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return window.localStorage.getItem(STORAGE_LANG) === 'English' ? 'English' : 'Vietnamese';
   });
   const [langPhase, setLangPhase] = useState<'idle' | 'out' | 'in'>('idle');
+  const langTimersRef = useRef<number[]>([]);
+
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    document.documentElement.dataset.langPhase = langPhase;
+  }, [langPhase]);
+
+  useEffect(() => {
+    return () => {
+      langTimersRef.current.forEach((id) => window.clearTimeout(id));
+      langTimersRef.current = [];
+    };
+  }, []);
 
   const [theme, setThemeState] = useState<ThemeMode>(() => {
     if (typeof window === 'undefined') return 'dark';
@@ -110,13 +123,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         window.localStorage.setItem(STORAGE_LANG, next);
         return;
       }
+      langTimersRef.current.forEach((id) => window.clearTimeout(id));
+      langTimersRef.current = [];
       setLangPhase('out');
-      window.setTimeout(() => {
+      const t1 = window.setTimeout(() => {
         setLangState(next);
         window.localStorage.setItem(STORAGE_LANG, next);
         setLangPhase('in');
-        window.setTimeout(() => setLangPhase('idle'), 420);
+        const t2 = window.setTimeout(() => setLangPhase('idle'), 440);
+        langTimersRef.current.push(t2);
       }, 240);
+      langTimersRef.current.push(t1);
     },
     [lang]
   );

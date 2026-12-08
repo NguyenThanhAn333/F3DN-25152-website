@@ -506,6 +506,93 @@ html[data-theme='light'] .f3-surface[data-lg-hover='true'] {
   }
 }
 
+/* Global language-switch roll transition across every page, section, navbar, dock & overlay */
+@keyframes f3-lang-global-out {
+  to {
+    transform: translateY(-10px);
+    opacity: 0;
+    filter: blur(2.5px);
+  }
+}
+
+@keyframes f3-lang-global-in {
+  from {
+    transform: translateY(12px);
+    opacity: 0;
+    filter: blur(2.5px);
+  }
+  to {
+    transform: translateY(0);
+    opacity: 1;
+    filter: blur(0);
+  }
+}
+
+html[data-lang-phase='out'] :is(
+  h1,
+  h2,
+  h3,
+  h4,
+  h5,
+  h6,
+  p,
+  li,
+  dt,
+  dd,
+  label,
+  blockquote,
+  figcaption,
+  summary,
+  .f3-eyebrow,
+  .f3-btn,
+  .f3-u041-t,
+  .f3-nav-link,
+  button > span,
+  a > span
+):not(.f3-sw):not(.f3-sw *):not([data-lang-static='true']):not([aria-hidden='true']):not(.f3-avatar-dot):not(.f3-u041-o):not(.-z-10) {
+  animation: f3-lang-global-out 230ms ease-in var(--lang-stagger, 0ms) forwards;
+}
+
+html[data-lang-phase='in'] :is(
+  h1,
+  h2,
+  h3,
+  h4,
+  h5,
+  h6,
+  p,
+  li,
+  dt,
+  dd,
+  label,
+  blockquote,
+  figcaption,
+  summary,
+  .f3-eyebrow,
+  .f3-btn,
+  .f3-u041-t,
+  .f3-nav-link,
+  button > span,
+  a > span
+):not(.f3-sw):not(.f3-sw *):not([data-lang-static='true']):not([aria-hidden='true']):not(.f3-avatar-dot):not(.f3-u041-o):not(.-z-10) {
+  animation: f3-lang-global-in 380ms cubic-bezier(0.2, 0.9, 0.3, 1.18) var(--lang-stagger, 0ms) both;
+}
+
+html[data-lang-phase] :is(p, li, dd, summary) {
+  --lang-stagger: 24ms;
+}
+
+html[data-lang-phase] :is(.f3-btn, label, .f3-eyebrow, .f3-u041-t, button > span, a > span) {
+  --lang-stagger: 42ms;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html[data-lang-phase='out'] *,
+  html[data-lang-phase='in'] * {
+    animation-duration: 0.01ms !important;
+  }
+}
+
 /* Lucian #041 Centered Bottom Floating Navigation Bar (Mobile-style) */
 .f3-u041 {
   --x: 42px;

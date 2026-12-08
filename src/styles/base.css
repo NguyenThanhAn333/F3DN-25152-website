@@ -71,10 +71,9 @@ img {
 
 .f3-surface {
   position: relative;
-  background: var(--bg-glass);
-  border: 1px solid var(--line);
-  backdrop-filter: blur(18px);
-  -webkit-backdrop-filter: blur(18px);
+  isolation: isolate;
+  background: var(--bg-raised);
+  border: 1px solid var(--line-strong);
   box-shadow: var(--shadow-1);
 }
 
@@ -2741,49 +2740,45 @@ html[data-theme='light'] .f3-u439-bar {
   pointer-events: none;
 }
 
-/* 3-Layer Frosted Glass Readability Stage (Content -> Blur/Shadow Glass -> Animated WebGL Background) */
+/* 3-Layer Frosted Readability Stage (GPU-safe over 60fps WebGL canvas — zero Chromium backdrop-filter scroll smearing) */
 .f3-stage-panel {
   position: relative;
+  isolation: isolate;
   border-radius: 30px;
   padding: clamp(24px, 3.6vw, 48px);
-  background: rgba(2, 18, 47, 0.62);
-  border: 1px solid rgba(139, 163, 197, 0.24);
-  backdrop-filter: blur(22px) saturate(140%);
-  -webkit-backdrop-filter: blur(22px) saturate(140%);
+  background: linear-gradient(180deg, rgba(6, 24, 58, 0.88), rgba(2, 18, 47, 0.93));
+  border: 1px solid rgba(139, 163, 197, 0.28);
   box-shadow:
-    0 32px 72px -28px rgba(0, 0, 0, 0.78),
-    0 8px 24px -10px rgba(0, 0, 0, 0.42),
-    inset 0 1px 0 rgba(240, 236, 221, 0.1);
+    0 24px 52px -24px rgba(0, 0, 0, 0.72),
+    inset 0 1px 0 rgba(240, 236, 221, 0.12);
 }
 
 .f3-stage-pill {
   position: relative;
+  isolation: isolate;
   border-radius: 26px;
   padding: clamp(20px, 2.8vw, 32px) clamp(22px, 3.4vw, 40px);
-  background: rgba(2, 18, 47, 0.58);
-  border: 1px solid rgba(139, 163, 197, 0.22);
-  backdrop-filter: blur(20px) saturate(135%);
-  -webkit-backdrop-filter: blur(20px) saturate(135%);
+  background: linear-gradient(180deg, rgba(6, 24, 58, 0.86), rgba(2, 18, 47, 0.92));
+  border: 1px solid rgba(139, 163, 197, 0.26);
   box-shadow:
-    0 24px 56px -24px rgba(0, 0, 0, 0.72),
-    inset 0 1px 0 rgba(240, 236, 221, 0.09);
+    0 20px 44px -20px rgba(0, 0, 0, 0.68),
+    inset 0 1px 0 rgba(240, 236, 221, 0.1);
 }
 
 [data-theme='light'] .f3-stage-panel {
-  background: rgba(246, 249, 255, 0.72);
-  border-color: rgba(35, 53, 77, 0.14);
+  background: linear-gradient(180deg, rgba(246, 250, 255, 0.9), rgba(235, 244, 255, 0.94));
+  border-color: rgba(35, 53, 77, 0.16);
   box-shadow:
-    0 28px 64px -26px rgba(2, 18, 47, 0.22),
-    0 6px 18px -8px rgba(2, 18, 47, 0.1),
-    inset 0 1px 0 rgba(255, 255, 255, 0.85);
+    0 22px 48px -22px rgba(2, 18, 47, 0.2),
+    inset 0 1px 0 rgba(255, 255, 255, 0.92);
 }
 
 [data-theme='light'] .f3-stage-pill {
-  background: rgba(246, 249, 255, 0.68);
-  border-color: rgba(35, 53, 77, 0.14);
+  background: linear-gradient(180deg, rgba(246, 250, 255, 0.88), rgba(235, 244, 255, 0.93));
+  border-color: rgba(35, 53, 77, 0.15);
   box-shadow:
-    0 20px 48px -22px rgba(2, 18, 47, 0.2),
-    inset 0 1px 0 rgba(255, 255, 255, 0.8);
+    0 18px 40px -20px rgba(2, 18, 47, 0.18),
+    inset 0 1px 0 rgba(255, 255, 255, 0.9);
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -220,6 +220,9 @@ export const DarkNebulaBackground: React.FC = () => {
       className="fixed inset-0 w-full h-full pointer-events-none"
       style={{
         zIndex: 0,
+        transform: 'translate3d(0, 0, 0)',
+        willChange: 'transform',
+        contain: 'strict',
         background:
           'radial-gradient(60% 50% at 70% 35%, rgba(0,255,207,0.16), transparent 65%), radial-gradient(65% 55% at 30% 60%, rgba(56,0,255,0.22), transparent 68%), radial-gradient(70% 60% at 50% 50%, rgba(0,117,175,0.34), transparent 72%), #002e49',
       }}

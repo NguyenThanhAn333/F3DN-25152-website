@@ -481,9 +481,10 @@ export const TeamHonorGallery: React.FC<TeamHonorGalleryProps> = ({
         }
         style={isInSection ? undefined : { top: 'calc(var(--nav-h) + 16px)' }}
       >
-        <div className="f3-container flex items-center justify-between gap-3">
+        <div className="f3-container grid grid-cols-[1fr_auto_1fr] items-center gap-3">
+          <div className="hidden sm:block" aria-hidden="true" />
           {isScrollPinned && activeMember ? (
-            <div className="pointer-events-auto f3-surface flex-1 max-w-md rounded-2xl px-3 py-2 space-y-1.5">
+            <div className="pointer-events-auto f3-surface col-span-2 sm:col-span-1 w-full sm:w-[380px] justify-self-start sm:justify-self-center rounded-2xl px-3 py-2 space-y-1.5">
               <div className="flex items-center justify-between gap-2">
                 <button
                   type="button"
@@ -527,7 +528,7 @@ export const TeamHonorGallery: React.FC<TeamHonorGalleryProps> = ({
               </div>
             </div>
           ) : (
-            <div className="pointer-events-auto f3-surface rounded-full px-3.5 py-1.5 flex items-center gap-2.5">
+            <div className="pointer-events-auto f3-surface col-span-2 sm:col-span-1 justify-self-start sm:justify-self-center rounded-full px-3.5 py-1.5 flex items-center gap-2.5">
               <span className="font-mono text-xs" style={{ color: 'var(--accent)' }}>
                 3D TEAM STAGE
               </span>
@@ -539,19 +540,21 @@ export const TeamHonorGallery: React.FC<TeamHonorGalleryProps> = ({
             </div>
           )}
 
-          {isInSection && onExpandFullscreen ? (
-            <button
-              type="button"
-              onClick={onExpandFullscreen}
-              className="pointer-events-auto f3-btn f3-btn-line text-xs px-3.5 py-1.5 shrink-0"
-            >
-              {lang === 'Vietnamese' ? 'Toàn màn hình ↗' : 'Fullscreen ↗'}
-            </button>
-          ) : onBack ? (
-            <button type="button" onClick={onBack} className="pointer-events-auto f3-btn f3-btn-line text-xs shrink-0">
-              ← {content.nav.about}
-            </button>
-          ) : null}
+          <div className="justify-self-end">
+            {isInSection && onExpandFullscreen ? (
+              <button
+                type="button"
+                onClick={onExpandFullscreen}
+                className="pointer-events-auto f3-btn f3-btn-line text-xs px-3.5 py-1.5 shrink-0"
+              >
+                {lang === 'Vietnamese' ? 'Toàn màn hình ↗' : 'Fullscreen ↗'}
+              </button>
+            ) : onBack ? (
+              <button type="button" onClick={onBack} className="pointer-events-auto f3-btn f3-btn-line text-xs shrink-0">
+                ← {content.nav.about}
+              </button>
+            ) : null}
+          </div>
         </div>
       </div>
 

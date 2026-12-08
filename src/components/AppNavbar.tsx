@@ -151,12 +151,12 @@ export const AppNavbar: React.FC = () => {
     <header
       className={`f3-header ${headerSolid ? 'is-solid' : ''} ${headerHidden ? 'is-hide' : ''}`}
     >
-      <div className="f3-container h-full flex items-center justify-between gap-3">
+      <div className="f3-container h-full flex items-center justify-between gap-3 md:grid md:grid-cols-[1fr_auto_1fr] md:items-center">
         {/* Brand */}
         <button
           type="button"
           onClick={() => navigate('home', 'home')}
-          className="flex items-center gap-2.5 border-0 bg-transparent p-0 cursor-pointer shrink-0"
+          className="flex items-center gap-2.5 border-0 bg-transparent p-0 cursor-pointer shrink-0 justify-self-start"
           aria-label="F3DN 25152 Home"
         >
           <img
@@ -175,13 +175,13 @@ export const AppNavbar: React.FC = () => {
           </div>
         </button>
 
-        {/* Centered Tactile 3D Keycap Search Bar (Lucian #471) */}
-        <div className="flex-1 flex justify-center px-2 sm:px-4 min-w-0">
+        {/* Dead-Centered Tactile 3D Keycap Search Bar (Lucian #471) */}
+        <div className="flex-1 flex justify-center px-2 sm:px-4 min-w-0 md:flex-none md:justify-self-center">
           <TactileSearchBar />
         </div>
 
         {/* Right Controls: Theme, Lang, Login */}
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="flex items-center gap-2 shrink-0 justify-self-end">
           {/* Theme toggle — Lucian #219 circular ripple + spring icon */}
           <button
             type="button"

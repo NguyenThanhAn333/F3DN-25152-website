@@ -76,11 +76,15 @@ interface Particle {
 const ARENA_W = 720;
 const ARENA_H = 420;
 const MATCH_SECONDS = 35;
+const F3SIM_URL = 'https://sim.25152.vn/#giai/00d65244';
 
 export const GamesSection: React.FC = () => {
   const { lang, user, setAuthModalOpen, pushToast } = useAppStore();
   const isVi = lang === 'Vietnamese';
 
+  const [activeMode, setActiveMode] = useState<'f3sim' | 'arcade'>('f3sim');
+  const [simFullscreen, setSimFullscreen] = useState(false);
+  const [simReloadKey, setSimReloadKey] = useState(0);
   const [leaderboard, setLeaderboard] = useState<LeaderboardEntry[]>(() => loadLeaderboard());
   const [phase, setPhase] = useState<'ready' | 'playing' | 'finished'>('ready');
   const [hud, setHud] = useState({ score: 0, combo: 1, timeLeft: MATCH_SECONDS, collected: 0 });
@@ -107,6 +111,21 @@ export const GamesSection: React.FC = () => {
     rafId: 0,
     lastTime: 0,
   });
+
+  // Lock body scroll & handle ESC while F3Sim is fullscreen
+  useEffect(() => {
+    if (!simFullscreen) return undefined;
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setSimFullscreen(false);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => {
+      document.body.style.overflow = prev;
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [simFullscreen]);
 
   // Sync leaderboard across browser tabs
   useEffect(() => {
@@ -502,7 +521,7 @@ export const GamesSection: React.FC = () => {
     gameRef.current.lastTime = performance.now();
     gameRef.current.rafId = window.requestAnimationFrame(frame);
     return () => window.cancelAnimationFrame(gameRef.current.rafId);
-  }, [recordScore]);
+  }, [recordScore, activeMode]);
 
   const updatePointerTarget = (e: React.PointerEvent<HTMLCanvasElement>) => {
     const canvas = canvasRef.current;
@@ -517,35 +536,35 @@ export const GamesSection: React.FC = () => {
     ? [
         {
           num: '01',
-          title: 'Mô phỏng nhịp độ FTC',
-          desc: 'Trải nghiệm cảm giác điều khiển robot #25152 thu thập Sample & AprilTag Core ngay trên sa bàn.',
+          title: 'Mô phỏng 3D F3Sim 1.0',
+          desc: 'Trải nghiệm trực tiếp sân đấu & giải đấu FTC 3D do chính đội F3DN phát triển tại sim.25152.vn.',
         },
         {
           num: '02',
           title: 'Luyện phản xạ Driver Team',
-          desc: 'Giữ chuỗi Combo ×4, né robot phòng thủ và tối ưu số điểm trong 35 giây thi đấu căng thẳng.',
+          desc: 'Rèn kỹ năng điều khiển robot trên F3Sim 1.0 hoặc thử thách phản xạ nhanh với Cycle Rush 35 giây.',
         },
         {
           num: '03',
           title: 'Tranh hạng Cộng đồng F3DN',
-          desc: 'Đăng nhập tài khoản để lưu kỷ lục cá nhân và ghi tên mình lên Bảng xếp hạng trực tiếp.',
+          desc: 'Đăng nhập tài khoản để mở khóa sân đấu, lưu kỷ lục cá nhân và ghi tên lên Bảng xếp hạng trực tiếp.',
         },
       ]
     : [
         {
           num: '01',
-          title: 'FTC Field Simulation',
-          desc: 'Experience driving Robot #25152 to collect Samples and rare AprilTag Cores on a regulation grid.',
+          title: 'F3Sim 1.0 3D Simulator',
+          desc: 'Play F3DN’s official 3D FTC tournament simulator (sim.25152.vn) embedded directly inside our website.',
         },
         {
           num: '02',
           title: 'Driver Reflex Training',
-          desc: 'Chain up to a ×4 Combo, dodge red defense bots, and maximize cycle output in 35 seconds.',
+          desc: 'Practice driving strategies in F3Sim 1.0 or sharpen your cycle reflexes in 35s Cycle Rush Arcade.',
         },
         {
           num: '03',
           title: 'Community Leaderboard',
-          desc: 'Sign in with your account to save personal bests and compete on the live F3DN Leaderboard.',
+          desc: 'Sign in with your account to unlock the arena, save personal bests, and climb the live Leaderboard.',
         },
       ];
 
@@ -619,15 +638,178 @@ export const GamesSection: React.FC = () => {
             </div>
           </Reveal>
 
-          {/* Main Interactive Area: Left Game Arena + Right Live Leaderboard */}
+          {/* Mode Switcher: F3Sim 1.0 (3D Simulator) vs Cycle Rush Arcade */}
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div
+              className="inline-flex items-center p-1 rounded-full border"
+              style={{ background: 'var(--bg-raised)', borderColor: 'var(--line-strong)' }}
+            >
+              <button
+                type="button"
+                onClick={() => setActiveMode('f3sim')}
+                className="px-4 py-2 rounded-full text-xs sm:text-sm font-semibold border-0 cursor-pointer transition-all"
+                style={{
+                  background: activeMode === 'f3sim' ? 'var(--accent-fill)' : 'transparent',
+                  color: activeMode === 'f3sim' ? 'var(--on-accent)' : 'var(--fg-muted)',
+                }}
+              >
+                🤖 F3Sim 1.0 ({isVi ? 'Giải đấu 3D' : '3D Match'})
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveMode('arcade')}
+                className="px-4 py-2 rounded-full text-xs sm:text-sm font-semibold border-0 cursor-pointer transition-all"
+                style={{
+                  background: activeMode === 'arcade' ? 'var(--accent-fill)' : 'transparent',
+                  color: activeMode === 'arcade' ? 'var(--on-accent)' : 'var(--fg-muted)',
+                }}
+              >
+                ⚡ Cycle Rush ({isVi ? 'Đua điểm 35s' : '35s Arcade'})
+              </button>
+            </div>
+
+            {activeMode === 'f3sim' && (
+              <div className="flex items-center gap-2">
+                {user && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => setSimReloadKey((k) => k + 1)}
+                      className="f3-btn f3-btn-line text-xs py-1.5 px-3"
+                    >
+                      ↻ {isVi ? 'Tải lại' : 'Reload'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setSimFullscreen(true)}
+                      className="f3-btn f3-btn-primary text-xs py-1.5 px-3.5"
+                    >
+                      ⛶ {isVi ? 'Toàn màn hình' : 'Fullscreen'}
+                    </button>
+                  </>
+                )}
+                <a
+                  href={F3SIM_URL}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="f3-btn f3-btn-line text-xs py-1.5 px-3"
+                >
+                  sim.25152.vn ↗
+                </a>
+              </div>
+            )}
+          </div>
+
+          {/* Main Interactive Area: Left Game/Simulator Arena + Right Live Leaderboard */}
           <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1.4fr)_360px] gap-6 lg:gap-8 items-start">
-            {/* Left: Interactive FTC Canvas Arena */}
+            {/* Left: F3Sim 1.0 Embedded 3D Simulator OR Cycle Rush Canvas */}
             <div
               className="rounded-3xl p-4 sm:p-5 border space-y-4"
               style={{ background: 'var(--bg-raised)', borderColor: 'var(--line-strong)', boxShadow: 'var(--shadow-2)' }}
             >
-              {/* Live Match HUD */}
-              <div className="flex flex-wrap items-center justify-between gap-3">
+              {activeMode === 'f3sim' ? (
+                <>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 font-mono text-xs" style={{ color: 'var(--fg-muted)' }}>
+                      <span className="w-2 h-2 rounded-full" style={{ background: 'var(--green)' }} />
+                      <span>F3Sim 1.0 · Giải đấu #00d65244</span>
+                    </div>
+                    <span className="font-mono text-[11px]" style={{ color: 'var(--fg-faint)' }}>
+                      {isVi ? 'Nhấn Toàn màn hình để lái mượt nhất' : 'Use Fullscreen for best driving experience'}
+                    </span>
+                  </div>
+
+                  <div
+                    className={
+                      simFullscreen
+                        ? 'fixed inset-0 z-[95] bg-[#02122f] flex flex-col'
+                        : 'relative w-full aspect-[16/10] min-h-[380px] rounded-2xl overflow-hidden border bg-[#02122f]'
+                    }
+                    style={{ borderColor: 'var(--line-strong)' }}
+                  >
+                    {simFullscreen && (
+                      <div
+                        className="flex items-center justify-between gap-3 px-4 py-2.5 border-b shrink-0"
+                        style={{ background: 'var(--bg-raised)', borderColor: 'var(--line)' }}
+                      >
+                        <span className="font-mono text-xs font-semibold" style={{ color: 'var(--fg)' }}>
+                          🤖 F3Sim 1.0 · sim.25152.vn/#giai/00d65244
+                        </span>
+                        <div className="flex items-center gap-2">
+                          <a
+                            href={F3SIM_URL}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="f3-btn f3-btn-line text-xs py-1 px-3"
+                          >
+                            {isVi ? 'Mở tab mới ↗' : 'New tab ↗'}
+                          </a>
+                          <button
+                            type="button"
+                            onClick={() => setSimFullscreen(false)}
+                            className="f3-btn f3-btn-primary text-xs py-1 px-3.5"
+                          >
+                            ✕ {isVi ? 'Thu nhỏ (ESC)' : 'Exit (ESC)'}
+                          </button>
+                        </div>
+                      </div>
+                    )}
+
+                    {user ? (
+                      <iframe
+                        key={simReloadKey}
+                        src={F3SIM_URL}
+                        title="F3Sim 1.0 — F3DN FTC 3D Simulator"
+                        className="w-full h-full flex-1 border-0 bg-[#02122f]"
+                        allow="fullscreen; gamepad; accelerometer; gyroscope"
+                        allowFullScreen
+                      />
+                    ) : (
+                      <div
+                        className="absolute inset-0 flex flex-col items-center justify-center p-6 text-center gap-4"
+                        style={{
+                          background:
+                            'radial-gradient(circle at 50% 30%, rgba(139,163,197,0.22), transparent 60%), linear-gradient(160deg, #02122f 0%, #0d2244 100%)',
+                        }}
+                      >
+                        <span
+                          className="w-12 h-12 rounded-full border grid place-items-center text-lg"
+                          style={{
+                            background: 'rgba(139, 163, 197, 0.16)',
+                            borderColor: 'rgba(240, 236, 221, 0.3)',
+                            color: '#f0ecdd',
+                          }}
+                        >
+                          🔒
+                        </span>
+                        <div className="space-y-1.5 max-w-md">
+                          <p className="font-mono text-[11px] uppercase tracking-[0.16em] m-0" style={{ color: '#8ba3c5' }}>
+                            F3SIM 1.0 · SIM.25152.VN
+                          </p>
+                          <h4 className="f3-display text-2xl sm:text-3xl m-0" style={{ color: '#f0ecdd' }}>
+                            {isVi ? 'Đăng nhập để mở F3Sim 1.0' : 'Sign in to Launch F3Sim 1.0'}
+                          </h4>
+                          <p className="text-xs sm:text-sm m-0" style={{ color: '#c2cfe2' }}>
+                            {isVi
+                              ? 'Đăng nhập tài khoản F3DN để trực tiếp trải nghiệm giải đấu mô phỏng 3D và lưu thành tích trên Bảng xếp hạng.'
+                              : 'Sign in with your F3DN account to launch the 3D tournament simulator and track scores on the Leaderboard.'}
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setAuthModalOpen(true)}
+                          className="f3-btn f3-btn-primary px-6 py-2.5 text-sm"
+                        >
+                          {isVi ? 'Đăng nhập / Đăng ký để chơi →' : 'Sign In / Sign Up to Play →'}
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                </>
+              ) : (
+                <>
+                  {/* Live Match HUD */}
+                  <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="flex items-center gap-2.5 flex-wrap">
                   <div
                     className="px-3.5 py-1.5 rounded-full border font-mono text-xs tabular-nums"
@@ -800,24 +982,26 @@ export const GamesSection: React.FC = () => {
                 )}
               </div>
 
-              {/* Compact Legend */}
-              <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-mono" style={{ color: 'var(--fg-faint)' }}>
-                <div className="flex flex-wrap items-center gap-4">
-                  <span className="inline-flex items-center gap-1.5">
-                    <span className="w-2.5 h-2.5 rounded-full inline-block" style={{ background: '#f0cf85' }} />
-                    Sample +10
-                  </span>
-                  <span className="inline-flex items-center gap-1.5">
-                    <span className="w-2.5 h-2.5 rotate-45 inline-block" style={{ background: '#00ffcf' }} />
-                    Core +25
-                  </span>
-                  <span className="inline-flex items-center gap-1.5">
-                    <span className="w-2.5 h-2.5 rounded-sm inline-block" style={{ background: '#f28b82' }} />
-                    Bot -15
-                  </span>
-                </div>
-                <span>{isVi ? 'Điều khiển: Chuột / Chạm / WASD' : 'Controls: Mouse / Touch / WASD'}</span>
-              </div>
+                  {/* Compact Legend */}
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-mono" style={{ color: 'var(--fg-faint)' }}>
+                    <div className="flex flex-wrap items-center gap-4">
+                      <span className="inline-flex items-center gap-1.5">
+                        <span className="w-2.5 h-2.5 rounded-full inline-block" style={{ background: '#f0cf85' }} />
+                        Sample +10
+                      </span>
+                      <span className="inline-flex items-center gap-1.5">
+                        <span className="w-2.5 h-2.5 rotate-45 inline-block" style={{ background: '#00ffcf' }} />
+                        Core +25
+                      </span>
+                      <span className="inline-flex items-center gap-1.5">
+                        <span className="w-2.5 h-2.5 rounded-sm inline-block" style={{ background: '#f28b82' }} />
+                        Bot -15
+                      </span>
+                    </div>
+                    <span>{isVi ? 'Điều khiển: Chuột / Chạm / WASD' : 'Controls: Mouse / Touch / WASD'}</span>
+                  </div>
+                </>
+              )}
             </div>
 
             {/* Right: Live F3DN Leaderboard */}

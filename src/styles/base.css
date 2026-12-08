@@ -1421,18 +1421,22 @@ html[data-lang-phase] :is(.f3-btn, label, .f3-eyebrow, .f3-u041-t, button > span
   color: var(--accent);
 }
 
-.f3-u424-q span {
-  flex: 1;
+.f3-u424-q > span:first-child {
+  flex: 1 1 auto;
+  min-width: 0;
 }
 
-.f3-u424-chev {
+.f3-u424-q .f3-u424-chev {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   width: 34px;
   height: 34px;
-  flex: none;
-  border-radius: 50%;
+  min-width: 34px;
+  min-height: 34px;
+  aspect-ratio: 1 / 1;
+  flex: 0 0 34px;
+  border-radius: 9999px;
   border: 1px solid var(--line-strong);
   background: transparent;
   color: var(--accent);

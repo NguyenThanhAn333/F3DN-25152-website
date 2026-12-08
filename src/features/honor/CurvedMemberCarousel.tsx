@@ -16,45 +16,77 @@ const PagePeelPhoto: React.FC<PagePeelPhotoProps> = ({ member, isVi }) => {
   const [altMissing, setAltMissing] = useState(false);
   const [dragging, setDragging] = useState(false);
   const [hovering, setHovering] = useState(false);
-  const [animatingFlip, setAnimatingFlip] = useState(false);
-  const dragRef = useRef({ active: false, startX: 0, startY: 0, moved: 0 });
+  const [peelingOff, setPeelingOff] = useState(false);
+  const dragRef = useRef({ active: false, startX: 0, startY: 0, moved: 0, lastPeel: 0 });
+  const rafRef = useRef<number>(0);
 
   // Reset state when switching to a different member
   useEffect(() => {
+    window.cancelAnimationFrame(rafRef.current);
     setPeel(0);
     setFlipped(false);
     setAltMissing(false);
-    setAnimatingFlip(false);
+    setPeelingOff(false);
   }, [member.id]);
 
-  const effectivePeel = dragging || animatingFlip ? peel : hovering ? 0.16 : 0;
+  useEffect(() => () => window.cancelAnimationFrame(rafRef.current), []);
 
-  const completeFlip = () => {
-    setAnimatingFlip(true);
-    setPeel(1);
-    window.setTimeout(() => {
-      setFlipped((prev) => !prev);
-      setPeel(0);
-      setAnimatingFlip(false);
-    }, 280);
+  // Animate peel smoothly all the way to 100% (complete sticker peel-off!)
+  const animatePeelTo = (from: number, to: number, durationMs: number, onDone?: () => void) => {
+    window.cancelAnimationFrame(rafRef.current);
+    const startTime = performance.now();
+    const step = (now: number) => {
+      const t = Math.min(1, (now - startTime) / durationMs);
+      // Smooth cubic ease-out for satisfying full sticker peel
+      const eased = 1 - Math.pow(1 - t, 3);
+      const val = from + (to - from) * eased;
+      setPeel(val);
+      if (t < 1) {
+        rafRef.current = window.requestAnimationFrame(step);
+      } else {
+        onDone?.();
+      }
+    };
+    rafRef.current = window.requestAnimationFrame(step);
   };
 
+  const completePeelOff = (startPeel: number) => {
+    setPeelingOff(true);
+    animatePeelTo(startPeel, 1.04, Math.max(220, (1 - startPeel) * 420), () => {
+      setFlipped((prev) => !prev);
+      setPeel(0);
+      setPeelingOff(false);
+    });
+  };
+
+  const snapBack = (startPeel: number) => {
+    animatePeelTo(startPeel, 0, 260);
+  };
+
+  const effectivePeel = dragging || peelingOff ? peel : hovering ? 0.14 : peel;
+
   const onPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (animatingFlip) return;
-    dragRef.current = { active: true, startX: e.clientX, startY: e.clientY, moved: 0 };
+    if (peelingOff) return;
+    window.cancelAnimationFrame(rafRef.current);
+    const initial = Math.max(peel, 0.14);
+    dragRef.current = { active: true, startX: e.clientX, startY: e.clientY, moved: 0, lastPeel: initial };
     setDragging(true);
-    setPeel((p) => Math.max(p, 0.16));
+    setPeel(initial);
     e.currentTarget.setPointerCapture(e.pointerId);
   };
 
   const onPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
     if (!dragRef.current.active || !boxRef.current) return;
     const rect = boxRef.current.getBoundingClientRect();
+    // Distance pulled diagonally from top-right toward bottom-left
     const dx = Math.max(0, rect.right - e.clientX);
     const dy = Math.max(0, e.clientY - rect.top);
     dragRef.current.moved = Math.hypot(e.clientX - dragRef.current.startX, e.clientY - dragRef.current.startY);
+    // Maps 0 at top-right corner to 1.0 when pulled all the way to bottom-left corner
     const raw = (dx + dy) / (rect.width + rect.height);
-    setPeel(Math.max(0.08, Math.min(1, raw * 1.12)));
+    const nextPeel = Math.max(0.06, Math.min(1, raw * 1.05));
+    dragRef.current.lastPeel = nextPeel;
+    setPeel(nextPeel);
   };
 
   const onPointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -67,28 +99,43 @@ const PagePeelPhoto: React.FC<PagePeelPhotoProps> = ({ member, isVi }) => {
       // ignore
     }
 
-    // If user clicked the curled corner or dragged past 36%, flip between Photo 1 & Photo 2 of this same member
-    if (peel >= 0.36 || dragRef.current.moved < 8) {
-      completeFlip();
+    const p = dragRef.current.lastPeel;
+    // Must peel past 42% (or tap the curled corner) to peel the whole sticker off!
+    if (p >= 0.42 || dragRef.current.moved < 8) {
+      completePeelOff(p);
     } else {
-      setPeel(0);
+      snapBack(p);
     }
   };
 
-  const s = effectivePeel * 200;
-  const topX = Math.max(0, 100 - s);
-  const leftY = Math.max(0, s - 100);
-  const rightY = Math.min(100, s);
-  const botX = Math.min(100, 200 - s);
+  // Exact diagonal sticker geometry in 0..100 coordinate space
+  // s ranges 0..200 across (top edge 100 + right edge 100)
+  const clamped = Math.max(0, Math.min(1, effectivePeel));
+  const s = clamped * 200;
 
+  // Remaining un-peeled sticker clip-path
   const clipPoly =
-    s <= 0.1
+    s <= 0.2
       ? 'none'
       : s < 100
-        ? `polygon(0% 0%, ${topX.toFixed(2)}% 0%, 100% ${rightY.toFixed(2)}%, 100% 100%, 0% 100%)`
-        : `polygon(0% ${leftY.toFixed(2)}%, ${botX.toFixed(2)}% 100%, 0% 100%)`;
+        ? `polygon(0% 0%, ${(100 - s).toFixed(2)}% 0%, 100% ${s.toFixed(2)}%, 100% 100%, 0% 100%)`
+        : s < 199.8
+          ? `polygon(0% ${(s - 100).toFixed(2)}%, ${(200 - s).toFixed(2)}% 100%, 0% 100%)`
+          : 'polygon(0% 100%, 0% 100%, 0% 100%)';
 
-  const flapPct = Math.min(96, effectivePeel * 115);
+  // Exact mathematically reflected glossy sticker-back polygon across crease (100 - x) + y = s
+  const flapPoints =
+    s <= 0.2 || s >= 199.8
+      ? ''
+      : s <= 100
+        ? `${(100 - s).toFixed(2)},0 100,${s.toFixed(2)} ${(100 - s).toFixed(2)},${s.toFixed(2)}`
+        : `0,${(s - 100).toFixed(2)} ${(200 - s).toFixed(2)},100 ${(200 - s).toFixed(2)},${s.toFixed(2)} ${(100 - s).toFixed(2)},${s.toFixed(2)} ${(100 - s).toFixed(2)},${(s - 100).toFixed(2)}`;
+
+  // Crease line endpoints for subtle realistic shadow along the peel fold
+  const creaseX1 = s <= 100 ? 100 - s : 0;
+  const creaseY1 = s <= 100 ? 0 : s - 100;
+  const creaseX2 = s <= 100 ? 100 : 200 - s;
+  const creaseY2 = s <= 100 ? s : 100;
 
   const renderFace = (isAlt: boolean) => {
     if (!isAlt) {
@@ -155,75 +202,85 @@ const PagePeelPhoto: React.FC<PagePeelPhotoProps> = ({ member, isVi }) => {
         onMouseEnter={() => setHovering(true)}
         onMouseLeave={() => {
           setHovering(false);
-          if (!dragRef.current.active && !animatingFlip) setPeel(0);
+          if (!dragRef.current.active && !peelingOff) setPeel(0);
         }}
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
         onPointerUp={onPointerUp}
         onPointerCancel={onPointerUp}
-        className="relative w-full max-w-[300px] aspect-[4/5] mx-auto rounded-2xl overflow-hidden border select-none touch-none cursor-grab active:cursor-grabbing"
+        className="relative w-full max-w-[300px] aspect-[4/5] mx-auto rounded-2xl border select-none touch-none cursor-grab active:cursor-grabbing"
         style={{ borderColor: 'var(--line-strong)', boxShadow: 'var(--shadow-2)' }}
-        title={isVi ? 'Rê chuột & kéo góc giấy để mở ảnh thứ 2' : 'Hover & drag corner to reveal 2nd photo'}
+        title={isVi ? 'Kéo bóc góc sticker từ trên-phải xuống dưới-trái để lật hết ảnh' : 'Peel sticker corner all the way across'}
       >
-        {/* Underneath Layer: Alternate photo of the SAME member */}
-        <div className="absolute inset-0">{renderFace(!flipped)}</div>
+        {/* Clipped photo layers inside rounded frame */}
+        <div className="absolute inset-0 rounded-2xl overflow-hidden">
+          {/* Underneath Layer: Alternate photo of the SAME member */}
+          <div className="absolute inset-0">{renderFace(!flipped)}</div>
 
-        {/* Badge showing which photo (1/2 or 2/2) is underneath */}
-        <div
-          className="absolute top-2.5 right-2.5 px-2 py-0.5 rounded-full font-mono text-[10px] font-bold pointer-events-none"
-          style={{
-            background: 'rgba(2, 18, 47, 0.72)',
-            color: '#f0ecdd',
-            opacity: effectivePeel > 0.08 ? 1 : 0,
-            transition: 'opacity 180ms',
-          }}
-        >
-          {flipped ? '1/2' : '2/2'}
-        </div>
-
-        {/* Top Layer: Active photo of the SAME member with live diagonal peel */}
-        <div
-          className="absolute inset-0"
-          style={{
-            clipPath: clipPoly,
-            WebkitClipPath: clipPoly,
-            transition: dragging ? 'none' : 'clip-path 320ms cubic-bezier(0.22, 1, 0.36, 1)',
-          }}
-        >
-          {renderFace(flipped)}
-        </div>
-
-        {/* Realistic Curled Paper Corner Flap + Cast Shadow */}
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute top-0 right-0"
-          style={{
-            width: `${flapPct.toFixed(2)}%`,
-            height: `${(flapPct * 0.8).toFixed(2)}%`,
-            opacity: effectivePeel > 0.01 && effectivePeel < 0.98 ? 1 : 0,
-            transition: dragging
-              ? 'none'
-              : 'width 320ms cubic-bezier(0.22, 1, 0.36, 1), height 320ms cubic-bezier(0.22, 1, 0.36, 1), opacity 200ms',
-            filter: 'drop-shadow(-5px 7px 9px rgba(2, 12, 30, 0.44))',
-          }}
-        >
+          {/* Subtle badge peeking on the next photo underneath */}
           <div
-            className="w-full h-full"
+            className="absolute top-2.5 right-2.5 px-2 py-0.5 rounded-full font-mono text-[10px] font-bold pointer-events-none"
             style={{
-              clipPath: 'polygon(0% 0%, 100% 100%, 0% 100%)',
-              WebkitClipPath: 'polygon(0% 0%, 100% 100%, 0% 100%)',
-              background:
-                'linear-gradient(225deg, rgba(148,163,184,0.45) 0%, #f1f5f9 18%, #ffffff 46%, #e2e8f0 78%, #cbd5e1 100%)',
-              borderBottomLeftRadius: '6px',
+              background: 'rgba(2, 18, 47, 0.72)',
+              color: '#f0ecdd',
+              opacity: effectivePeel > 0.08 ? 1 : 0,
+              transition: 'opacity 180ms',
             }}
-          />
+          >
+            {flipped ? '1/2' : '2/2'}
+          </div>
+
+          {/* Top Sticker Layer: Active photo with live diagonal peel */}
+          <div
+            className="absolute inset-0"
+            style={{
+              clipPath: clipPoly,
+              WebkitClipPath: clipPoly,
+              transition: dragging || peelingOff ? 'none' : 'clip-path 260ms cubic-bezier(0.22, 1, 0.36, 1)',
+            }}
+          >
+            {renderFace(flipped)}
+          </div>
         </div>
+
+        {/* Full-travel Glossy Peeled Sticker Back Flap (overflow-visible so it peels completely off the corner!) */}
+        {flapPoints && (
+          <svg
+            aria-hidden="true"
+            viewBox="0 0 100 100"
+            preserveAspectRatio="none"
+            className="pointer-events-none absolute inset-0 w-full h-full overflow-visible"
+            style={{
+              opacity: Math.max(0, 1 - Math.max(0, effectivePeel - 0.88) / 0.16),
+              filter: 'drop-shadow(-4px 6px 8px rgba(2, 12, 30, 0.42))',
+            }}
+          >
+            <defs>
+              <linearGradient id={`f3-sticker-back-${member.id}`} x1="100%" y1="0%" x2="0%" y2="100%">
+                <stop offset="0%" stopColor="#cbd5e1" />
+                <stop offset="22%" stopColor="#ffffff" />
+                <stop offset="52%" stopColor="#f1f5f9" />
+                <stop offset="82%" stopColor="#e2e8f0" />
+                <stop offset="100%" stopColor="#94a3b8" />
+              </linearGradient>
+            </defs>
+            <polygon points={flapPoints} fill={`url(#f3-sticker-back-${member.id})`} />
+            <line
+              x1={creaseX1}
+              y1={creaseY1}
+              x2={creaseX2}
+              y2={creaseY2}
+              stroke="rgba(15, 23, 42, 0.22)"
+              strokeWidth="0.7"
+            />
+          </svg>
+        )}
       </div>
 
       <p className="m-0 font-mono text-[11px]" style={{ color: 'var(--fg-faint)' }}>
         {isVi
-          ? `Ảnh ${flipped ? '2/2' : '1/2'} · Kéo góc giấy để xem ảnh ${flipped ? 'chính' : 'khác'} của thành viên này`
-          : `Photo ${flipped ? '2/2' : '1/2'} · Drag page corner to flip this member's photo`}
+          ? `Ảnh ${flipped ? '2/2' : '1/2'} · Kéo bóc hết góc sticker để lật ảnh ${flipped ? 'chính' : 'khác'}`
+          : `Photo ${flipped ? '2/2' : '1/2'} · Drag to peel sticker all the way off`}
       </p>
     </div>
   );

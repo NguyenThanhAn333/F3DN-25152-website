@@ -482,41 +482,81 @@ export const TeamHonorGallery: React.FC<TeamHonorGalleryProps> = ({
         style={isInSection ? undefined : { top: 'calc(var(--nav-h) + 16px)' }}
       >
         <div className="f3-container flex items-center justify-between gap-3">
-          <div className="pointer-events-auto f3-surface rounded-full px-3.5 py-1.5 flex items-center gap-2.5">
-            <span className="font-mono text-xs" style={{ color: 'var(--accent)' }}>
-              {isScrollPinned
-                ? `${String(activeIdx + 1).padStart(2, '0')} / ${String(members.length).padStart(2, '0')}`
-                : '3D TEAM STAGE'}
-            </span>
-            <span className="text-xs hidden sm:inline" style={{ color: 'var(--fg-muted)' }}>
-              {isScrollPinned
-                ? lang === 'Vietnamese'
-                  ? 'Cuộn xuống để lần lượt xem hết các thành viên F3DN'
-                  : 'Scroll down to explore every F3DN member'
-                : lang === 'Vietnamese'
+          {isScrollPinned && activeMember ? (
+            <div className="pointer-events-auto f3-surface flex-1 max-w-md rounded-2xl px-3 py-2 space-y-1.5">
+              <div className="flex items-center justify-between gap-2">
+                <button
+                  type="button"
+                  onClick={() => jumpToMember(targetIdxRef.current - 1)}
+                  className="f3-btn f3-btn-line text-xs px-2.5 py-1"
+                  aria-label="Previous member"
+                >
+                  ←
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setInspecting(activeMember)}
+                  className="flex-1 min-w-0 border-0 bg-transparent text-center cursor-pointer px-1.5"
+                  style={{ color: 'var(--fg)' }}
+                >
+                  <div className="text-sm font-bold truncate">{activeMember.name}</div>
+                  <div className="font-mono text-[11px] truncate" style={{ color: 'var(--fg-faint)' }}>
+                    {activeMember.role} · {String(activeIdx + 1).padStart(2, '0')}/{String(members.length).padStart(2, '0')}
+                  </div>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => jumpToMember(targetIdxRef.current + 1)}
+                  className="f3-btn f3-btn-line text-xs px-2.5 py-1"
+                  aria-label="Next member"
+                >
+                  →
+                </button>
+              </div>
+              <div
+                className="h-1 w-full rounded-full overflow-hidden"
+                style={{ background: 'var(--line)' }}
+                aria-label="Team gallery scroll progress"
+              >
+                <div
+                  className="h-full rounded-full transition-[width] duration-100"
+                  style={{ width: `${progressPct}%`, background: 'var(--accent)' }}
+                />
+              </div>
+            </div>
+          ) : (
+            <div className="pointer-events-auto f3-surface rounded-full px-3.5 py-1.5 flex items-center gap-2.5">
+              <span className="font-mono text-xs" style={{ color: 'var(--accent)' }}>
+                3D TEAM STAGE
+              </span>
+              <span className="text-xs hidden sm:inline" style={{ color: 'var(--fg-muted)' }}>
+                {lang === 'Vietnamese'
                   ? 'Kéo ngang hoặc bấm vào khung ảnh 3D'
                   : 'Drag horizontally or click any 3D frame'}
-            </span>
-          </div>
+              </span>
+            </div>
+          )}
 
           {isInSection && onExpandFullscreen ? (
             <button
               type="button"
               onClick={onExpandFullscreen}
-              className="pointer-events-auto f3-btn f3-btn-line text-xs px-3.5 py-1.5"
+              className="pointer-events-auto f3-btn f3-btn-line text-xs px-3.5 py-1.5 shrink-0"
             >
               {lang === 'Vietnamese' ? 'Toàn màn hình ↗' : 'Fullscreen ↗'}
             </button>
           ) : onBack ? (
-            <button type="button" onClick={onBack} className="pointer-events-auto f3-btn f3-btn-line text-xs">
+            <button type="button" onClick={onBack} className="pointer-events-auto f3-btn f3-btn-line text-xs shrink-0">
               ← {content.nav.about}
             </button>
           ) : null}
         </div>
       </div>
 
-      {/* Bottom Carousel Controls + Scroll Progress Bar */}
-      {activeMember && (
+      {/* Bottom Carousel Controls (Fullscreen / standalone mode only — avoids colliding with bottom nav bar) */}
+      {activeMember && !isScrollPinned && (
         <div
           className={
             isInSection
@@ -556,19 +596,6 @@ export const TeamHonorGallery: React.FC<TeamHonorGalleryProps> = ({
                 →
               </button>
             </div>
-
-            {isScrollPinned && (
-              <div
-                className="h-1 w-full rounded-full overflow-hidden"
-                style={{ background: 'var(--line)' }}
-                aria-label="Team gallery scroll progress"
-              >
-                <div
-                  className="h-full rounded-full transition-[width] duration-100"
-                  style={{ width: `${progressPct}%`, background: 'var(--accent)' }}
-                />
-              </div>
-            )}
           </div>
         </div>
       )}

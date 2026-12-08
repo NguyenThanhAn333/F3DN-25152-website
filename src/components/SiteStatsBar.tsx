@@ -3,21 +3,6 @@ import { useAppStore } from '../store/appStore';
 
 const VISIT_CACHE_KEY = 'f3dn_site_visits_cache';
 const VISIT_SESSION_KEY = 'f3dn_site_visit_counted';
-const LB_STORAGE_KEY = 'f3dn_arcade_leaderboard_v1';
-const LB_CHANNEL_NAME = 'f3dn_arcade_lb_sync';
-
-function readArcadeRuns(): number {
-  if (typeof window === 'undefined') return 46;
-  try {
-    const raw = window.localStorage.getItem(LB_STORAGE_KEY);
-    if (!raw) return 46;
-    const parsed = JSON.parse(raw) as Array<{ gamesPlayed?: number }>;
-    if (!Array.isArray(parsed) || parsed.length === 0) return 46;
-    return parsed.reduce((sum, item) => sum + (Number(item.gamesPlayed) || 0), 0);
-  } catch {
-    return 46;
-  }
-}
 
 export const SiteStatsBar: React.FC = () => {
   const { content, lang } = useAppStore();
@@ -29,7 +14,6 @@ export const SiteStatsBar: React.FC = () => {
     return Number.isFinite(cached) && cached > 0 ? cached : 1;
   });
   const [liveSynced, setLiveSynced] = useState(false);
-  const [arcadeRuns, setArcadeRuns] = useState<number>(() => readArcadeRuns());
   const [sessionSec, setSessionSec] = useState(0);
 
   const memberCount = useMemo(
@@ -76,19 +60,6 @@ export const SiteStatsBar: React.FC = () => {
     };
   }, []);
 
-  // Keep Arcade Runs synced live when player finishes a match
-  useEffect(() => {
-    if (typeof BroadcastChannel === 'undefined') return undefined;
-    const ch = new BroadcastChannel(LB_CHANNEL_NAME);
-    ch.onmessage = (ev: MessageEvent<Array<{ gamesPlayed?: number }>>) => {
-      if (Array.isArray(ev.data)) {
-        const total = ev.data.reduce((sum, item) => sum + (Number(item.gamesPlayed) || 0), 0);
-        setArcadeRuns(total);
-      }
-    };
-    return () => ch.close();
-  }, []);
-
   // Live session timer
   useEffect(() => {
     const id = window.setInterval(() => setSessionSec((s) => s + 1), 1000);
@@ -125,9 +96,9 @@ export const SiteStatsBar: React.FC = () => {
       sub: isVi ? '5 bộ sưu tập' : '5 collections',
     },
     {
-      label: isVi ? 'Lượt chơi Arcade' : 'Arcade Matches',
-      value: arcadeRuns.toLocaleString('en-US'),
-      sub: isVi ? 'F3Sim & Cycle Rush' : 'F3Sim & Cycle Rush',
+      label: isVi ? 'Mô phỏng 3D' : '3D Simulator',
+      value: 'F3Sim 1.0',
+      sub: 'sim.25152.vn',
     },
     {
       label: isVi ? 'Phiên đang xem' : 'Active Session',

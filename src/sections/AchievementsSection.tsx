@@ -78,7 +78,7 @@ export const AchievementsSection: React.FC = () => {
       style={{ borderColor: 'var(--line)' }}
     >
       <div className="f3-container mb-10">
-        <Reveal className="text-center space-y-3 max-w-2xl mx-auto">
+        <Reveal className="f3-stage-pill text-center space-y-3 max-w-2xl mx-auto">
           <p className="f3-eyebrow m-0">{content.nav.achievements}</p>
           <h2 className="f3-display m-0" style={{ fontSize: 'var(--text-3xl)' }}>
             {data.heading}

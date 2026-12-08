@@ -25,6 +25,7 @@ export const FaqPage: React.FC = () => {
   return (
     <section id="faq" className="py-24 sm:py-28 scroll-mt-20">
       <div className="f3-container max-w-6xl">
+        <div className="f3-stage-panel">
         {/* Editorial Left-Aligned Display Heading + Full-Width Hairline */}
         <Reveal className="pb-7 mb-10 border-b" style={{ borderColor: 'var(--line)' }}>
           <h1
@@ -124,6 +125,7 @@ export const FaqPage: React.FC = () => {
               </div>
             </aside>
           </Reveal>
+        </div>
         </div>
       </div>
     </section>

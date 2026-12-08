@@ -73,7 +73,7 @@ export const AboutSection: React.FC = () => {
     <section id="about" className="pt-20 sm:pt-28">
       <div className="f3-container space-y-16 pb-16">
         {/* Header */}
-        <Reveal className="space-y-2 text-center max-w-2xl mx-auto">
+        <Reveal className="f3-stage-pill space-y-2 text-center max-w-2xl mx-auto">
           <p className="f3-eyebrow m-0">{content.about.eyebrow}</p>
           <h2 className="f3-display m-0" style={{ fontSize: 'var(--text-3xl)' }}>
             {content.about.heading}
@@ -110,7 +110,7 @@ export const AboutSection: React.FC = () => {
         </div>
 
         {/* Section intro before entering pinned 3D runway */}
-        <Reveal className="text-center space-y-2 pt-4">
+        <Reveal className="f3-stage-pill text-center space-y-2 max-w-2xl mx-auto">
           <h3 className="f3-display m-0" style={{ fontSize: 'var(--text-2xl)' }}>
             {content.about.membersTitle}
           </h3>

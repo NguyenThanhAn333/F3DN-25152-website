@@ -79,7 +79,8 @@ export const ContactSection: React.FC = () => {
       className="py-20 sm:py-28 border-t"
       style={{ borderColor: 'var(--line)' }}
     >
-      <div className="f3-container space-y-12">
+      <div className="f3-container">
+        <div className="f3-stage-panel space-y-10">
         <Reveal className="text-center space-y-2">
           <p className="f3-eyebrow m-0">{content.nav.contact}</p>
           <h2 className="f3-display m-0" style={{ fontSize: 'var(--text-3xl)' }}>
@@ -189,6 +190,7 @@ export const ContactSection: React.FC = () => {
             ))}
           </div>
         </Reveal>
+        </div>
       </div>
     </section>
   );

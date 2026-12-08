@@ -11,6 +11,8 @@ html {
   background-color: var(--bg);
   color: var(--fg);
   font-family: var(--font-ui);
+  font-variant-numeric: lining-nums;
+  font-feature-settings: 'lnum' 1;
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
   scrollbar-width: none;
@@ -75,6 +77,8 @@ img {
   font-weight: 600;
   line-height: var(--leading-display);
   letter-spacing: var(--tracking-display);
+  font-variant-numeric: lining-nums tabular-nums;
+  font-feature-settings: 'lnum' 1, 'tnum' 1;
 }
 
 .f3-surface {

@@ -2800,38 +2800,38 @@ html[data-theme='light'] .f3-u439-bar {
 }
 
 .f3-strand-glow-1 {
-  width: 62vw;
-  height: 46vh;
+  width: 66vw;
+  height: 52vh;
   left: -10vw;
-  top: 12vh;
+  top: 10vh;
   background: radial-gradient(circle, #0075af 0%, #004469 52%, transparent 72%);
-  animation: f3-bg-drift-a 18s ease-in-out infinite alternate;
+  animation: f3-bg-drift-a 8.5s ease-in-out infinite alternate;
 }
 
 .f3-strand-glow-2 {
-  width: 58vw;
-  height: 50vh;
+  width: 62vw;
+  height: 54vh;
   right: -12vw;
-  top: 24vh;
+  top: 22vh;
   background: radial-gradient(circle, #3800ff 0%, #0067f8 48%, transparent 74%);
-  animation: f3-bg-drift-b 22s ease-in-out infinite alternate;
+  animation: f3-bg-drift-b 10.5s ease-in-out infinite alternate;
 }
 
 .f3-strand-glow-3 {
-  width: 54vw;
-  height: 42vh;
-  left: 24vw;
+  width: 58vw;
+  height: 48vh;
+  left: 22vw;
   bottom: -10vh;
   background: radial-gradient(circle, #00ffcf 0%, #549ed1 45%, transparent 72%);
-  opacity: 0.24;
-  animation: f3-bg-drift-c 20s ease-in-out infinite alternate;
+  opacity: 0.3;
+  animation: f3-bg-drift-c 9.5s ease-in-out infinite alternate;
 }
 
 .f3-strands-svg {
   position: absolute;
-  inset: -8% -6%;
-  width: 112%;
-  height: 116%;
+  inset: -10% -8%;
+  width: 116%;
+  height: 120%;
   transform: rotate(-8deg);
 }
 
@@ -2841,19 +2841,36 @@ html[data-theme='light'] .f3-u439-bar {
 }
 
 .f3-r1 {
-  animation: f3-ribbon-a 14s ease-in-out infinite alternate;
+  animation: f3-ribbon-a 6.2s ease-in-out infinite alternate;
 }
 
 .f3-r2 {
-  animation: f3-ribbon-b 17s ease-in-out infinite alternate;
+  animation: f3-ribbon-b 7.6s ease-in-out infinite alternate;
 }
 
 .f3-r3 {
-  animation: f3-ribbon-c 15s ease-in-out infinite alternate;
+  animation: f3-ribbon-c 6.8s ease-in-out infinite alternate;
 }
 
 .f3-r4 {
-  animation: f3-ribbon-a 19s ease-in-out infinite alternate-reverse;
+  animation: f3-ribbon-a 8.4s ease-in-out infinite alternate-reverse;
+}
+
+.f3-pulse-a {
+  animation: f3-ribbon-a 6.2s ease-in-out infinite alternate, f3-strand-flow 5.5s linear infinite;
+}
+
+.f3-pulse-b {
+  animation: f3-ribbon-c 6.8s ease-in-out infinite alternate, f3-strand-flow 7.2s linear infinite reverse;
+}
+
+.f3-pulse-c {
+  animation: f3-ribbon-b 7.6s ease-in-out infinite alternate, f3-strand-flow 6.4s linear infinite;
+}
+
+@keyframes f3-strand-flow {
+  from { stroke-dashoffset: 0; }
+  to { stroke-dashoffset: -1200; }
 }
 
 .f3-bg-plasma {
@@ -2863,82 +2880,82 @@ html[data-theme='light'] .f3-u439-bar {
 .f3-plasma-orb {
   position: absolute;
   border-radius: 50%;
-  filter: blur(85px);
+  filter: blur(80px);
 }
 
 .f3-p1 {
-  width: 68vw;
-  height: 62vh;
+  width: 72vw;
+  height: 66vh;
   left: -14vw;
   top: -12vh;
-  background: radial-gradient(circle, rgba(0, 102, 157, 0.56) 0%, rgba(0, 52, 84, 0.34) 48%, transparent 74%);
-  animation: f3-bg-drift-a 16s ease-in-out infinite alternate;
+  background: radial-gradient(circle, rgba(0, 102, 157, 0.58) 0%, rgba(0, 52, 84, 0.36) 48%, transparent 74%);
+  animation: f3-bg-drift-a 7.5s ease-in-out infinite alternate;
 }
 
 .f3-p2 {
-  width: 64vw;
-  height: 58vh;
+  width: 68vw;
+  height: 62vh;
   right: -12vw;
-  top: 8vh;
-  background: radial-gradient(circle, rgba(41, 152, 221, 0.62) 0%, rgba(114, 192, 248, 0.38) 52%, transparent 74%);
-  animation: f3-bg-drift-b 19s ease-in-out infinite alternate;
+  top: 6vh;
+  background: radial-gradient(circle, rgba(41, 152, 221, 0.65) 0%, rgba(114, 192, 248, 0.4) 52%, transparent 74%);
+  animation: f3-bg-drift-b 9s ease-in-out infinite alternate;
 }
 
 .f3-p3 {
-  width: 60vw;
-  height: 56vh;
-  left: 18vw;
+  width: 64vw;
+  height: 60vh;
+  left: 16vw;
   bottom: -16vh;
-  background: radial-gradient(circle, rgba(114, 192, 248, 0.72) 0%, rgba(41, 152, 221, 0.36) 50%, transparent 75%);
-  animation: f3-bg-drift-c 17s ease-in-out infinite alternate;
+  background: radial-gradient(circle, rgba(114, 192, 248, 0.75) 0%, rgba(41, 152, 221, 0.38) 50%, transparent 75%);
+  animation: f3-bg-drift-c 8.2s ease-in-out infinite alternate;
 }
 
 .f3-p4 {
-  width: 52vw;
-  height: 48vh;
-  right: 10vw;
+  width: 56vw;
+  height: 52vh;
+  right: 8vw;
   bottom: -10vh;
-  background: radial-gradient(circle, rgba(222, 241, 255, 0.92) 0%, rgba(114, 192, 248, 0.3) 56%, transparent 76%);
-  animation: f3-bg-drift-a 21s ease-in-out infinite alternate-reverse;
+  background: radial-gradient(circle, rgba(222, 241, 255, 0.94) 0%, rgba(114, 192, 248, 0.32) 56%, transparent 76%);
+  animation: f3-bg-drift-a 9.8s ease-in-out infinite alternate-reverse;
 }
 
 .f3-p5 {
-  width: 46vw;
-  height: 44vh;
-  left: 28vw;
-  top: 22vh;
-  background: radial-gradient(circle, rgba(0, 52, 84, 0.24) 0%, rgba(0, 102, 157, 0.16) 52%, transparent 74%);
-  animation: f3-bg-drift-b 23s ease-in-out infinite alternate-reverse;
+  width: 50vw;
+  height: 48vh;
+  left: 26vw;
+  top: 20vh;
+  background: radial-gradient(circle, rgba(0, 52, 84, 0.28) 0%, rgba(0, 102, 157, 0.18) 52%, transparent 74%);
+  animation: f3-bg-drift-b 10.6s ease-in-out infinite alternate-reverse;
 }
 
 @keyframes f3-bg-drift-a {
-  0% { transform: translate3d(-4%, -3%, 0) scale(1); }
-  100% { transform: translate3d(5%, 4%, 0) scale(1.08); }
+  0% { transform: translate3d(-14%, -11%, 0) scale(0.92); }
+  100% { transform: translate3d(16%, 13%, 0) scale(1.14); }
 }
 
 @keyframes f3-bg-drift-b {
-  0% { transform: translate3d(4%, -4%, 0) scale(1.04); }
-  100% { transform: translate3d(-5%, 5%, 0) scale(0.96); }
+  0% { transform: translate3d(15%, -13%, 0) scale(1.1); }
+  100% { transform: translate3d(-16%, 14%, 0) scale(0.9); }
 }
 
 @keyframes f3-bg-drift-c {
-  0% { transform: translate3d(-3%, 4%, 0) scale(0.98); }
-  100% { transform: translate3d(4%, -5%, 0) scale(1.07); }
+  0% { transform: translate3d(-12%, 14%, 0) scale(0.92); }
+  100% { transform: translate3d(15%, -15%, 0) scale(1.15); }
 }
 
 @keyframes f3-ribbon-a {
-  0% { transform: translate3d(-24px, -18px, 0) scaleY(0.94); }
-  100% { transform: translate3d(26px, 22px, 0) scaleY(1.06); }
+  0% { transform: translate3d(-65px, -55px, 0) scaleY(0.84); }
+  100% { transform: translate3d(70px, 60px, 0) scaleY(1.18); }
 }
 
 @keyframes f3-ribbon-b {
-  0% { transform: translate3d(22px, 16px, 0) scaleY(1.05); }
-  100% { transform: translate3d(-24px, -20px, 0) scaleY(0.93); }
+  0% { transform: translate3d(60px, 50px, 0) scaleY(1.16); }
+  100% { transform: translate3d(-65px, -58px, 0) scaleY(0.84); }
 }
 
 @keyframes f3-ribbon-c {
-  0% { transform: translate3d(-18px, 20px, 0) scaleY(0.96); }
-  100% { transform: translate3d(20px, -18px, 0) scaleY(1.05); }
+  0% { transform: translate3d(-55px, 58px, 0) scaleY(0.88); }
+  100% { transform: translate3d(60px, -54px, 0) scaleY(1.16); }
 }
 
 /* Dreamcore Editorial Glow Hero Lockup ("FPT 3 DA NANG" — Own Destiny poster style) */

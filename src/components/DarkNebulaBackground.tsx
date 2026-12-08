@@ -60,14 +60,19 @@ export const DarkNebulaBackground: React.FC = () => {
           <path className="f3-ribbon f3-r3" d="M-200 280 C 320 180, 680 540, 1140 310 S 1540 190, 1850 340" stroke="url(#f3-s4)" strokeWidth="40" />
         </g>
 
-        {/* Crisp luminous strand cores */}
-        <g filter="url(#f3-strand-blur-sm)" opacity="0.88" fill="none" strokeLinecap="round">
+        {/* Crisp luminous strand cores with flowing energy pulses */}
+        <g filter="url(#f3-strand-blur-sm)" opacity="0.92" fill="none" strokeLinecap="round">
           <path className="f3-ribbon f3-r1" d="M-200 620 C 260 440, 640 760, 1120 460 S 1580 340, 1850 480" stroke="url(#f3-s1)" strokeWidth="14" />
           <path className="f3-ribbon f3-r2" d="M-200 480 C 240 320, 680 650, 1160 390 S 1560 280, 1850 440" stroke="url(#f3-s2)" strokeWidth="10" />
           <path className="f3-ribbon f3-r3" d="M-200 420 C 280 620, 720 260, 1180 540 S 1560 660, 1850 380" stroke="url(#f3-s3)" strokeWidth="11" />
           <path className="f3-ribbon f3-r4" d="M-200 280 C 320 180, 680 540, 1140 310 S 1540 190, 1850 340" stroke="url(#f3-s4)" strokeWidth="9" />
-          <path className="f3-ribbon f3-r2" d="M-200 720 C 340 540, 760 820, 1220 560 S 1580 460, 1850 610" stroke="#3800ff" strokeOpacity="0.65" strokeWidth="8" />
-          <path className="f3-ribbon f3-r4" d="M-200 210 C 300 360, 740 120, 1190 360 S 1540 440, 1850 240" stroke="#add9fa" strokeOpacity="0.7" strokeWidth="7" />
+          <path className="f3-ribbon f3-r2" d="M-200 720 C 340 540, 760 820, 1220 560 S 1580 460, 1850 610" stroke="#3800ff" strokeOpacity="0.68" strokeWidth="8" />
+          <path className="f3-ribbon f3-r4" d="M-200 210 C 300 360, 740 120, 1190 360 S 1540 440, 1850 240" stroke="#add9fa" strokeOpacity="0.72" strokeWidth="7" />
+
+          {/* Traveling electric energy pulses along strands */}
+          <path className="f3-ribbon f3-r1 f3-pulse-a" d="M-200 480 C 240 320, 680 650, 1160 390 S 1560 280, 1850 440" stroke="#00ffcf" strokeOpacity="0.82" strokeWidth="4.5" strokeDasharray="240 960" />
+          <path className="f3-ribbon f3-r3 f3-pulse-b" d="M-200 420 C 280 620, 720 260, 1180 540 S 1560 660, 1850 380" stroke="#add9fa" strokeOpacity="0.86" strokeWidth="4" strokeDasharray="190 1010" />
+          <path className="f3-ribbon f3-r2 f3-pulse-c" d="M-200 280 C 320 180, 680 540, 1140 310 S 1540 190, 1850 340" stroke="#0067f8" strokeOpacity="0.9" strokeWidth="5" strokeDasharray="260 940" />
         </g>
       </svg>
     </div>

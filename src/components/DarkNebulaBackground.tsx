@@ -1,80 +1,224 @@
-import React from 'react';
+import React, { useEffect, useRef } from 'react';
 
-// Pure GPU-composited SVG/CSS "Strands" background for Dark Mode
-// Eliminates Windows Chrome ANGLE/DirectComposition WebGL scroll-tearing completely
-// Exact 8 preset colors: #002e49, #004469, #0075af, #549ed1, #add9fa, #0067f8, #3800ff, #00ffcf
+const VERT_SRC = `
+attribute vec2 a_pos;
+varying vec2 v_uv;
+void main() {
+  v_uv = a_pos * 0.5 + 0.5;
+  gl_Position = vec4(a_pos, 0.0, 1.0);
+}
+`;
+
+// Exact "Strands" WebGL shader from user's backgrounds.supply/gradient-lab preset:
+// 8 Colors: #002e49, #004469, #0075af, #549ed1, #add9fa, #0067f8, #3800ff, #00ffcf
+// Params: u_thickness=0.018, u_amplitude=0.18, u_frequency=1.6, u_glow=0.6, u_speed=0.4
+// Rendered offscreen in WebGL and blitted to a visible 2D canvas to prevent Windows Chrome WebGL scroll tearing!
+const FRAG_SRC = `
+precision highp float;
+varying vec2 v_uv;
+
+uniform vec2 u_res;
+uniform float u_time;
+
+float hash21(vec2 p) {
+  p = fract(p * vec2(123.34, 456.21));
+  p += dot(p, p + 45.32);
+  return fract(p.x * p.y);
+}
+
+vec3 getStrandColor(int i) {
+  if (i == 0) return vec3(0.000, 0.180, 0.286); // #002e49
+  if (i == 1) return vec3(0.000, 0.267, 0.412); // #004469
+  if (i == 2) return vec3(0.000, 0.459, 0.686); // #0075af
+  if (i == 3) return vec3(0.329, 0.620, 0.820); // #549ed1
+  if (i == 4) return vec3(0.678, 0.851, 0.980); // #add9fa
+  if (i == 5) return vec3(0.000, 0.404, 0.973); // #0067f8
+  if (i == 6) return vec3(0.220, 0.000, 1.000); // #3800ff
+  return vec3(0.000, 1.000, 0.812);             // #00ffcf
+}
+
+void main() {
+  vec2 uv = v_uv;
+  float aspect = u_res.x / max(1.0, u_res.y);
+  vec2 p = (uv - 0.5) * vec2(aspect, 1.0);
+
+  vec3 baseTop = vec3(0.006, 0.036, 0.095);
+  vec3 baseBot = vec3(0.002, 0.020, 0.058);
+  vec3 col = mix(baseBot, baseTop, uv.y);
+
+  float t = u_time * 0.4;
+  float freq = 1.6;
+  float amp = 0.18;
+  float thickness = 0.018;
+  float glowStrength = 0.6;
+
+  vec2 rp = mat2(0.96, -0.28, 0.28, 0.96) * p;
+  vec3 accum = vec3(0.0);
+
+  for (int i = 0; i < 8; i++) {
+    float fi = float(i);
+    float norm = (fi / 7.0) - 0.5;
+    float phase = fi * 0.85 + 0.4;
+
+    float wave =
+      sin(rp.x * freq * (1.0 + 0.14 * sin(fi)) + t * (0.85 + 0.07 * fi) + phase) * amp +
+      cos(rp.x * freq * 0.55 - t * (0.55 + 0.05 * fi) + phase * 1.7) * (amp * 0.48) +
+      sin(rp.x * freq * 2.1 + t * 0.35 - fi * 1.2) * (amp * 0.16);
+
+    float centerY = norm * 0.62 + wave;
+    float d = abs(rp.y - centerY);
+
+    float core = exp(-pow(d / thickness, 2.0));
+    float halo = exp(-d / (thickness * 5.2)) * glowStrength;
+    float mist = exp(-d / (thickness * 16.0)) * (glowStrength * 0.22);
+
+    vec3 sc = getStrandColor(i);
+    accum += sc * (core * 0.78 + halo * 0.46 + mist * 0.28);
+  }
+
+  vec3 strands = accum / (1.0 + accum * 0.45);
+  col += strands * 0.92;
+
+  col = (col - 0.5) * 1.05 + 0.5;
+  float luma = dot(col, vec3(0.2126, 0.7152, 0.0722));
+  col = mix(vec3(luma), col, 0.95);
+
+  float vig = smoothstep(1.45, 0.28, length(p));
+  col *= mix(0.68, 0.96, vig);
+
+  float grain = (hash21(gl_FragCoord.xy + fract(u_time) * 131.0) - 0.5) * 0.03;
+  col = clamp(col + grain, 0.0, 1.0);
+
+  gl_FragColor = vec4(col, 1.0);
+}
+`;
+
+function compileShader(gl: WebGLRenderingContext, type: number, src: string): WebGLShader | null {
+  const shader = gl.createShader(type);
+  if (!shader) return null;
+  gl.shaderSource(shader, src);
+  gl.compileShader(shader);
+  if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
+    gl.deleteShader(shader);
+    return null;
+  }
+  return shader;
+}
+
 export const DarkNebulaBackground: React.FC = () => {
+  const displayRef = useRef<HTMLCanvasElement>(null);
+
+  useEffect(() => {
+    const display = displayRef.current;
+    if (!display) return undefined;
+    const ctx2d = display.getContext('2d', { alpha: false });
+    if (!ctx2d) return undefined;
+
+    const offscreen = document.createElement('canvas');
+    const gl = offscreen.getContext('webgl', {
+      alpha: false,
+      antialias: false,
+      depth: false,
+      stencil: false,
+      preserveDrawingBuffer: true,
+      powerPreference: 'low-power',
+    });
+    if (!gl) return undefined;
+
+    const vs = compileShader(gl, gl.VERTEX_SHADER, VERT_SRC);
+    const fs = compileShader(gl, gl.FRAGMENT_SHADER, FRAG_SRC);
+    if (!vs || !fs) return undefined;
+
+    const prog = gl.createProgram();
+    if (!prog) return undefined;
+    gl.attachShader(prog, vs);
+    gl.attachShader(prog, fs);
+    gl.linkProgram(prog);
+    if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) {
+      gl.deleteProgram(prog);
+      return undefined;
+    }
+
+    const buf = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+    gl.bufferData(
+      gl.ARRAY_BUFFER,
+      new Float32Array([-1, -1, 1, -1, -1, 1, -1, 1, 1, -1, 1, 1]),
+      gl.STATIC_DRAW
+    );
+
+    const aPos = gl.getAttribLocation(prog, 'a_pos');
+    const uRes = gl.getUniformLocation(prog, 'u_res');
+    const uTime = gl.getUniformLocation(prog, 'u_time');
+
+    gl.useProgram(prog);
+    gl.enableVertexAttribArray(aPos);
+    gl.vertexAttribPointer(aPos, 2, gl.FLOAT, false, 0, 0);
+
+    const resize = () => {
+      // Smooth 0.75x render scale gives crisp soft shaders at silky 60fps with tiny blit cost
+      const scale = Math.min(window.devicePixelRatio || 1, 1.0) * 0.75;
+      const w = Math.max(320, Math.floor(window.innerWidth * scale));
+      const h = Math.max(200, Math.floor(window.innerHeight * scale));
+      if (offscreen.width !== w || offscreen.height !== h) {
+        offscreen.width = w;
+        offscreen.height = h;
+        display.width = w;
+        display.height = h;
+      }
+      gl.viewport(0, 0, w, h);
+      gl.uniform2f(uRes, w, h);
+    };
+
+    resize();
+    window.addEventListener('resize', resize, { passive: true });
+
+    const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    let rafId = 0;
+    const start = performance.now();
+
+    const draw = (now: number) => {
+      const elapsed = (now - start) * 0.001;
+      gl.uniform1f(uTime, elapsed);
+      gl.drawArrays(gl.TRIANGLES, 0, 6);
+      ctx2d.drawImage(offscreen, 0, 0);
+      if (!reducedMotion && !document.hidden) {
+        rafId = window.requestAnimationFrame(draw);
+      }
+    };
+
+    const onVisibility = () => {
+      if (!document.hidden && !reducedMotion && !rafId) {
+        rafId = window.requestAnimationFrame(draw);
+      } else if (document.hidden && rafId) {
+        window.cancelAnimationFrame(rafId);
+        rafId = 0;
+      }
+    };
+
+    document.addEventListener('visibilitychange', onVisibility);
+    rafId = window.requestAnimationFrame(draw);
+
+    return () => {
+      if (rafId) window.cancelAnimationFrame(rafId);
+      window.removeEventListener('resize', resize);
+      document.removeEventListener('visibilitychange', onVisibility);
+      gl.deleteBuffer(buf);
+      gl.deleteProgram(prog);
+      gl.deleteShader(vs);
+      gl.deleteShader(fs);
+    };
+  }, []);
+
   return (
-    <div
+    <canvas
+      ref={displayRef}
       aria-hidden="true"
-      className="f3-bg-stage f3-bg-strands"
-    >
-      {/* Ambient deep glow washes */}
-      <div className="f3-strand-glow f3-strand-glow-1" />
-      <div className="f3-strand-glow f3-strand-glow-2" />
-      <div className="f3-strand-glow f3-strand-glow-3" />
-
-      {/* 8 luminous flowing ribbon strands */}
-      <svg
-        className="f3-strands-svg"
-        viewBox="0 0 1600 900"
-        preserveAspectRatio="xMidYMid slice"
-      >
-        <defs>
-          <filter id="f3-strand-blur-sm" x="-20%" y="-20%" width="140%" height="140%">
-            <feGaussianBlur stdDeviation="8" />
-          </filter>
-          <filter id="f3-strand-blur-lg" x="-30%" y="-30%" width="160%" height="160%">
-            <feGaussianBlur stdDeviation="24" />
-          </filter>
-          <linearGradient id="f3-s1" x1="0%" y1="0%" x2="100%" y2="0%">
-            <stop offset="0%" stopColor="#002e49" stopOpacity="0" />
-            <stop offset="30%" stopColor="#004469" stopOpacity="0.9" />
-            <stop offset="70%" stopColor="#0075af" stopOpacity="0.85" />
-            <stop offset="100%" stopColor="#002e49" stopOpacity="0" />
-          </linearGradient>
-          <linearGradient id="f3-s2" x1="0%" y1="0%" x2="100%" y2="0%">
-            <stop offset="0%" stopColor="#0067f8" stopOpacity="0" />
-            <stop offset="35%" stopColor="#0075af" stopOpacity="0.95" />
-            <stop offset="68%" stopColor="#549ed1" stopOpacity="0.9" />
-            <stop offset="100%" stopColor="#add9fa" stopOpacity="0" />
-          </linearGradient>
-          <linearGradient id="f3-s3" x1="0%" y1="0%" x2="100%" y2="0%">
-            <stop offset="0%" stopColor="#3800ff" stopOpacity="0" />
-            <stop offset="32%" stopColor="#0067f8" stopOpacity="0.9" />
-            <stop offset="66%" stopColor="#add9fa" stopOpacity="0.88" />
-            <stop offset="100%" stopColor="#00ffcf" stopOpacity="0" />
-          </linearGradient>
-          <linearGradient id="f3-s4" x1="0%" y1="0%" x2="100%" y2="0%">
-            <stop offset="0%" stopColor="#00ffcf" stopOpacity="0" />
-            <stop offset="38%" stopColor="#00ffcf" stopOpacity="0.72" />
-            <stop offset="72%" stopColor="#549ed1" stopOpacity="0.82" />
-            <stop offset="100%" stopColor="#3800ff" stopOpacity="0" />
-          </linearGradient>
-        </defs>
-
-        {/* Soft volumetric halo layer */}
-        <g filter="url(#f3-strand-blur-lg)" opacity="0.58" fill="none" strokeLinecap="round">
-          <path className="f3-ribbon f3-r1" d="M-200 620 C 260 440, 640 760, 1120 460 S 1580 340, 1850 480" stroke="url(#f3-s2)" strokeWidth="52" />
-          <path className="f3-ribbon f3-r2" d="M-200 420 C 280 620, 720 260, 1180 540 S 1560 660, 1850 380" stroke="url(#f3-s3)" strokeWidth="48" />
-          <path className="f3-ribbon f3-r3" d="M-200 280 C 320 180, 680 540, 1140 310 S 1540 190, 1850 340" stroke="url(#f3-s4)" strokeWidth="40" />
-        </g>
-
-        {/* Crisp luminous strand cores with flowing energy pulses */}
-        <g filter="url(#f3-strand-blur-sm)" opacity="0.92" fill="none" strokeLinecap="round">
-          <path className="f3-ribbon f3-r1" d="M-200 620 C 260 440, 640 760, 1120 460 S 1580 340, 1850 480" stroke="url(#f3-s1)" strokeWidth="14" />
-          <path className="f3-ribbon f3-r2" d="M-200 480 C 240 320, 680 650, 1160 390 S 1560 280, 1850 440" stroke="url(#f3-s2)" strokeWidth="10" />
-          <path className="f3-ribbon f3-r3" d="M-200 420 C 280 620, 720 260, 1180 540 S 1560 660, 1850 380" stroke="url(#f3-s3)" strokeWidth="11" />
-          <path className="f3-ribbon f3-r4" d="M-200 280 C 320 180, 680 540, 1140 310 S 1540 190, 1850 340" stroke="url(#f3-s4)" strokeWidth="9" />
-          <path className="f3-ribbon f3-r2" d="M-200 720 C 340 540, 760 820, 1220 560 S 1580 460, 1850 610" stroke="#3800ff" strokeOpacity="0.68" strokeWidth="8" />
-          <path className="f3-ribbon f3-r4" d="M-200 210 C 300 360, 740 120, 1190 360 S 1540 440, 1850 240" stroke="#add9fa" strokeOpacity="0.72" strokeWidth="7" />
-
-          {/* Traveling electric energy pulses along strands */}
-          <path className="f3-ribbon f3-r1 f3-pulse-a" d="M-200 480 C 240 320, 680 650, 1160 390 S 1560 280, 1850 440" stroke="#00ffcf" strokeOpacity="0.82" strokeWidth="4.5" strokeDasharray="240 960" />
-          <path className="f3-ribbon f3-r3 f3-pulse-b" d="M-200 420 C 280 620, 720 260, 1180 540 S 1560 660, 1850 380" stroke="#add9fa" strokeOpacity="0.86" strokeWidth="4" strokeDasharray="190 1010" />
-          <path className="f3-ribbon f3-r2 f3-pulse-c" d="M-200 280 C 320 180, 680 540, 1140 310 S 1540 190, 1850 340" stroke="#0067f8" strokeOpacity="0.9" strokeWidth="5" strokeDasharray="260 940" />
-        </g>
-      </svg>
-    </div>
+      className="fixed inset-0 w-full h-full pointer-events-none"
+      style={{
+        zIndex: -1,
+        background: '#002e49',
+      }}
+    />
   );
 };

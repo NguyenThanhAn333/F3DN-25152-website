@@ -31,21 +31,54 @@ export const HeroSection: React.FC = () => {
       />
 
       <div className="f3-container relative z-10 py-16 text-center flex flex-col items-center gap-5">
-        <motion.div
+        <motion.button
+          type="button"
+          onClick={() => navigate('home', 'about')}
           initial={{ opacity: 0, y: 14 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.55, ease: [0.16, 1, 0.3, 1] }}
-          className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full border font-mono text-xs"
+          className="group inline-flex items-center gap-2.5 pl-1.5 pr-3.5 py-1 rounded-full border cursor-pointer transition-all duration-300 hover:scale-[1.02]"
           style={{
-            background: 'rgba(2, 18, 47, 0.58)',
-            borderColor: 'rgba(139, 163, 197, 0.42)',
+            background: 'rgba(10, 14, 24, 0.78)',
+            borderColor: 'rgba(255, 255, 255, 0.18)',
             color: '#f0ecdd',
-            backdropFilter: 'blur(12px)',
+            boxShadow: '0 8px 24px -10px rgba(0, 0, 0, 0.65), inset 0 1px 0 rgba(255, 255, 255, 0.14)',
           }}
         >
-          <span className="h-2 w-2 rounded-full" style={{ background: '#8ba3c5' }} />
-          <LangRoll index={0}>{content.hero.badge}</LangRoll>
-        </motion.div>
+          <span
+            className="inline-flex items-center gap-1.5 pl-1 pr-2.5 py-0.5 rounded-full text-[11px] font-bold tracking-wide text-white"
+            style={{
+              background: 'linear-gradient(135deg, #6d5dfc 0%, #3b82f6 100%)',
+              boxShadow: '0 2px 10px -2px rgba(99, 102, 241, 0.65)',
+            }}
+          >
+            <span className="inline-flex items-center justify-center bg-white rounded-full h-5 px-1.5 overflow-hidden">
+              <img
+                src={`${ASSET_BASE}/FIRST-logo.jpg`}
+                alt="FIRST Robotics"
+                className="h-3.5 w-auto object-contain"
+              />
+            </span>
+            <span>FTC</span>
+          </span>
+          <span className="text-xs sm:text-[13px] font-medium tracking-tight text-white/90">
+            <LangRoll index={0}>{content.hero.badge}</LangRoll>
+          </span>
+          <svg
+            width="13"
+            height="13"
+            viewBox="0 0 16 16"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2.2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            aria-hidden="true"
+            className="text-white/70 transition-transform duration-300 group-hover:translate-x-0.5 group-hover:text-white"
+          >
+            <path d="M6 3.5 10.5 8 6 12.5" />
+          </svg>
+        </motion.button>
 
         <motion.p
           initial={{ opacity: 0, y: 16 }}

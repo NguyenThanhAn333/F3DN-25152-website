@@ -23,7 +23,7 @@ export const FaqPage: React.FC = () => {
   };
 
   return (
-    <section className="min-h-[82vh] py-28 sm:py-32">
+    <section id="faq" className="py-24 sm:py-28 scroll-mt-20">
       <div className="f3-container max-w-6xl">
         {/* Editorial Left-Aligned Display Heading + Full-Width Hairline */}
         <Reveal className="pb-7 mb-10 border-b" style={{ borderColor: 'var(--line)' }}>

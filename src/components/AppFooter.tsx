@@ -32,7 +32,7 @@ export const AppFooter: React.FC = () => {
           <button type="button" onClick={() => navigate('home', 'achievements')} className="border-0 bg-transparent p-0 cursor-pointer hover:underline">
             {content.nav.achievements}
           </button>
-          <button type="button" onClick={() => navigate('faq')} className="border-0 bg-transparent p-0 cursor-pointer hover:underline">
+          <button type="button" onClick={() => navigate('home', 'faq')} className="border-0 bg-transparent p-0 cursor-pointer hover:underline">
             {content.nav.faq}
           </button>
           <button type="button" onClick={() => navigate('community')} className="border-0 bg-transparent p-0 cursor-pointer hover:underline">

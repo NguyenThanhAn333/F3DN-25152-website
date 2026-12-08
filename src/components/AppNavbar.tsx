@@ -370,7 +370,7 @@ export const AppNavbar: React.FC = () => {
                   style={{ ['--i' as string]: 3 }}
                   onClick={() => {
                     closeAccount(true);
-                    navigate('faq');
+                    navigate('home', 'faq');
                   }}
                 >
                   <svg viewBox="0 0 18 18" aria-hidden="true">

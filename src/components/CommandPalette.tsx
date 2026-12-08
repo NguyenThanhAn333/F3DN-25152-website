@@ -92,7 +92,7 @@ export const CommandPalette: React.FC = () => {
         label: content.nav.faq,
         hint: '#/faq',
         keywords: 'faq hoi dap cau hoi',
-        run: () => closeAnd(() => navigate('faq')),
+        run: () => closeAnd(() => navigate('home', 'faq')),
       },
       {
         id: 'go-community',

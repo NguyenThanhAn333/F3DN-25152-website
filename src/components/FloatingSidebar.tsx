@@ -77,6 +77,20 @@ export const FloatingSidebar: React.FC = () => {
         ),
       },
       {
+        key: 'faq',
+        label: content.nav.faq,
+        shortLabel: 'FAQ',
+        targetRoute: 'home',
+        section: 'faq',
+        active: route === 'home' && activeSection === 'faq',
+        icon: (
+          <svg viewBox="0 0 24 24">
+            <circle cx="12" cy="12" r="8.5" />
+            <path d="M9.6 9.4a2.5 2.5 0 0 1 4.6 1.2c0 1.6-2.2 1.9-2.2 3.3M12 17h.01" />
+          </svg>
+        ),
+      },
+      {
         key: 'contact',
         label: content.nav.contact,
         shortLabel: 'Mail',
@@ -87,19 +101,6 @@ export const FloatingSidebar: React.FC = () => {
           <svg viewBox="0 0 24 24">
             <rect x="3.5" y="5.5" width="17" height="13" rx="2.5" />
             <path d="m4.5 7 7.5 5.6L19.5 7" />
-          </svg>
-        ),
-      },
-      {
-        key: 'faq',
-        label: content.nav.faq,
-        shortLabel: 'FAQ',
-        targetRoute: 'faq',
-        active: route === 'faq',
-        icon: (
-          <svg viewBox="0 0 24 24">
-            <circle cx="12" cy="12" r="8.5" />
-            <path d="M9.6 9.4a2.5 2.5 0 0 1 4.6 1.2c0 1.6-2.2 1.9-2.2 3.3M12 17h.01" />
           </svg>
         ),
       },

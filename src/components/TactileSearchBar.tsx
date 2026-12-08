@@ -132,7 +132,7 @@ export const TactileSearchBar: React.FC = () => {
         title: content.nav.faq,
         meta: '#/faq',
         keywords: 'faq hoi dap cau hoi ftc',
-        run: () => navigate('faq'),
+        run: () => navigate('home', 'faq'),
       },
       {
         id: 'page-games',

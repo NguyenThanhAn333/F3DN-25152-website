@@ -24,7 +24,7 @@ function parseRouteFromHash(): { route: AppRoute; section: HomeSectionId | null 
   }
   const clean = raw.replace(/^\/+/, '').toLowerCase();
   if (clean === 'honor') return { route: 'honor', section: null };
-  if (clean === 'faq') return { route: 'faq', section: null };
+  if (clean === 'faq') return { route: 'home', section: 'faq' };
   if (clean === 'community') return { route: 'community', section: null };
   if (clean === 'games') return { route: 'games', section: null };
   if (clean === 'home' || clean === '') return { route: 'home', section: 'home' };

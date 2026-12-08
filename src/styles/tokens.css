@@ -10,9 +10,9 @@
  */
 
 :root {
-  --font-display: 'Cormorant Garamond', 'Iowan Old Style', Georgia, serif;
-  --font-ui: 'Be Vietnam Pro', system-ui, -apple-system, 'Segoe UI', sans-serif;
-  --font-mono: 'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Menlo, monospace;
+  --font-display: 'Playfair Display', 'Cormorant Garamond', Georgia, serif;
+  --font-ui: 'Plus Jakarta Sans', 'Be Vietnam Pro', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-mono: 'JetBrains Mono', 'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Menlo, monospace;
 
   /* Raw brand palette */
   --moonlight: #f0ecdd;
@@ -33,10 +33,10 @@
   --text-4xl: clamp(2.75rem, 1.6rem + 4.8vw, 5.25rem);
   --text-hero: clamp(3.15rem, 2rem + 5.5vw, 6.4rem);
 
-  --leading-display: 1.02;
-  --leading-tight: 1.22;
-  --leading-body: 1.68;
-  --tracking-display: -0.025em;
+  --leading-display: 1.12;
+  --leading-tight: 1.26;
+  --leading-body: 1.7;
+  --tracking-display: -0.015em;
   --tracking-caps: 0.16em;
 
   /* Spacing & layout */

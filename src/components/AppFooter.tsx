@@ -1,5 +1,6 @@
 import React from 'react';
 import { useAppStore } from '../store/appStore';
+import { SiteStatsBar } from './SiteStatsBar';
 
 export const AppFooter: React.FC = () => {
   const { content, lang, navigate } = useAppStore();
@@ -13,7 +14,9 @@ export const AppFooter: React.FC = () => {
         background: 'var(--bg-sunken)',
       }}
     >
-      <div className="f3-container flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+      <div className="f3-container">
+        <SiteStatsBar />
+        <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
         <div>
           <p className="f3-display text-xl m-0" style={{ color: 'var(--fg)' }}>
             FPT 3 Da Nang · FTC #25152
@@ -48,6 +51,7 @@ export const AppFooter: React.FC = () => {
           <button type="button" onClick={() => navigate('privacy')} className="border-0 bg-transparent p-0 cursor-pointer hover:underline">
             {isVi ? 'Bảo mật' : 'Privacy'}
           </button>
+        </div>
         </div>
       </div>
     </footer>

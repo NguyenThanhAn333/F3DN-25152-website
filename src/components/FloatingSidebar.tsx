@@ -78,6 +78,20 @@ export const FloatingSidebar: React.FC = () => {
         ),
       },
       {
+        key: 'games',
+        label: content.nav.games,
+        shortLabel: 'Game',
+        targetRoute: 'home',
+        section: 'games',
+        active: route === 'home' && activeSection === 'games',
+        icon: (
+          <svg viewBox="0 0 24 24">
+            <rect x="3" y="7.5" width="18" height="10" rx="4.5" />
+            <path d="M7.5 12.5h3M9 11v3M15.5 11.5h.01M17.5 13.5h.01" />
+          </svg>
+        ),
+      },
+      {
         key: 'contact',
         label: content.nav.contact,
         shortLabel: 'Mail',

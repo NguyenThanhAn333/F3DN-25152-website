@@ -3,6 +3,7 @@ import { motion } from 'motion/react';
 import { ASSET_BASE } from '../data/content';
 import { useAppStore } from '../store/appStore';
 import { Reveal } from '../ui/Reveal';
+import { GhostTextarea } from '../ui/GhostTextarea';
 
 export const ContactSection: React.FC = () => {
   const { content, lang, pushToast, user } = useAppStore();
@@ -302,22 +303,30 @@ export const ContactSection: React.FC = () => {
                       <span className="text-xs font-semibold block" style={{ color: 'var(--fg)' }}>
                         {isVi ? 'Nội dung tin nhắn *' : 'Message *'}
                       </span>
-                      <textarea
+                      <GhostTextarea
                         required
                         rows={4}
                         value={message}
-                        onChange={(e) => setMessage(e.target.value)}
+                        onChange={setMessage}
+                        ariaLabel={isVi ? 'Nội dung tin nhắn' : 'Message'}
                         placeholder={
                           isVi
-                            ? 'Nhập câu hỏi, lời mời hợp tác, tài trợ hoặc giao lưu Robotics cùng đội F3DN #25152...'
-                            : 'Write your question, sponsorship inquiry, outreach request, or robotics collaboration note...'
+                            ? 'Nhập nội dung... (Thử gõ "Xin chào" hoặc "Mình muốn" rồi nhấn Tab)'
+                            : 'Write a message... (Try typing "Hello" or "We would" and press Tab)'
                         }
-                        className="w-full px-4 py-3 rounded-xl border text-sm outline-none resize-y transition focus:border-[var(--accent)]"
-                        style={{
-                          background: 'var(--bg-high)',
-                          borderColor: 'var(--line-strong)',
-                          color: 'var(--fg)',
-                        }}
+                        suggestions={
+                          isVi
+                            ? [
+                                'Xin chào đội F3DN #25152, mình muốn trao đổi về việc hợp tác và giao lưu Robotics.',
+                                'Mình muốn tìm hiểu thêm về cách tham gia hoặc tài trợ cho đội tuyển FTC #25152.',
+                                'Cảm ơn đội F3DN vì những hoạt động STEM rất ý nghĩa! Mình muốn kết nối cùng đội.',
+                              ]
+                            : [
+                                'Hello Team F3DN #25152, we would love to discuss a robotics collaboration.',
+                                'We would like to learn more about sponsoring or mentoring FTC Team #25152.',
+                                'Thank you for your inspiring STEM outreach! Let’s connect soon.',
+                              ]
+                        }
                       />
                     </label>
 

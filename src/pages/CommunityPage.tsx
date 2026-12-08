@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { TagChipsInput } from '../components/TagChipsInput';
+import { GhostTextarea } from '../ui/GhostTextarea';
 import { ASSET_BASE } from '../data/content';
 import { computeFeedScore } from '../features/community/feedRanking';
 import { moderateText } from '../features/community/moderationFilter';
@@ -1642,14 +1643,29 @@ export const CommunityPage: React.FC = () => {
                       style={{ color: 'var(--fg)' }}
                     />
 
-                    <textarea
+                    <GhostTextarea
                       required
                       rows={3}
+                      variant="inline"
                       value={body}
-                      onChange={(e) => setBody(e.target.value)}
-                      placeholder={isVi ? 'Có gì mới?' : "What's new?"}
-                      className="w-full border-0 bg-transparent text-sm outline-none resize-none p-0 leading-relaxed"
-                      style={{ color: 'var(--fg)' }}
+                      onChange={setBody}
+                      ariaLabel={isVi ? 'Nội dung bài viết' : 'Thread body'}
+                      placeholder={isVi ? 'Có gì mới? (Thử gõ "Xin chào" hoặc "Chia sẻ"...)' : "What's new? (Try typing \"Sharing\" or \"Hello\"...)"}
+                      suggestions={
+                        isVi
+                          ? [
+                              'Xin chào cộng đồng F3DN #25152! Mình muốn chia sẻ tiến độ robot tuần này.',
+                              'Chia sẻ bản thiết kế CAD 3D cơ cấu intake mới trên Onshape cho mùa giải DECODE.',
+                              'Hỏi kinh nghiệm lập trình Autonomous sử dụng AprilTag và RoadRunner cho FTC.',
+                              'Mọi người cùng vào F3Sim 1.0 luyện tập chiến thuật thi đấu tối nay nhé!',
+                            ]
+                          : [
+                              'Hello F3DN #25152 community! Sharing our robot progress from this week.',
+                              'Sharing our new 3D Onshape CAD intake iteration for the DECODE season.',
+                              'Looking for advice on tuning FTC Autonomous with AprilTag vision and odometry.',
+                              'Let’s jump into F3Sim 1.0 tonight to practice alliance driving strategy!',
+                            ]
+                      }
                     />
 
                     {/* Threads Toolbar Icons */}

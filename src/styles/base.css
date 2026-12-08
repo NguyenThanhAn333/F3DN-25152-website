@@ -597,6 +597,161 @@ html[data-lang-phase] :is(.f3-btn, label, .f3-eyebrow, .f3-u041-t, button > span
   }
 }
 
+/* Lucian #456 Ghost-Text Inline Autocomplete Textarea */
+.f3-u456 {
+  position: relative;
+  width: 100%;
+}
+
+.f3-u456-box {
+  position: relative;
+  width: 100%;
+  padding: 12px 15px;
+  border-radius: 14px;
+  background: var(--bg-high);
+  box-shadow:
+    0 0 0 1px var(--line-strong),
+    0 12px 26px -18px rgba(1, 8, 22, 0.55);
+  cursor: text;
+  transition: box-shadow 200ms var(--ease-ux);
+}
+
+.f3-u456-box:focus-within {
+  box-shadow:
+    0 0 0 1.5px var(--accent),
+    0 0 0 4px var(--accent-soft),
+    0 12px 26px -18px rgba(1, 8, 22, 0.55);
+}
+
+.f3-u456--inline .f3-u456-box {
+  padding: 2px 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+.f3-u456--inline .f3-u456-box:focus-within {
+  box-shadow: none;
+}
+
+.f3-u456-ta,
+.f3-u456-ov {
+  display: block;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  font-family: var(--font-ui);
+  font-size: 14px;
+  font-weight: 400;
+  line-height: 24px;
+  letter-spacing: -0.005em;
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+  word-break: break-word;
+}
+
+.f3-u456-ta {
+  position: relative;
+  z-index: 1;
+  resize: none;
+  background: transparent;
+  outline: none;
+  color: var(--fg);
+  caret-color: var(--accent);
+}
+
+.f3-u456-ta::placeholder {
+  color: var(--fg-faint);
+  opacity: 0.78;
+}
+
+.f3-u456-ov {
+  position: absolute;
+  left: 15px;
+  top: 12px;
+  width: calc(100% - 30px);
+  height: calc(100% - 24px);
+  overflow: hidden;
+  pointer-events: none;
+  color: transparent;
+}
+
+.f3-u456--inline .f3-u456-ov {
+  left: 0;
+  top: 2px;
+  width: 100%;
+  height: calc(100% - 4px);
+}
+
+.f3-u456-gh {
+  opacity: 0;
+  filter: blur(3px);
+  transition:
+    opacity 280ms var(--ease-ux),
+    filter 280ms var(--ease-ux);
+}
+
+.f3-u456.is-ghost .f3-u456-gh {
+  opacity: 1;
+  filter: none;
+}
+
+.f3-u456-gt {
+  background: linear-gradient(90deg, var(--fg) 0 44%, var(--fg-faint) 56% 100%);
+  background-size: 240% 100%;
+  background-position: 100% 0;
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+
+.f3-u456.is-take .f3-u456-gt {
+  background-position: 0 0;
+  transition: background-position 400ms cubic-bezier(0.45, 0, 0.25, 1);
+}
+
+.f3-u456-kb {
+  display: inline-block;
+  height: 19px;
+  font-family: var(--font-mono);
+  margin-left: 7px;
+  padding: 0 5px;
+  border-radius: 5px;
+  vertical-align: 1px;
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 18px;
+  color: var(--fg-muted);
+  background: var(--bg-raised);
+  box-shadow:
+    inset 0 0 0 1px var(--line-strong),
+    0 1.5px 0 var(--line-strong);
+  transform: translateY(2px) scale(0.65);
+  opacity: 0;
+  transition:
+    transform 480ms cubic-bezier(0.34, 1.7, 0.5, 1) 120ms,
+    opacity 200ms var(--ease-ux) 120ms,
+    box-shadow 100ms;
+}
+
+.f3-u456.is-ghost .f3-u456-kb {
+  transform: none;
+  opacity: 1;
+}
+
+.f3-u456.is-take .f3-u456-kb {
+  transform: translateY(1.5px) scale(0.9);
+  box-shadow:
+    inset 0 0 0 1px var(--line-strong),
+    0 0 0 var(--line-strong);
+  opacity: 0;
+  transition:
+    transform 100ms var(--ease-ux),
+    box-shadow 100ms,
+    opacity 200ms var(--ease-ux) 120ms;
+}
+
 /* Lucian #002 Magnetic Liquid-Fill Expanding Orb CTA (Hero primary button) */
 .f3-u002 {
   --u002-bg: #f0ecdd;

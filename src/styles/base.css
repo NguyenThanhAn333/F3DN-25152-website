@@ -2529,6 +2529,218 @@ html[data-theme='light'] .f3-u439-bar {
   filter: none;
 }
 
+/* Lucian #029 Animated Tag Chips Input */
+.f3-u029 {
+  position: relative;
+  width: 100%;
+}
+
+.f3-u029-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  margin: 0 2px 8px;
+}
+
+.f3-u029-head b {
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  color: var(--fg);
+}
+
+.f3-u029-n {
+  font-size: 12px;
+  font-weight: 700;
+  font-family: var(--font-mono);
+  color: var(--fg-faint);
+  font-variant-numeric: tabular-nums;
+  transition: color 300ms;
+}
+
+.f3-u029-n.full {
+  color: #f59e0b;
+}
+
+.f3-u029-field {
+  display: flex;
+  flex-wrap: wrap;
+  align-content: flex-start;
+  gap: 6px;
+  min-height: 92px;
+  padding: 10px;
+  border-radius: 16px;
+  background: var(--bg-raised);
+  box-shadow: 0 0 0 1.25px var(--line-strong);
+  cursor: text;
+  transition: box-shadow 300ms var(--ease-ux);
+}
+
+.f3-u029-field:focus-within {
+  box-shadow:
+    0 0 0 1.8px var(--accent),
+    0 0 0 5px var(--accent-soft);
+}
+
+.f3-u029-field.shake {
+  animation: f3-u029-shake 420ms var(--ease-ux);
+}
+
+@keyframes f3-u029-shake {
+  20% {
+    transform: translateX(-6px);
+  }
+  40% {
+    transform: translateX(5px);
+  }
+  60% {
+    transform: translateX(-3px);
+  }
+}
+
+.f3-u029-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 30px;
+  padding: 0 5px 0 10px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--c) 18%, transparent);
+  color: color-mix(in srgb, var(--c) 72%, var(--fg));
+  font-size: 12.5px;
+  font-weight: 700;
+  font-family: var(--font-mono);
+  animation: f3-u029-pop 420ms var(--ease-spring);
+  transition:
+    transform 260ms var(--ease-ux),
+    opacity 260ms var(--ease-ux),
+    box-shadow 200ms;
+}
+
+@keyframes f3-u029-pop {
+  from {
+    transform: scale(0.4);
+    opacity: 0;
+  }
+}
+
+.f3-u029-tag.out {
+  transform: scale(0.4);
+  opacity: 0;
+}
+
+.f3-u029-tag.armed {
+  box-shadow: 0 0 0 2px var(--c);
+  animation: f3-u029-arm 300ms var(--ease-ux);
+}
+
+@keyframes f3-u029-arm {
+  50% {
+    transform: scale(1.08);
+  }
+}
+
+.f3-u029-x {
+  width: 20px;
+  height: 20px;
+  border: 0;
+  padding: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  display: grid;
+  place-items: center;
+  opacity: 0.72;
+  cursor: pointer;
+}
+
+.f3-u029-x:hover {
+  opacity: 1;
+  background: color-mix(in srgb, currentColor 16%, transparent);
+}
+
+.f3-u029-x svg {
+  width: 9px;
+  height: 9px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.1;
+  stroke-linecap: round;
+}
+
+.f3-u029-in {
+  flex: 1;
+  min-width: 96px;
+  height: 30px;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  font-size: 13.5px;
+  color: var(--fg);
+}
+
+.f3-u029-in::placeholder {
+  color: var(--fg-faint);
+}
+
+.f3-u029-msg {
+  min-height: 17px;
+  margin: 6px 2px 8px;
+  font-size: 12px;
+  color: var(--fg-faint);
+  transition: color 260ms;
+}
+
+.f3-u029-msg.warn {
+  color: var(--danger);
+}
+
+.f3-u029-sg-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.f3-u029-sg {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 28px;
+  padding: 0 10px 0 8px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--line-strong);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--fg-muted);
+  cursor: pointer;
+  transition: transform 350ms var(--ease-spring), opacity 260ms, box-shadow 200ms, color 200ms;
+}
+
+.f3-u029-sg:hover {
+  box-shadow: inset 0 0 0 1px var(--accent);
+  color: var(--fg);
+}
+
+.f3-u029-sg:active {
+  transform: scale(0.92);
+}
+
+.f3-u029-sg svg {
+  width: 11px;
+  height: 11px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.2;
+  stroke-linecap: round;
+}
+
+.f3-u029-sg.used {
+  opacity: 0.32;
+  pointer-events: none;
+}
+
 @media (prefers-reduced-motion: reduce) {
   html {
     scroll-behavior: auto;

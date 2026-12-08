@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { computeFeedScore } from '../features/community/feedRanking';
 import { moderateFields } from '../features/community/moderationFilter';
+import { TagChipsInput } from '../components/TagChipsInput';
 import { useAppStore } from '../store/appStore';
 import type { ChatMessage, CommunityPost } from '../types';
 import { Reveal } from '../ui/Reveal';
@@ -341,30 +342,14 @@ export const CommunityPage: React.FC = () => {
                 style={{ background: 'var(--bg-raised)', borderColor: 'var(--line-strong)', color: 'var(--fg)' }}
               />
 
-              <div className="flex flex-wrap gap-1.5">
-                {AVAILABLE_TAGS.map((tag) => {
-                  const active = selectedTags.includes(tag);
-                  return (
-                    <button
-                      key={tag}
-                      type="button"
-                      onClick={() =>
-                        setSelectedTags((prev) =>
-                          prev.includes(tag) ? prev.filter((t) => t !== tag) : [...prev, tag]
-                        )
-                      }
-                      className="px-2.5 py-1 rounded-full text-xs font-mono border cursor-pointer transition"
-                      style={{
-                        background: active ? 'var(--accent-fill)' : 'transparent',
-                        color: active ? 'var(--on-accent)' : 'var(--fg-muted)',
-                        borderColor: active ? 'transparent' : 'var(--line)',
-                      }}
-                    >
-                      #{tag}
-                    </button>
-                  );
-                })}
-              </div>
+              {/* Lucian #029 Animated Tag Chips Input */}
+              <TagChipsInput
+                tags={selectedTags}
+                onChange={setSelectedTags}
+                suggestions={AVAILABLE_TAGS}
+                max={6}
+                isVi={isVi}
+              />
 
               <button type="submit" className="f3-btn f3-btn-primary w-full">
                 {isVi ? 'Đăng lên bảng tin' : 'Publish Post'}

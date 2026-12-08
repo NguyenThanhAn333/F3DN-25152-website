@@ -2941,6 +2941,104 @@ html[data-theme='light'] .f3-u439-bar {
   100% { transform: translate3d(20px, -18px, 0) scaleY(1.05); }
 }
 
+/* Dreamcore Editorial Glow Hero Lockup ("FPT 3 DA NANG" — Own Destiny poster style) */
+.f3-hero-lockup {
+  position: relative;
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  user-select: none;
+  margin: 4px 0 6px;
+}
+
+.f3-hero-toprow {
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  gap: clamp(12px, 2.2vw, 28px);
+  margin-bottom: clamp(-24px, -2.8vw, -10px);
+  position: relative;
+  z-index: 2;
+}
+
+.f3-hero-meta {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  padding-bottom: clamp(12px, 1.8vw, 22px);
+  color: #ffffff;
+  filter: drop-shadow(0 0 8px rgba(255, 255, 255, 0.7)) drop-shadow(0 0 18px rgba(173, 217, 250, 0.55));
+}
+
+.f3-hero-barcode {
+  width: clamp(54px, 7vw, 88px);
+  height: clamp(12px, 1.4vw, 17px);
+  display: block;
+}
+
+.f3-hero-meta-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  font-family: var(--font-ui);
+  font-size: clamp(7.5px, 0.85vw, 10px);
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  line-height: 1.25;
+  text-transform: uppercase;
+  text-align: left;
+}
+
+.f3-hero-script {
+  font-family: 'Pinyon Script', var(--font-display), serif;
+  font-size: clamp(58px, 9.2vw, 132px);
+  font-weight: 400;
+  line-height: 0.86;
+  letter-spacing: 0.02em;
+  color: #ffffff;
+  text-shadow:
+    0 0 10px rgba(255, 255, 255, 0.92),
+    0 0 24px rgba(222, 241, 255, 0.78),
+    0 0 48px rgba(114, 192, 248, 0.55),
+    0 6px 26px rgba(2, 18, 47, 0.55);
+}
+
+.f3-hero-serif {
+  position: relative;
+  z-index: 1;
+  font-family: var(--font-display);
+  font-size: clamp(54px, 9.5vw, 136px);
+  font-weight: 700;
+  line-height: 0.9;
+  letter-spacing: -0.025em;
+  color: #ffffff;
+  display: inline-flex;
+  align-items: baseline;
+  text-shadow:
+    0 0 12px rgba(255, 255, 255, 0.92),
+    0 0 28px rgba(222, 241, 255, 0.76),
+    0 0 56px rgba(114, 192, 248, 0.52),
+    0 8px 32px rgba(2, 18, 47, 0.6);
+}
+
+.f3-hero-d-wrap {
+  position: relative;
+  display: inline-block;
+}
+
+.f3-hero-sparkle {
+  position: absolute;
+  left: 44%;
+  top: 52%;
+  width: 0.44em;
+  height: 0.44em;
+  transform: translate(-50%, -50%);
+  color: #ffffff;
+  pointer-events: none;
+  filter: drop-shadow(0 0 8px rgba(255, 255, 255, 0.95)) drop-shadow(0 0 16px rgba(173, 217, 250, 0.85));
+}
+
 @media (prefers-reduced-motion: reduce) {
   html {
     scroll-behavior: auto;

@@ -61,14 +61,53 @@ export const HeroSection: React.FC = () => {
           initial={{ opacity: 0, y: 22 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.72, delay: 0.14, ease: [0.16, 1, 0.3, 1] }}
-          className="f3-display m-0"
-          style={{
-            fontSize: 'var(--text-hero)',
-            color: '#f0ecdd',
-            textShadow: '0 8px 36px rgba(2, 18, 47, 0.55)',
-          }}
+          className="f3-hero-lockup m-0"
+          aria-label="FPT 3 DA NANG"
         >
-          FPT 3 DA NANG
+          <span className="f3-hero-toprow" aria-hidden="true">
+            <span className="f3-hero-meta">
+              <svg className="f3-hero-barcode" viewBox="0 0 120 22" fill="currentColor">
+                <rect x="0" y="0" width="3" height="22" />
+                <rect x="6" y="0" width="2" height="22" />
+                <rect x="11" y="0" width="5" height="22" />
+                <rect x="19" y="0" width="2" height="22" />
+                <rect x="24" y="0" width="4" height="22" />
+                <rect x="32" y="0" width="2" height="22" />
+                <rect x="37" y="0" width="6" height="22" />
+                <rect x="46" y="0" width="2" height="22" />
+                <rect x="52" y="0" width="3" height="22" />
+                <rect x="58" y="0" width="5" height="22" />
+                <rect x="66" y="0" width="2" height="22" />
+                <rect x="72" y="0" width="4" height="22" />
+                <rect x="80" y="0" width="2" height="22" />
+                <rect x="85" y="0" width="5" height="22" />
+                <rect x="93" y="0" width="2" height="22" />
+                <rect x="99" y="0" width="4" height="22" />
+                <rect x="107" y="0" width="2" height="22" />
+                <rect x="112" y="0" width="5" height="22" />
+              </svg>
+              <span className="f3-hero-meta-row">
+                <span>© ® ™</span>
+                <span>
+                  FTC #25152
+                  <br />
+                  ROBOTICS TEAM
+                </span>
+              </span>
+            </span>
+
+            <span className="f3-hero-script">FPT 3</span>
+          </span>
+
+          <span className="f3-hero-serif" aria-hidden="true">
+            <span className="f3-hero-d-wrap">
+              D
+              <svg className="f3-hero-sparkle" viewBox="0 0 32 32" fill="currentColor">
+                <path d="M16 1 C16.6 10.6 21.4 15.4 31 16 C21.4 16.6 16.6 21.4 16 31 C15.4 21.4 10.6 16.6 1 16 C10.6 15.4 15.4 10.6 16 1 Z" />
+              </svg>
+            </span>
+            a Nang
+          </span>
         </motion.h1>
 
         <motion.div

@@ -126,19 +126,20 @@ export const AchievementsSection: React.FC = () => {
         <div className="f3-marquee-viewport">
           <div className="f3-marquee-stage">
             {[
-              { items: row1, dir: 'left' as const, duration: '38s' },
-              { items: row2, dir: 'right' as const, duration: '44s' },
-              { items: row3, dir: 'left' as const, duration: '48s' },
+              { items: row1, dir: 'left' as const, secPerCard: 6.2 },
+              { items: row2, dir: 'right' as const, secPerCard: 7.0 },
+              { items: row3, dir: 'left' as const, secPerCard: 7.6 },
             ].map((row, rowIdx) => {
               const base = row.items.length < 5 ? [...row.items, ...row.items] : row.items;
               const loopItems = [...base, ...base];
+              const duration = `${Math.max(48, Math.round(base.length * row.secPerCard))}s`;
               return (
                 <div key={rowIdx} className="f3-marquee-row overflow-hidden py-1.5">
                   <div
-                    className={`flex items-center gap-4 w-max ${
+                    className={`flex items-center gap-4 w-max hover:[animation-play-state:paused] ${
                       row.dir === 'left' ? 'f3-marquee-track-left' : 'f3-marquee-track-right'
                     }`}
-                    style={{ animationDuration: row.duration }}
+                    style={{ animationDuration: duration }}
                   >
                     {loopItems.map((entry, idx) => (
                       <button

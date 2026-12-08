@@ -4,6 +4,180 @@ import { teamMemberImage } from '../../data/content';
 import { useAppStore } from '../../store/appStore';
 import type { TeamMember } from '../../types';
 
+interface PagePeelPhotoProps {
+  current: TeamMember;
+  next: TeamMember;
+  onFlipNext: () => void;
+  isVi: boolean;
+}
+
+const PagePeelPhoto: React.FC<PagePeelPhotoProps> = ({ current, next, onFlipNext, isVi }) => {
+  const boxRef = useRef<HTMLDivElement>(null);
+  const [peel, setPeel] = useState(0); // 0..1
+  const [dragging, setDragging] = useState(false);
+  const [hovering, setHovering] = useState(false);
+  const [animatingFlip, setAnimatingFlip] = useState(false);
+  const dragRef = useRef({ active: false, startX: 0, startY: 0, moved: 0 });
+
+  // Reset peel smoothly when current member changes
+  useEffect(() => {
+    setPeel(0);
+    setAnimatingFlip(false);
+  }, [current.id]);
+
+  const effectivePeel = dragging || animatingFlip ? peel : hovering ? 0.16 : 0;
+
+  const completeFlip = () => {
+    setAnimatingFlip(true);
+    setPeel(1);
+    window.setTimeout(() => {
+      onFlipNext();
+    }, 280);
+  };
+
+  const onPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (animatingFlip) return;
+    dragRef.current = { active: true, startX: e.clientX, startY: e.clientY, moved: 0 };
+    setDragging(true);
+    setPeel((p) => Math.max(p, 0.16));
+    e.currentTarget.setPointerCapture(e.pointerId);
+  };
+
+  const onPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!dragRef.current.active || !boxRef.current) return;
+    const rect = boxRef.current.getBoundingClientRect();
+    const dx = Math.max(0, rect.right - e.clientX);
+    const dy = Math.max(0, e.clientY - rect.top);
+    dragRef.current.moved = Math.hypot(e.clientX - dragRef.current.startX, e.clientY - dragRef.current.startY);
+    const raw = (dx + dy) / (rect.width + rect.height);
+    setPeel(Math.max(0.08, Math.min(1, raw * 1.12)));
+  };
+
+  const onPointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!dragRef.current.active) return;
+    dragRef.current.active = false;
+    setDragging(false);
+    try {
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    } catch {
+      // ignore
+    }
+
+    // If user clicked the curled corner or dragged past 36%, flip to next photo!
+    if (peel >= 0.36 || dragRef.current.moved < 8) {
+      completeFlip();
+    } else {
+      setPeel(0);
+    }
+  };
+
+  // Compute exact percentage diagonal clip-path for current photo
+  // s ranges 0..200% across top+right edges
+  const s = effectivePeel * 200;
+  const topX = Math.max(0, 100 - s);
+  const leftY = Math.max(0, s - 100);
+  const rightY = Math.min(100, s);
+  const botX = Math.min(100, 200 - s);
+
+  const clipPoly =
+    s <= 0.1
+      ? 'none'
+      : s < 100
+        ? `polygon(0% 0%, ${topX.toFixed(2)}% 0%, 100% ${rightY.toFixed(2)}%, 100% 100%, 0% 100%)`
+        : `polygon(0% ${leftY.toFixed(2)}%, ${botX.toFixed(2)}% 100%, 0% 100%)`;
+
+  // Flap size (px-proportional percentage of width)
+  const flapPct = Math.min(96, effectivePeel * 115);
+
+  return (
+    <div className="space-y-2">
+      <div
+        ref={boxRef}
+        onMouseEnter={() => setHovering(true)}
+        onMouseLeave={() => {
+          setHovering(false);
+          if (!dragRef.current.active && !animatingFlip) setPeel(0);
+        }}
+        onPointerDown={onPointerDown}
+        onPointerMove={onPointerMove}
+        onPointerUp={onPointerUp}
+        onPointerCancel={onPointerUp}
+        className="relative w-full max-w-[300px] aspect-[4/5] mx-auto rounded-2xl overflow-hidden border select-none touch-none cursor-grab active:cursor-grabbing"
+        style={{ borderColor: 'var(--line-strong)', boxShadow: 'var(--shadow-2)' }}
+        title={isVi ? 'Kéo góc phải trên để lật sang ảnh tiếp theo' : 'Drag top-right corner to peel to next photo'}
+      >
+        {/* Underneath Layer: Next Member Photo */}
+        <img
+          src={teamMemberImage(next.id)}
+          alt={next.name}
+          draggable={false}
+          className="absolute inset-0 w-full h-full object-cover"
+        />
+
+        {/* Subtle label peeking on the next photo underneath */}
+        <div
+          className="absolute top-2.5 right-2.5 px-2 py-0.5 rounded-full font-mono text-[10px] font-bold pointer-events-none"
+          style={{
+            background: 'rgba(2, 18, 47, 0.72)',
+            color: '#f0ecdd',
+            opacity: effectivePeel > 0.08 ? 1 : 0,
+            transition: 'opacity 180ms',
+          }}
+        >
+          #{String(next.id).padStart(2, '0')}
+        </div>
+
+        {/* Top Layer: Current Member Photo with live diagonal peel clip-path */}
+        <div
+          className="absolute inset-0"
+          style={{
+            clipPath: clipPoly,
+            WebkitClipPath: clipPoly,
+            transition: dragging ? 'none' : 'clip-path 320ms cubic-bezier(0.22, 1, 0.36, 1)',
+          }}
+        >
+          <img
+            src={teamMemberImage(current.id)}
+            alt={current.name}
+            draggable={false}
+            className="w-full h-full object-cover"
+          />
+        </div>
+
+        {/* Realistic Curled Paper Corner Flap + Cast Shadow */}
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute top-0 right-0"
+          style={{
+            width: `${flapPct.toFixed(2)}%`,
+            height: `${(flapPct * 0.8).toFixed(2)}%`,
+            opacity: effectivePeel > 0.01 && effectivePeel < 0.98 ? 1 : 0,
+            transition: dragging
+              ? 'none'
+              : 'width 320ms cubic-bezier(0.22, 1, 0.36, 1), height 320ms cubic-bezier(0.22, 1, 0.36, 1), opacity 200ms',
+            filter: 'drop-shadow(-5px 7px 9px rgba(2, 12, 30, 0.44))',
+          }}
+        >
+          <div
+            className="w-full h-full"
+            style={{
+              clipPath: 'polygon(0% 0%, 100% 100%, 0% 100%)',
+              WebkitClipPath: 'polygon(0% 0%, 100% 100%, 0% 100%)',
+              background:
+                'linear-gradient(225deg, rgba(148,163,184,0.45) 0%, #f1f5f9 18%, #ffffff 46%, #e2e8f0 78%, #cbd5e1 100%)',
+              borderBottomLeftRadius: '6px',
+            }}
+          />
+        </div>
+      </div>
+
+      <p className="m-0 font-mono text-[11px]" style={{ color: 'var(--fg-faint)' }}>
+        {isVi ? 'Rê chuột & kéo góc giấy để lật ảnh tiếp theo' : 'Hover & drag page corner to peel next photo'}
+      </p>
+    </div>
+  );
+};
+
 export const CurvedMemberCarousel: React.FC = () => {
   const { content, lang } = useAppStore();
   const isVi = lang === 'Vietnamese';
@@ -342,16 +516,20 @@ export const CurvedMemberCarousel: React.FC = () => {
                 ✕
               </button>
 
-              <div
-                className="w-full max-w-[300px] aspect-[4/5] mx-auto rounded-2xl overflow-hidden border"
-                style={{ borderColor: 'var(--line-strong)', boxShadow: 'var(--shadow-2)' }}
-              >
-                <img
-                  src={teamMemberImage(inspecting.id)}
-                  alt={inspecting.name}
-                  className="w-full h-full object-cover"
-                />
-              </div>
+              <PagePeelPhoto
+                current={inspecting}
+                next={
+                  members[
+                    (Math.max(0, members.findIndex((m) => m.id === inspecting.id)) + 1) %
+                      members.length
+                  ] ?? inspecting
+                }
+                onFlipNext={() => {
+                  const idx = members.findIndex((m) => m.id === inspecting.id);
+                  setInspecting(members[(idx + 1) % members.length]);
+                }}
+                isVi={isVi}
+              />
 
               <div className="space-y-1">
                 <p className="font-mono text-xs m-0 uppercase tracking-widest" style={{ color: 'var(--accent)' }}>

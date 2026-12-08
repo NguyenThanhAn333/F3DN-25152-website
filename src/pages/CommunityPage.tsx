@@ -93,7 +93,22 @@ const SUGGESTED_ACCOUNTS = [
   },
 ];
 
-type NavView = 'for-you' | 'following' | 'saved' | 'liked' | 'activity' | 'profile';
+type NavView = 'for-you' | 'search' | 'following' | 'saved' | 'liked' | 'activity' | 'profile';
+type ProfileTab = 'threads' | 'replies' | 'saved' | 'reposts';
+type ActivityTab = 'all' | 'chat';
+
+const TOPIC_PILLS = [
+  'FTC',
+  'Autonomous',
+  'Mechanical',
+  'Outreach',
+  'RoadRunner',
+  'Onshape CAD',
+  'PIDF',
+  'Mecanum',
+  'STEM Đà Nẵng',
+  'F3DN #25152',
+];
 
 function loadFromStorage<T>(key: string, fallback: T): T {
   try {
@@ -139,11 +154,20 @@ export const CommunityPage: React.FC = () => {
   const [body, setBody] = useState('');
   const [selectedTags, setSelectedTags] = useState<string[]>(['FTC']);
 
-  // Post interactions
+  // Post interactions & Threads sub-views
   const [openReplyId, setOpenReplyId] = useState<string | null>(null);
   const [repostedIds, setRepostedIds] = useState<Record<string, boolean>>({});
   const [commentDrafts, setCommentDrafts] = useState<Record<string, string>>({});
   const [chatInput, setChatInput] = useState('');
+  const [profileTab, setProfileTab] = useState<ProfileTab>('threads');
+  const [activityTab, setActivityTab] = useState<ActivityTab>('all');
+  const [editingBio, setEditingBio] = useState(false);
+  const [bio, setBio] = useState<string>(() =>
+    loadFromStorage(
+      'f3dn_profile_bio_v1',
+      'FPT 3 Da Nang · FTC Team #25152 — Robotics, STEM & Innovation'
+    )
+  );
 
   const searchInputRef = useRef<HTMLInputElement>(null);
 
@@ -387,11 +411,12 @@ export const CommunityPage: React.FC = () => {
 
   const feedTitleMap: Record<NavView, string> = {
     'for-you': isVi ? 'Dành cho bạn' : 'For you',
+    search: isVi ? 'Tìm kiếm' : 'Search',
     following: isVi ? 'Đang theo dõi' : 'Following',
     saved: isVi ? 'Đã lưu' : 'Saved',
     liked: isVi ? 'Đã thích' : 'Liked',
-    activity: isVi ? 'Hoạt động & Chat trực tiếp' : 'Activity & Live Chat',
-    profile: isVi ? 'Trang cá nhân' : 'Profile',
+    activity: isVi ? 'Hoạt động' : 'Activity',
+    profile: user ? user.username : isVi ? 'Trang cá nhân' : 'Profile',
   };
 
   const trendingTopics = [
@@ -508,10 +533,6 @@ export const CommunityPage: React.FC = () => {
                       key={item.id}
                       type="button"
                       onClick={() => {
-                        if (item.id === 'search') {
-                          searchInputRef.current?.focus();
-                          return;
-                        }
                         if (item.id === 'profile' && !user) {
                           setAuthModalOpen(true);
                           return;
@@ -587,7 +608,7 @@ export const CommunityPage: React.FC = () => {
           <div className="min-w-0 space-y-3">
             {/* Mobile quick tabs */}
             <div className="flex lg:hidden items-center gap-1.5 overflow-x-auto pb-1">
-              {(['for-you', 'following', 'activity', 'saved', 'liked'] as NavView[]).map((v) => (
+              {(['for-you', 'search', 'activity', 'profile', 'following', 'saved', 'liked'] as NavView[]).map((v) => (
                 <button
                   key={v}
                   type="button"
@@ -663,70 +684,393 @@ export const CommunityPage: React.FC = () => {
 
             {/* Threads Rounded Column Container */}
             <div className="f3-stage-panel !p-0 overflow-hidden">
-              {navView === 'activity' ? (
-                /* LIVE CHAT / ACTIVITY STREAM */
-                <div className="p-5 sm:p-6 space-y-4">
-                  <div className="flex items-center justify-between border-b pb-3" style={{ borderColor: 'var(--line)' }}>
-                    <div>
-                      <h2 className="m-0 text-base font-bold" style={{ color: 'var(--fg)' }}>
-                        {isVi ? 'Phòng chat trực tiếp F3DN' : 'F3DN Live Chat'}
-                      </h2>
-                      <p className="m-0 text-xs" style={{ color: 'var(--fg-faint)' }}>
-                        {isVi
-                          ? 'Đồng bộ tức thì giữa các tab · Kiểm duyệt AI an toàn'
-                          : 'Cross-tab live sync · AI safety moderation'}
-                      </p>
-                    </div>
-                    <span className="h-2.5 w-2.5 rounded-full" style={{ background: 'var(--green)' }} />
-                  </div>
-
-                  <div className="space-y-3 max-h-[460px] overflow-y-auto pr-1">
-                    {chat.map((msg) => (
-                      <div key={msg.id} className="flex items-start gap-3">
-                        <div
-                          className="w-8 h-8 rounded-full grid place-items-center text-xs font-bold shrink-0"
-                          style={{ background: 'var(--accent-soft)', color: 'var(--fg)' }}
-                        >
-                          {msg.author.slice(0, 1).toUpperCase()}
-                        </div>
-                        <div
-                          className="flex-1 rounded-2xl px-3.5 py-2.5 border"
-                          style={{ background: 'var(--bg-raised)', borderColor: 'var(--line)' }}
-                        >
-                          <div className="flex items-center justify-between gap-2 text-xs">
-                            <span className="font-bold" style={{ color: 'var(--fg)' }}>{msg.author}</span>
-                            <span className="font-mono text-[10px]" style={{ color: 'var(--fg-faint)' }}>
-                              {formatRelativeTime(msg.createdAt, isVi)}
-                            </span>
-                          </div>
-                          <p className="m-0 mt-1 text-sm" style={{ color: 'var(--fg-muted)' }}>
-                            {msg.body}
-                          </p>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-
-                  <form onSubmit={handleSendChat} className="flex gap-2 pt-2 border-t" style={{ borderColor: 'var(--line)' }}>
-                    <input
-                      type="text"
-                      value={chatInput}
-                      onChange={(e) => setChatInput(e.target.value)}
-                      placeholder={isVi ? 'Nhắn tin tới cộng đồng F3DN...' : 'Message the F3DN community...'}
-                      className="flex-1 px-4 py-2.5 rounded-full border text-sm outline-none"
-                      style={{ background: 'var(--bg-raised)', borderColor: 'var(--line-strong)', color: 'var(--fg)' }}
-                    />
-                    <button
-                      type="submit"
-                      className="px-5 py-2.5 rounded-full text-sm font-bold border-0 cursor-pointer"
-                      style={{ background: 'var(--fg)', color: 'var(--bg)' }}
+              {navView === 'search' ? (
+                /* THREADS SEARCH VIEW (Image 1) */
+                <div>
+                  <div className="p-5 border-b" style={{ borderColor: 'var(--line)' }}>
+                    <div
+                      className="flex items-center gap-2.5 px-4 h-11 rounded-full border"
+                      style={{ background: 'var(--bg-raised)', borderColor: 'var(--line-strong)' }}
                     >
-                      {isVi ? 'Gửi' : 'Send'}
+                      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" style={{ color: 'var(--fg-faint)' }}>
+                        <circle cx="11" cy="11" r="7" />
+                        <path d="m20 20-3.5-3.5" />
+                      </svg>
+                      <input
+                        type="text"
+                        value={searchQuery}
+                        onChange={(e) => setSearchQuery(e.target.value)}
+                        placeholder={isVi ? 'Tìm kiếm bài viết, chủ đề, thành viên...' : 'Search threads, topics, members...'}
+                        className="flex-1 border-0 bg-transparent text-sm outline-none"
+                        style={{ color: 'var(--fg)' }}
+                      />
+                      {searchQuery && (
+                        <button
+                          type="button"
+                          onClick={() => setSearchQuery('')}
+                          className="border-0 bg-transparent text-sm cursor-pointer"
+                          style={{ color: 'var(--fg-faint)' }}
+                        >
+                          ×
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  {searchQuery.trim() ? (
+                    <div className="divide-y" style={{ borderColor: 'var(--line)' }}>
+                      {visiblePosts.length === 0 ? (
+                        <div className="p-10 text-center text-sm" style={{ color: 'var(--fg-faint)' }}>
+                          {isVi ? 'Không tìm thấy thread phù hợp.' : 'No matching threads found.'}
+                        </div>
+                      ) : (
+                        visiblePosts.map((p) => (
+                          <button
+                            key={p.id}
+                            type="button"
+                            onClick={() => setNavView('for-you')}
+                            className="w-full text-left px-5 py-4 border-0 bg-transparent cursor-pointer hover:bg-white/5 transition space-y-1"
+                          >
+                            <div className="text-xs font-bold" style={{ color: 'var(--accent)' }}>
+                              @{p.authorHandle} · {formatRelativeTime(p.createdAt, isVi)}
+                            </div>
+                            <div className="text-sm font-bold" style={{ color: 'var(--fg)' }}>
+                              {p.title || p.body.slice(0, 70)}
+                            </div>
+                            <p className="m-0 text-xs line-clamp-2" style={{ color: 'var(--fg-muted)' }}>
+                              {p.body}
+                            </p>
+                          </button>
+                        ))
+                      )}
+                    </div>
+                  ) : (
+                    <div>
+                      <div className="px-5 pt-5 pb-3">
+                        <h2
+                          className="m-0 text-sm font-bold inline-block px-1.5 py-0.5 rounded"
+                          style={{ background: 'rgba(234, 179, 8, 0.24)', color: 'var(--fg)' }}
+                        >
+                          {isVi ? 'Đang thịnh hành' : 'Trending now'}
+                        </h2>
+                        <p className="m-0 mt-1 text-xs" style={{ color: 'var(--fg-faint)' }}>
+                          {isVi
+                            ? 'Những gì cộng đồng F3DN đang bàn luận, do AI tổng hợp'
+                            : 'What the F3DN community is talking about'}
+                        </p>
+                      </div>
+
+                      {trendingTopics.map((topic, idx) => (
+                        <button
+                          key={topic.tag}
+                          type="button"
+                          onClick={() => {
+                            setActiveTag(topic.tag);
+                            setNavView('for-you');
+                          }}
+                          className="w-full text-left px-5 py-4 border-t border-x-0 border-b-0 bg-transparent cursor-pointer flex items-center justify-between gap-4 hover:bg-white/5 transition"
+                          style={{ borderColor: 'var(--line)' }}
+                        >
+                          <div className="min-w-0 space-y-1">
+                            <div className="text-sm font-bold" style={{ color: 'var(--fg)' }}>
+                              {topic.title}
+                            </div>
+                            <p className="m-0 text-xs line-clamp-2" style={{ color: 'var(--fg-muted)' }}>
+                              {topic.desc} · <span style={{ color: 'var(--fg-faint)' }}>{topic.count}</span>
+                            </p>
+                          </div>
+                          <img
+                            src={`${ASSET_BASE}/F3DN%20logo.jpg`}
+                            alt={topic.tag}
+                            className="w-11 h-11 rounded-xl object-cover border shrink-0"
+                            style={{ borderColor: 'var(--line-strong)', opacity: 0.92 - idx * 0.04 }}
+                          />
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              ) : navView === 'activity' ? (
+                /* THREADS ACTIVITY VIEW + LIVE CHAT (Image 2) */
+                <div>
+                  <div className="flex items-center gap-2 px-5 py-3.5 border-b" style={{ borderColor: 'var(--line)' }}>
+                    <button
+                      type="button"
+                      onClick={() => setActivityTab('all')}
+                      className="px-3.5 py-1.5 rounded-full text-xs font-bold border cursor-pointer"
+                      style={{
+                        background: activityTab === 'all' ? 'var(--fg)' : 'transparent',
+                        color: activityTab === 'all' ? 'var(--bg)' : 'var(--fg-muted)',
+                        borderColor: 'var(--line-strong)',
+                      }}
+                    >
+                      {isVi ? 'Tất cả hoạt động' : 'All activity'}
                     </button>
-                  </form>
+                    <button
+                      type="button"
+                      onClick={() => setActivityTab('chat')}
+                      className="px-3.5 py-1.5 rounded-full text-xs font-bold border cursor-pointer inline-flex items-center gap-1.5"
+                      style={{
+                        background: activityTab === 'chat' ? 'var(--fg)' : 'transparent',
+                        color: activityTab === 'chat' ? 'var(--bg)' : 'var(--fg-muted)',
+                        borderColor: 'var(--line-strong)',
+                      }}
+                    >
+                      <span className="w-2 h-2 rounded-full" style={{ background: 'var(--green)' }} />
+                      <span>{isVi ? 'Chat trực tiếp' : 'Live Chat'}</span>
+                    </button>
+                  </div>
+
+                  {activityTab === 'all' ? (
+                    <div>
+                      {[
+                        {
+                          id: 'act-1',
+                          handle: 'f3dn.mechanical',
+                          time: isVi ? '2 giờ' : '2h',
+                          label: isVi ? 'Đã theo dõi bạn' : 'Followed you',
+                          followBack: true,
+                        },
+                        {
+                          id: 'act-2',
+                          handle: 'f3dn.software',
+                          time: isVi ? '5 giờ' : '5h',
+                          label: isVi ? 'Thread gợi ý' : 'Suggested thread',
+                          snippet: isVi
+                            ? 'Vừa cập nhật cấu hình PIDF mới cho đường chạy 30s Autonomous!'
+                            : 'Just updated the new PIDF tuning for 30s Autonomous!',
+                        },
+                        {
+                          id: 'act-3',
+                          handle: 'f3dn.system',
+                          time: isVi ? '1 ngày' : '1d',
+                          label: isVi ? 'Hệ thống an toàn AI' : 'AI Safety System',
+                          snippet: isVi
+                            ? 'Bộ lọc kiểm duyệt AI đang bảo vệ mọi bài đăng và bình luận khỏi spam.'
+                            : 'AI moderation is actively protecting all threads and replies from spam.',
+                        },
+                      ].map((act) => {
+                        const isFollowing = followed.includes(act.handle);
+                        return (
+                          <div
+                            key={act.id}
+                            className="flex items-start gap-3 px-5 py-4 border-b last:border-b-0"
+                            style={{ borderColor: 'var(--line)' }}
+                          >
+                            <div
+                              className="w-9 h-9 rounded-full grid place-items-center text-xs font-bold shrink-0 border"
+                              style={{ background: 'var(--accent-soft)', borderColor: 'var(--line-strong)', color: 'var(--fg)' }}
+                            >
+                              {act.handle.slice(0, 2).toUpperCase()}
+                            </div>
+                            <div className="flex-1 min-w-0">
+                              <div className="flex items-center justify-between gap-2">
+                                <div className="min-w-0">
+                                  <span className="text-sm font-bold mr-1.5" style={{ color: 'var(--fg)' }}>
+                                    {act.handle}
+                                  </span>
+                                  <span className="text-xs" style={{ color: 'var(--fg-faint)' }}>
+                                    {act.time}
+                                  </span>
+                                  <div className="text-xs" style={{ color: 'var(--fg-faint)' }}>
+                                    {act.label}
+                                  </div>
+                                </div>
+                                {act.followBack && (
+                                  <button
+                                    type="button"
+                                    onClick={() => toggleFollow(act.handle)}
+                                    className="px-3.5 py-1.5 rounded-lg text-xs font-semibold border cursor-pointer shrink-0"
+                                    style={{
+                                      background: isFollowing ? 'transparent' : 'var(--fg)',
+                                      color: isFollowing ? 'var(--fg-muted)' : 'var(--bg)',
+                                      borderColor: 'var(--line-strong)',
+                                    }}
+                                  >
+                                    {isFollowing
+                                      ? isVi
+                                        ? 'Đang theo dõi'
+                                        : 'Following'
+                                      : isVi
+                                        ? 'Theo dõi lại'
+                                        : 'Follow back'}
+                                  </button>
+                                )}
+                              </div>
+                              {act.snippet && (
+                                <p className="m-0 mt-1.5 text-sm" style={{ color: 'var(--fg-muted)' }}>
+                                  {act.snippet}
+                                </p>
+                              )}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  ) : (
+                    /* LIVE CHAT ROOM */
+                    <div className="p-5 sm:p-6 space-y-4">
+                      <div className="space-y-3 max-h-[420px] overflow-y-auto pr-1">
+                        {chat.map((msg) => (
+                          <div key={msg.id} className="flex items-start gap-3">
+                            <div
+                              className="w-8 h-8 rounded-full grid place-items-center text-xs font-bold shrink-0"
+                              style={{ background: 'var(--accent-soft)', color: 'var(--fg)' }}
+                            >
+                              {msg.author.slice(0, 1).toUpperCase()}
+                            </div>
+                            <div
+                              className="flex-1 rounded-2xl px-3.5 py-2.5 border"
+                              style={{ background: 'var(--bg-raised)', borderColor: 'var(--line)' }}
+                            >
+                              <div className="flex items-center justify-between gap-2 text-xs">
+                                <span className="font-bold" style={{ color: 'var(--fg)' }}>{msg.author}</span>
+                                <span className="font-mono text-[10px]" style={{ color: 'var(--fg-faint)' }}>
+                                  {formatRelativeTime(msg.createdAt, isVi)}
+                                </span>
+                              </div>
+                              <p className="m-0 mt-1 text-sm" style={{ color: 'var(--fg-muted)' }}>
+                                {msg.body}
+                              </p>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+
+                      <form onSubmit={handleSendChat} className="flex gap-2 pt-2 border-t" style={{ borderColor: 'var(--line)' }}>
+                        <input
+                          type="text"
+                          value={chatInput}
+                          onChange={(e) => setChatInput(e.target.value)}
+                          placeholder={isVi ? 'Nhắn tin tới cộng đồng F3DN...' : 'Message the F3DN community...'}
+                          className="flex-1 px-4 py-2.5 rounded-full border text-sm outline-none"
+                          style={{ background: 'var(--bg-raised)', borderColor: 'var(--line-strong)', color: 'var(--fg)' }}
+                        />
+                        <button
+                          type="submit"
+                          className="px-5 py-2.5 rounded-full text-sm font-bold border-0 cursor-pointer"
+                          style={{ background: 'var(--fg)', color: 'var(--bg)' }}
+                        >
+                          {isVi ? 'Gửi' : 'Send'}
+                        </button>
+                      </form>
+                    </div>
+                  )}
                 </div>
               ) : (
                 <>
+                  {/* THREADS PROFILE HEADER (Image 3) when navView === 'profile' */}
+                  {navView === 'profile' && (
+                    <div className="border-b" style={{ borderColor: 'var(--line)' }}>
+                      <div className="p-6 space-y-4">
+                        <div className="flex items-start justify-between gap-4">
+                          <div className="min-w-0 space-y-1">
+                            <h2 className="m-0 text-2xl font-bold tracking-tight" style={{ color: 'var(--fg)' }}>
+                              {user?.displayName ?? 'F3DN Member'}
+                            </h2>
+                            <div className="text-sm font-mono" style={{ color: 'var(--fg-faint)' }}>
+                              @{user?.username ?? 'f3dn.member'}
+                            </div>
+                          </div>
+                          <div
+                            className="w-16 h-16 rounded-full grid place-items-center text-xl font-bold border shrink-0"
+                            style={{ background: 'var(--accent-soft)', borderColor: 'var(--line-strong)', color: 'var(--fg)' }}
+                          >
+                            {(user?.displayName ?? 'F').slice(0, 1).toUpperCase()}
+                          </div>
+                        </div>
+
+                        {editingBio ? (
+                          <div className="flex gap-2">
+                            <input
+                              type="text"
+                              value={bio}
+                              onChange={(e) => setBio(e.target.value)}
+                              className="flex-1 px-3 py-1.5 rounded-xl border text-sm outline-none"
+                              style={{ background: 'var(--bg-raised)', borderColor: 'var(--accent)', color: 'var(--fg)' }}
+                            />
+                            <button
+                              type="button"
+                              onClick={() => {
+                                window.localStorage.setItem('f3dn_profile_bio_v1', JSON.stringify(bio));
+                                setEditingBio(false);
+                                pushToast({ title: isVi ? 'Đã lưu tiểu sử' : 'Bio saved', type: 'success' });
+                              }}
+                              className="px-3.5 py-1.5 rounded-xl text-xs font-bold border-0 cursor-pointer"
+                              style={{ background: 'var(--fg)', color: 'var(--bg)' }}
+                            >
+                              {isVi ? 'Lưu' : 'Save'}
+                            </button>
+                          </div>
+                        ) : (
+                          <p className="m-0 text-sm leading-relaxed" style={{ color: 'var(--fg-muted)' }}>
+                            {bio}
+                          </p>
+                        )}
+
+                        <div className="text-xs" style={{ color: 'var(--fg-faint)' }}>
+                          {followed.length + 5} {isVi ? 'người theo dõi' : 'followers'}
+                        </div>
+
+                        <div className="grid grid-cols-2 gap-2.5">
+                          <button
+                            type="button"
+                            onClick={() => setEditingBio((v) => !v)}
+                            className="h-9 rounded-xl border text-xs font-semibold cursor-pointer transition hover:brightness-110"
+                            style={{ background: 'transparent', borderColor: 'var(--line-strong)', color: 'var(--fg)' }}
+                          >
+                            {isVi ? 'Chỉnh sửa trang cá nhân' : 'Edit profile'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              pushToast({
+                                title: isVi ? 'Thông tin chi tiết (30 ngày)' : 'Insights (30 days)',
+                                message: isVi
+                                  ? `${posts.length} bài viết · ${posts.reduce((s, p) => s + p.votes, 0)} lượt tương tác`
+                                  : `${posts.length} posts · ${posts.reduce((s, p) => s + p.votes, 0)} interactions`,
+                                type: 'info',
+                              })
+                            }
+                            className="h-9 rounded-xl border text-xs font-semibold cursor-pointer transition hover:brightness-110"
+                            style={{ background: 'transparent', borderColor: 'var(--line-strong)', color: 'var(--fg)' }}
+                          >
+                            {isVi ? 'Xem thông tin chi tiết' : 'View insights'}
+                          </button>
+                        </div>
+                      </div>
+
+                      {/* 4 Profile Sub-Tabs */}
+                      <div className="grid grid-cols-4 border-t" style={{ borderColor: 'var(--line)' }}>
+                        {[
+                          { id: 'threads' as const, label: isVi ? 'Cuộc trò chuyện' : 'Threads' },
+                          { id: 'replies' as const, label: isVi ? 'Câu trả lời' : 'Replies' },
+                          { id: 'saved' as const, label: isVi ? 'Đã lưu' : 'Saved' },
+                          { id: 'reposts' as const, label: isVi ? 'Bài đăng lại' : 'Reposts' },
+                        ].map((tab) => {
+                          const active = profileTab === tab.id;
+                          return (
+                            <button
+                              key={tab.id}
+                              type="button"
+                              onClick={() => setProfileTab(tab.id)}
+                              className="py-3 text-xs font-semibold border-0 bg-transparent cursor-pointer relative"
+                              style={{ color: active ? 'var(--fg)' : 'var(--fg-faint)' }}
+                            >
+                              {tab.label}
+                              {active && (
+                                <span
+                                  className="absolute bottom-0 left-3 right-3 h-0.5 rounded-full"
+                                  style={{ background: 'var(--fg)' }}
+                                />
+                              )}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+
                   {/* Inline Quick Composer Row ("Có gì mới?" + "Đăng") */}
                   <div
                     className="flex items-center gap-3 px-5 py-4 border-b cursor-text"
@@ -1032,46 +1376,106 @@ export const CommunityPage: React.FC = () => {
               )}
             </div>
 
-            {/* Trending Card ("Đang thịnh hành") */}
-            <div className="f3-stage-pill !p-5 space-y-4">
-              <div>
-                <h2 className="m-0 text-sm font-bold inline-block px-1.5 py-0.5 rounded" style={{ background: 'rgba(234, 179, 8, 0.24)', color: 'var(--fg)' }}>
-                  {isVi ? 'Đang thịnh hành' : 'Trending now'}
+            {/* Context-Aware Right Sidebar Widget:
+                - Search view -> "Chủ đề dành cho bạn" tag cloud (Image 1)
+                - Profile view -> "Thông tin chi tiết (30 ngày)" insights card (Image 3)
+                - Default -> "Đang thịnh hành" card */}
+            {navView === 'search' ? (
+              <div className="f3-stage-pill !p-5 space-y-3.5">
+                <h2 className="m-0 text-sm font-bold" style={{ color: 'var(--fg)' }}>
+                  {isVi ? 'Chủ đề dành cho bạn' : 'Topics for you'}
                 </h2>
-                <p className="m-0 mt-1 text-xs" style={{ color: 'var(--fg-faint)' }}>
-                  {isVi
-                    ? 'Những gì cộng đồng F3DN đang bàn luận'
-                    : 'What the F3DN robotics community is discussing'}
-                </p>
-              </div>
-
-              <div className="space-y-3.5">
-                {trendingTopics.map((topic) => (
-                  <button
-                    key={topic.tag}
-                    type="button"
-                    onClick={() => {
-                      setNavView('for-you');
-                      setActiveTag(topic.tag);
-                    }}
-                    className="w-full text-left border-0 bg-transparent p-0 cursor-pointer group space-y-1"
-                  >
-                    <div className="text-sm font-bold leading-snug group-hover:underline" style={{ color: 'var(--fg)' }}>
-                      {topic.title}
-                    </div>
-                    <p className="m-0 text-xs line-clamp-2" style={{ color: 'var(--fg-muted)' }}>
-                      {topic.desc}
-                    </p>
-                    <span
-                      className="inline-block px-2 py-0.5 rounded-full text-[11px] font-medium"
-                      style={{ background: 'var(--accent-soft)', color: 'var(--fg-muted)' }}
+                <div className="flex flex-wrap gap-2">
+                  {TOPIC_PILLS.map((pill) => (
+                    <button
+                      key={pill}
+                      type="button"
+                      onClick={() => setSearchQuery(pill)}
+                      className="px-3 py-1.5 rounded-xl text-xs font-semibold border cursor-pointer transition hover:brightness-110"
+                      style={{
+                        background: 'var(--bg-raised)',
+                        borderColor: 'var(--line-strong)',
+                        color: 'var(--fg)',
+                      }}
                     >
-                      {topic.count}
-                    </span>
-                  </button>
-                ))}
+                      {pill}
+                    </button>
+                  ))}
+                </div>
               </div>
-            </div>
+            ) : navView === 'profile' ? (
+              <div className="f3-stage-pill !p-5 space-y-3.5">
+                <div className="flex items-center justify-between">
+                  <h2 className="m-0 text-sm font-bold" style={{ color: 'var(--fg)' }}>
+                    {isVi ? 'Thông tin chi tiết' : 'Insights'}
+                  </h2>
+                  <span className="text-[11px]" style={{ color: 'var(--fg-faint)' }}>
+                    {isVi ? '30 ngày' : '30 days'}
+                  </span>
+                </div>
+                <div className="space-y-3 divide-y" style={{ borderColor: 'var(--line)' }}>
+                  {[
+                    { label: isVi ? 'Số lượt xem' : 'Views', val: String(posts.length * 48) },
+                    { label: isVi ? 'Người xem' : 'Viewers', val: String(posts.length * 19) },
+                    {
+                      label: isVi ? 'Số lượt tương tác' : 'Interactions',
+                      val: String(posts.reduce((acc, p) => acc + p.votes + p.comments.length, 0)),
+                    },
+                    { label: isVi ? 'Số người theo dõi thực' : 'Net followers', val: `+${followed.length}` },
+                  ].map((stat) => (
+                    <div key={stat.label} className="pt-2.5 first:pt-0">
+                      <div className="text-[11px]" style={{ color: 'var(--fg-faint)' }}>
+                        {stat.label}
+                      </div>
+                      <div className="text-lg font-bold font-mono" style={{ color: 'var(--fg)' }}>
+                        {stat.val}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            ) : (
+              /* Trending Card ("Đang thịnh hành") */
+              <div className="f3-stage-pill !p-5 space-y-4">
+                <div>
+                  <h2 className="m-0 text-sm font-bold inline-block px-1.5 py-0.5 rounded" style={{ background: 'rgba(234, 179, 8, 0.24)', color: 'var(--fg)' }}>
+                    {isVi ? 'Đang thịnh hành' : 'Trending now'}
+                  </h2>
+                  <p className="m-0 mt-1 text-xs" style={{ color: 'var(--fg-faint)' }}>
+                    {isVi
+                      ? 'Những gì cộng đồng F3DN đang bàn luận'
+                      : 'What the F3DN robotics community is discussing'}
+                  </p>
+                </div>
+
+                <div className="space-y-3.5">
+                  {trendingTopics.map((topic) => (
+                    <button
+                      key={topic.tag}
+                      type="button"
+                      onClick={() => {
+                        setNavView('for-you');
+                        setActiveTag(topic.tag);
+                      }}
+                      className="w-full text-left border-0 bg-transparent p-0 cursor-pointer group space-y-1"
+                    >
+                      <div className="text-sm font-bold leading-snug group-hover:underline" style={{ color: 'var(--fg)' }}>
+                        {topic.title}
+                      </div>
+                      <p className="m-0 text-xs line-clamp-2" style={{ color: 'var(--fg-muted)' }}>
+                        {topic.desc}
+                      </p>
+                      <span
+                        className="inline-block px-2 py-0.5 rounded-full text-[11px] font-medium"
+                        style={{ background: 'var(--accent-soft)', color: 'var(--fg-muted)' }}
+                      >
+                        {topic.count}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
 
             {/* Suggested Follows ("Gợi ý theo dõi") */}
             <div className="f3-stage-pill !p-5 space-y-4">

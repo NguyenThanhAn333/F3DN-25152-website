@@ -9,6 +9,7 @@ import { AuthModal } from './components/AuthModal';
 import { BackToTopButton } from './components/BackToTopButton';
 import { CommandPalette } from './components/CommandPalette';
 import { DarkNebulaBackground } from './components/DarkNebulaBackground';
+import { LightDotWaveBackground } from './components/LightDotWaveBackground';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { FloatingSidebar } from './components/FloatingSidebar';
 import { GlobalRouteLoader } from './components/GlobalRouteLoader';
@@ -59,7 +60,7 @@ const AppShell: React.FC = () => {
 
   return (
     <MotionConfig reducedMotion="user">
-      {theme === 'dark' && <DarkNebulaBackground />}
+      {theme === 'dark' ? <DarkNebulaBackground /> : <LightDotWaveBackground />}
       <div className="relative z-10 min-h-screen flex flex-col">
         <a className="skip-link" href="#main-content">
           Skip to content

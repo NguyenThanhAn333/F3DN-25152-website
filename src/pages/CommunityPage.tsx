@@ -4,6 +4,7 @@ import { TagChipsInput } from '../components/TagChipsInput';
 import { GhostTextarea } from '../ui/GhostTextarea';
 import { MentionCommentBox, type MentionPerson } from '../ui/MentionCommentBox';
 import { FileDropzone, type UploadedFileItem } from '../ui/FileDropzone';
+import { EmojiPickerPopover } from '../ui/EmojiPickerPopover';
 import { ASSET_BASE } from '../data/content';
 import { computeFeedScore } from '../features/community/feedRanking';
 import { moderateText } from '../features/community/moderationFilter';
@@ -154,7 +155,32 @@ export const CommunityPage: React.FC = () => {
   const [composerOpen, setComposerOpen] = useState(false);
   const [showTagEditor, setShowTagEditor] = useState(false);
   const [showFileUploader, setShowFileUploader] = useState(false);
+  const [showComposerEmoji, setShowComposerEmoji] = useState(false);
   const [attachedFiles, setAttachedFiles] = useState<UploadedFileItem[]>([]);
+  const [openEmojiPostId, setOpenEmojiPostId] = useState<string | null>(null);
+  const [postReactions, setPostReactions] = useState<Record<string, Record<string, number>>>(() =>
+    loadFromStorage<Record<string, Record<string, number>>>('f3dn_community_reactions_v1', {})
+  );
+
+  const addReaction = (postId: string, emoji: string) => {
+    setPostReactions((prev) => {
+      const cur = prev[postId] ?? {};
+      const next = {
+        ...prev,
+        [postId]: {
+          ...cur,
+          [emoji]: (cur[emoji] ?? 0) + 1,
+        },
+      };
+      try {
+        window.localStorage.setItem('f3dn_community_reactions_v1', JSON.stringify(next));
+      } catch {
+        // ignore
+      }
+      return next;
+    });
+    setOpenEmojiPostId(null);
+  };
   const [title, setTitle] = useState('');
   const [body, setBody] = useState('');
   const [selectedTags, setSelectedTags] = useState<string[]>(['FTC']);
@@ -1232,8 +1258,26 @@ export const CommunityPage: React.FC = () => {
                                     </div>
                                   )}
 
-                                  {/* Threads 4-Icon Action Bar (Heart, Comment, Repost, Share) */}
-                                  <div className="flex items-center gap-4 pt-1.5">
+                                  {/* Reaction Pills (Lucian #477) */}
+                                  {postReactions[post.id] && Object.keys(postReactions[post.id]).length > 0 && (
+                                    <ul className="f3-u477-rx pt-1" aria-label="Reactions">
+                                      {Object.entries(postReactions[post.id]).map(([em, count]) => (
+                                        <li key={em}>
+                                          <button
+                                            type="button"
+                                            onClick={() => addReaction(post.id, em)}
+                                            aria-label={`${em} ${count}`}
+                                          >
+                                            <span>{em}</span>
+                                            <b>{count}</b>
+                                          </button>
+                                        </li>
+                                      ))}
+                                    </ul>
+                                  )}
+
+                                  {/* Threads Action Bar (Heart, Comment, Repost, React Emoji, Share) */}
+                                  <div className="relative flex items-center gap-4 pt-1.5">
                                     <button
                                       type="button"
                                       onClick={() => toggleVote(post.id)}
@@ -1275,6 +1319,23 @@ export const CommunityPage: React.FC = () => {
 
                                     <button
                                       type="button"
+                                      onClick={() =>
+                                        setOpenEmojiPostId((cur) => (cur === post.id ? null : post.id))
+                                      }
+                                      className="inline-flex items-center gap-1 border-0 bg-transparent p-0 text-xs font-medium cursor-pointer transition hover:opacity-80"
+                                      style={{ color: openEmojiPostId === post.id ? 'var(--accent)' : 'var(--fg-muted)' }}
+                                      aria-label={isVi ? 'Thả biểu cảm' : 'Add reaction'}
+                                      title={isVi ? 'Thả biểu cảm' : 'Add reaction'}
+                                    >
+                                      <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+                                        <circle cx="12" cy="12" r="9" />
+                                        <path d="M8.5 14.5a4 4 0 0 0 7 0" />
+                                        <path d="M9.5 9.5h.01M14.5 9.5h.01" />
+                                      </svg>
+                                    </button>
+
+                                    <button
+                                      type="button"
                                       onClick={() => handleSharePost(post)}
                                       className="inline-flex items-center gap-1.5 border-0 bg-transparent p-0 text-xs font-medium cursor-pointer transition hover:opacity-80"
                                       style={{ color: 'var(--fg-muted)' }}
@@ -1285,6 +1346,15 @@ export const CommunityPage: React.FC = () => {
                                         <path d="M22 2 11 13" />
                                       </svg>
                                     </button>
+
+                                    {openEmojiPostId === post.id && (
+                                      <div className="absolute left-0 top-full mt-2 z-30">
+                                        <EmojiPickerPopover
+                                          isVi={isVi}
+                                          onSelect={(em) => addReaction(post.id, em)}
+                                        />
+                                      </div>
+                                    )}
                                   </div>
 
                                   {/* Inline Thread Replies */}
@@ -1709,7 +1779,34 @@ export const CommunityPage: React.FC = () => {
                         </svg>
                         <span>{isVi ? 'Thẻ' : 'Tags'}</span>
                       </button>
+
+                      <button
+                        type="button"
+                        onClick={() => setShowComposerEmoji((v) => !v)}
+                        className="inline-flex items-center gap-1 border-0 bg-transparent p-0 text-xs cursor-pointer hover:opacity-100"
+                        style={{ color: showComposerEmoji ? 'var(--accent)' : 'var(--fg-faint)' }}
+                        title={isVi ? 'Chèn biểu cảm' : 'Insert emoji'}
+                      >
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                          <circle cx="12" cy="12" r="9" />
+                          <path d="M8.5 14.5a4 4 0 0 0 7 0" />
+                          <path d="M9.5 9.5h.01M14.5 9.5h.01" />
+                        </svg>
+                        <span>Emoji</span>
+                      </button>
                     </div>
+
+                    {showComposerEmoji && (
+                      <div className="pt-2">
+                        <EmojiPickerPopover
+                          isVi={isVi}
+                          onSelect={(em) => {
+                            setBody((prev) => `${prev}${em}`);
+                            setShowComposerEmoji(false);
+                          }}
+                        />
+                      </div>
+                    )}
 
                     {showFileUploader && (
                       <div className="pt-2">

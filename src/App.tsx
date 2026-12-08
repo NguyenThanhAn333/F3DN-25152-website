@@ -27,6 +27,9 @@ const TeamHonorGallery = lazy(() =>
 const MiniNekoBot = lazy(() =>
   import('./components/mascot/MiniNekoBot').then((m) => ({ default: m.MiniNekoBot }))
 );
+const FtcAiAssistant = lazy(() =>
+  import('./features/ai/FtcAiAssistant').then((m) => ({ default: m.FtcAiAssistant }))
+);
 
 const AppShell: React.FC = () => {
   const { route, content, theme, navigate } = useAppStore();
@@ -95,6 +98,7 @@ const AppShell: React.FC = () => {
             <div className="fixed left-4 bottom-4 z-40 hidden md:block">
               <MiniNekoBot theme={theme} />
             </div>
+            <FtcAiAssistant />
           </Suspense>
         )}
 

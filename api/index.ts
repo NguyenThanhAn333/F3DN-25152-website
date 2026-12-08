@@ -115,5 +115,34 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
     );
   }
 
+  if (path === '/api/pollinations' && method === 'POST') {
+    const body = await readJsonBody(req);
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 22000);
+    try {
+      const upstream = await fetch('https://text.pollinations.ai/openai', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Origin: 'https://f3dn-25152-website.vercel.app',
+        },
+        body: JSON.stringify(body),
+        signal: controller.signal,
+      });
+      const text = await upstream.text();
+      res.writeHead(upstream.status, {
+        'Content-Type': upstream.headers.get('content-type') || 'application/json; charset=utf-8',
+        'Cache-Control': 'no-store',
+      });
+      res.end(text);
+      return;
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Upstream proxy error';
+      return sendJson(res, 502, { error: { message: msg } });
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
   return sendJson(res, 404, { error: 'Not found' });
 }

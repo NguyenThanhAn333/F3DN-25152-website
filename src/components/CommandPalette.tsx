@@ -109,6 +109,40 @@ export const CommandPalette: React.FC = () => {
         run: () => closeAnd(() => navigate('games')),
       },
       {
+        id: 'open-ftc-ai',
+        label:
+          lang === 'Vietnamese'
+            ? 'Mở Trợ lý AI FTC & F3DN (Free Multi-Model)'
+            : 'Open FTC & F3DN AI Assistant (Free Multi-Model)',
+        hint: 'Alt+A',
+        keywords: 'ai chat assistant bot ftc claude gemini codex gpt hoi dap tro ly',
+        run: () =>
+          closeAnd(() => {
+            if (window.location.hash === '#/honor') navigate('home');
+            window.setTimeout(
+              () => window.dispatchEvent(new CustomEvent('f3dn:open-ai', { detail: { tab: 'chat' } })),
+              40
+            );
+          }),
+      },
+      {
+        id: 'train-ftc-ai',
+        label:
+          lang === 'Vietnamese'
+            ? 'Tự Train AI FTC (Nạp kiến thức đội)'
+            : 'Self-Train FTC AI (Add Team Knowledge)',
+        hint: 'AI Studio',
+        keywords: 'train ai rag knowledge tu train hoc du lieu ftc',
+        run: () =>
+          closeAnd(() => {
+            if (window.location.hash === '#/honor') navigate('home');
+            window.setTimeout(
+              () => window.dispatchEvent(new CustomEvent('f3dn:open-ai', { detail: { tab: 'train' } })),
+              40
+            );
+          }),
+      },
+      {
         id: 'toggle-theme',
         label: theme === 'dark' ? content.ui.switchToLight : content.ui.switchToDark,
         hint: theme === 'dark' ? 'Light' : 'Dark',

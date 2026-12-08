@@ -11,20 +11,27 @@ interface PagePeelPhotoProps {
 
 type Pt = [number, number];
 
-function reflectPointAcrossLine(p: Pt, a: Pt, b: Pt): Pt {
-  const vx = b[0] - a[0];
-  const vy = b[1] - a[1];
-  const lenSq = vx * vx + vy * vy || 1;
-  const t = ((p[0] - a[0]) * vx + (p[1] - a[1]) * vy) / lenSq;
-  const projX = a[0] + t * vx;
-  const projY = a[1] + t * vy;
-  return [2 * projX - p[0], 2 * projY - p[1]];
-}
+const CARD_W = 300;
+const CARD_H = 375;
+const CARD_RECT: Pt[] = [
+  [0, 0],
+  [CARD_W, 0],
+  [CARD_W, CARD_H],
+  [0, CARD_H],
+];
 
-// Clip a convex polygon against half-plane: keep points where cross(a->b, a->p) * sign >= 0
-function clipPolyHalfPlane(poly: Pt[], a: Pt, b: Pt, keepPositive: boolean): Pt[] {
-  const side = (p: Pt) => (b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0]);
-  const inside = (p: Pt) => (keepPositive ? side(p) >= -1e-4 : side(p) <= 1e-4);
+// Clip convex polygon against half-plane defined by point M and unit normal N:
+// keepPositive=true keeps s(Q) >= 0; keepPositive=false keeps s(Q) <= 0.
+function clipHalfPlaneNormal(
+  poly: Pt[],
+  mx: number,
+  my: number,
+  nx: number,
+  ny: number,
+  keepPositive: boolean
+): Pt[] {
+  const side = (p: Pt) => (p[0] - mx) * nx + (p[1] - my) * ny;
+  const inside = (p: Pt) => (keepPositive ? side(p) >= -1e-3 : side(p) <= 1e-3);
   const out: Pt[] = [];
   for (let i = 0; i < poly.length; i += 1) {
     const curr = poly[i];
@@ -42,152 +49,280 @@ function clipPolyHalfPlane(poly: Pt[], a: Pt, b: Pt, keepPositive: boolean): Pt[
   return out;
 }
 
-const CARD_RECT: Pt[] = [
-  [0, 0],
-  [100, 0],
-  [100, 100],
-  [0, 100],
-];
-
 const PagePeelPhoto: React.FC<PagePeelPhotoProps> = ({ member, isVi }) => {
   const boxRef = useRef<HTMLDivElement>(null);
-  const [peel, setPeel] = useState(0); // 0..1
+  const topLayerRef = useRef<HTMLDivElement>(null);
+  const badgeRef = useRef<HTMLDivElement>(null);
+  const svgRef = useRef<SVGSVGElement>(null);
+  const underShadowRef = useRef<SVGPolygonElement>(null);
+  const flapPolyRef = useRef<SVGPolygonElement>(null);
+  const creaseLineRef = useRef<SVGLineElement>(null);
+  const flapGradRef = useRef<SVGLinearGradientElement>(null);
+  const shadowGradRef = useRef<SVGLinearGradientElement>(null);
+
   const [flipped, setFlipped] = useState(false); // false = Photo 1, true = Photo 2 (same member)
   const [altMissing, setAltMissing] = useState(false);
-  const [dragging, setDragging] = useState(false);
-  const [hovering, setHovering] = useState(false);
-  const [peelingOff, setPeelingOff] = useState(false);
-  const dragRef = useRef({ active: false, startX: 0, startY: 0, moved: 0, lastPeel: 0 });
-  const rafRef = useRef<number>(0);
+
+  // Silky 120fps physics state (no React re-renders during drag/curl)
+  const physRef = useRef({
+    currX: CARD_W,
+    currY: 0,
+    targetX: CARD_W,
+    targetY: 0,
+    dragging: false,
+    hovering: false,
+    turning: false,
+    startClientX: 0,
+    startClientY: 0,
+    moved: 0,
+    lastTime: 0,
+    rafId: 0,
+  });
 
   // Reset state when switching to a different member
   useEffect(() => {
-    window.cancelAnimationFrame(rafRef.current);
-    setPeel(0);
+    const p = physRef.current;
+    p.currX = CARD_W;
+    p.currY = 0;
+    p.targetX = CARD_W;
+    p.targetY = 0;
+    p.dragging = false;
+    p.hovering = false;
+    p.turning = false;
     setFlipped(false);
     setAltMissing(false);
-    setPeelingOff(false);
   }, [member.id]);
 
-  useEffect(() => () => window.cancelAnimationFrame(rafRef.current), []);
+  // Locked 60/120fps Turn.js / StPageFlip perpendicular-bisector curl engine
+  useEffect(() => {
+    const p = physRef.current;
+    p.lastTime = performance.now();
 
-  const animatePeelTo = (from: number, to: number, durationMs: number, onDone?: () => void) => {
-    window.cancelAnimationFrame(rafRef.current);
-    const startTime = performance.now();
-    const step = (now: number) => {
-      const t = Math.min(1, (now - startTime) / durationMs);
-      const eased = 1 - Math.pow(1 - t, 3);
-      const val = from + (to - from) * eased;
-      setPeel(val);
-      if (t < 1) {
-        rafRef.current = window.requestAnimationFrame(step);
+    const applyGeometry = (px: number, py: number) => {
+      const topEl = topLayerRef.current;
+      const svgEl = svgRef.current;
+      const underEl = underShadowRef.current;
+      const flapEl = flapPolyRef.current;
+      const creaseEl = creaseLineRef.current;
+      const flapGrad = flapGradRef.current;
+      const shadowGrad = shadowGradRef.current;
+      const badgeEl = badgeRef.current;
+      if (!topEl || !svgEl || !underEl || !flapEl || !creaseEl || !flapGrad || !shadowGrad) return;
+
+      const vx = px - CARD_W;
+      const vy = py;
+      const dist = Math.hypot(vx, vy);
+
+      if (dist < 1.2) {
+        topEl.style.clipPath = 'none';
+        (topEl.style as CSSStyleDeclaration & { webkitClipPath?: string }).webkitClipPath = 'none';
+        svgEl.style.opacity = '0';
+        if (badgeEl) badgeEl.style.opacity = '0';
+        return;
+      }
+
+      const nx = vx / dist;
+      const ny = vy / dist;
+      const mx = (CARD_W + px) * 0.5;
+      const my = py * 0.5;
+
+      const remaining = clipHalfPlaneNormal(CARD_RECT, mx, my, nx, ny, true);
+      const peeled = clipHalfPlaneNormal(CARD_RECT, mx, my, nx, ny, false);
+
+      if (remaining.length < 3) {
+        topEl.style.clipPath = 'polygon(0% 100%, 0% 100%, 0% 100%)';
+        (topEl.style as CSSStyleDeclaration & { webkitClipPath?: string }).webkitClipPath =
+          'polygon(0% 100%, 0% 100%, 0% 100%)';
       } else {
-        onDone?.();
+        const clipStr = `polygon(${remaining
+          .map(([x, y]) => `${((x / CARD_W) * 100).toFixed(2)}% ${((y / CARD_H) * 100).toFixed(2)}%`)
+          .join(', ')})`;
+        topEl.style.clipPath = clipStr;
+        (topEl.style as CSSStyleDeclaration & { webkitClipPath?: string }).webkitClipPath = clipStr;
+      }
+
+      if (peeled.length < 3) {
+        svgEl.style.opacity = '0';
+        return;
+      }
+
+      // Exact isometric reflection of peeled region across perpendicular bisector:
+      // Q_reflected = Q - 2 * s(Q) * N
+      let maxExtent = 1;
+      const reflected: Pt[] = peeled.map(([qx, qy]) => {
+        const s = (qx - mx) * nx + (qy - my) * ny; // <= 0
+        if (-s > maxExtent) maxExtent = -s;
+        return [qx - 2 * s * nx, qy - 2 * s * ny];
+      });
+
+      // Find crease segment endpoints (vertices of peeled poly lying on s ≈ 0)
+      const creasePts = peeled.filter(([qx, qy]) => Math.abs((qx - mx) * nx + (qy - my) * ny) < 0.8);
+
+      const fadeOut = remaining.length < 3 ? 0 : Math.min(1, remaining.length >= 3 ? 1 : 0);
+      svgEl.style.opacity = String(fadeOut);
+      if (badgeEl) badgeEl.style.opacity = dist > 32 ? '1' : '0';
+
+      // Under-page cast shadow polygon (aligned perpendicular to crease into peeled area)
+      underEl.setAttribute(
+        'points',
+        peeled.map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join(' ')
+      );
+      const shadowSpan = Math.min(54, Math.max(18, maxExtent * 0.42));
+      shadowGrad.setAttribute('x1', mx.toFixed(1));
+      shadowGrad.setAttribute('y1', my.toFixed(1));
+      shadowGrad.setAttribute('x2', (mx - nx * shadowSpan).toFixed(1));
+      shadowGrad.setAttribute('y2', (my - ny * shadowSpan).toFixed(1));
+
+      // Cylindrical glossy paper back polygon (aligned perpendicular to crease along flap)
+      flapEl.setAttribute(
+        'points',
+        reflected.map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join(' ')
+      );
+      const gradLen = Math.max(24, maxExtent);
+      flapGrad.setAttribute('x1', mx.toFixed(1));
+      flapGrad.setAttribute('y1', my.toFixed(1));
+      flapGrad.setAttribute('x2', (mx + nx * gradLen).toFixed(1));
+      flapGrad.setAttribute('y2', (my + ny * gradLen).toFixed(1));
+
+      if (creasePts.length >= 2) {
+        creaseEl.setAttribute('x1', creasePts[0][0].toFixed(1));
+        creaseEl.setAttribute('y1', creasePts[0][1].toFixed(1));
+        creaseEl.setAttribute('x2', creasePts[creasePts.length - 1][0].toFixed(1));
+        creaseEl.setAttribute('y2', creasePts[creasePts.length - 1][1].toFixed(1));
+        creaseEl.style.opacity = '1';
+      } else {
+        creaseEl.style.opacity = '0';
       }
     };
-    rafRef.current = window.requestAnimationFrame(step);
+
+    const tick = (now: number) => {
+      p.rafId = window.requestAnimationFrame(tick);
+      const dt = Math.min(0.05, Math.max(0.001, (now - p.lastTime) / 1000));
+      p.lastTime = now;
+
+      // Exponential critically-damped follow: super snappy while dragging, silky glide on release/hover
+      const stiffness = p.dragging ? 24 : p.turning ? 10.5 : 13;
+      const alpha = 1 - Math.exp(-stiffness * dt);
+      p.currX += (p.targetX - p.currX) * alpha;
+      p.currY += (p.targetY - p.currY) * alpha;
+
+      // Finish page turn once remaining polygon has completely peeled off the card
+      if (p.turning) {
+        const dx = p.targetX - p.currX;
+        const dy = p.targetY - p.currY;
+        const vx = p.currX - CARD_W;
+        const vy = p.currY;
+        const dist = Math.hypot(vx, vy) || 1;
+        const nx = vx / dist;
+        const ny = vy / dist;
+        const mx = (CARD_W + p.currX) * 0.5;
+        const my = p.currY * 0.5;
+        const remaining = clipHalfPlaneNormal(CARD_RECT, mx, my, nx, ny, true);
+
+        if (remaining.length < 3 || Math.hypot(dx, dy) < 6) {
+          p.turning = false;
+          p.currX = CARD_W;
+          p.currY = 0;
+          p.targetX = p.hovering ? CARD_W - 58 : CARD_W;
+          p.targetY = p.hovering ? 52 : 0;
+          setFlipped((prev) => !prev);
+          applyGeometry(CARD_W, 0);
+          return;
+        }
+      } else if (!p.dragging && !p.hovering && Math.hypot(p.currX - CARD_W, p.currY) < 0.8) {
+        p.currX = CARD_W;
+        p.currY = 0;
+      }
+
+      applyGeometry(p.currX, p.currY);
+    };
+
+    p.rafId = window.requestAnimationFrame(tick);
+    return () => window.cancelAnimationFrame(p.rafId);
+  }, []);
+
+  const toCardCoords = (clientX: number, clientY: number): Pt => {
+    const rect = boxRef.current?.getBoundingClientRect();
+    if (!rect) return [CARD_W, 0];
+    const x = ((clientX - rect.left) / rect.width) * CARD_W;
+    const y = ((clientY - rect.top) / rect.height) * CARD_H;
+    return [x, y];
   };
 
-  const completePeelOff = (startPeel: number) => {
-    setPeelingOff(true);
-    animatePeelTo(startPeel, 1.02, Math.max(280, (1 - startPeel) * 520), () => {
-      setFlipped((prev) => !prev);
-      setPeel(0);
-      setPeelingOff(false);
-    });
+  const triggerFullTurn = (fromX: number, fromY: number) => {
+    const p = physRef.current;
+    p.turning = true;
+    // Follow user's natural pull direction: horizontal book-turn (left) or vertical peel-down (bottom)
+    const pullDown = fromY > (CARD_W - fromX) * 1.15;
+    if (pullDown) {
+      p.targetX = CARD_W * 0.35;
+      p.targetY = CARD_H * 2.25;
+    } else {
+      p.targetX = -CARD_W * 1.35;
+      p.targetY = Math.max(40, Math.min(CARD_H * 0.75, fromY * 1.15));
+    }
   };
 
-  const snapBack = (startPeel: number) => {
-    animatePeelTo(startPeel, 0, 260);
+  const onPointerMoveHover = (e: React.PointerEvent<HTMLDivElement>) => {
+    const p = physRef.current;
+    if (p.dragging || p.turning) return;
+    p.hovering = true;
+    const [cx, cy] = toCardCoords(e.clientX, e.clientY);
+    // Subtle textbook-style corner tracking near top-right while hovering
+    const nearX = Math.max(0, Math.min(1, (cx - CARD_W * 0.45) / (CARD_W * 0.55)));
+    const nearY = Math.max(0, Math.min(1, 1 - cy / (CARD_H * 0.55)));
+    const boost = nearX * nearY;
+    p.targetX = CARD_W - (48 + boost * 32);
+    p.targetY = 44 + boost * 28;
   };
-
-  const effectivePeel = dragging || peelingOff ? peel : hovering ? 0.16 : peel;
 
   const onPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (peelingOff) return;
-    window.cancelAnimationFrame(rafRef.current);
-    const initial = Math.max(peel, 0.16);
-    dragRef.current = { active: true, startX: e.clientX, startY: e.clientY, moved: 0, lastPeel: initial };
-    setDragging(true);
-    setPeel(initial);
+    const p = physRef.current;
+    if (p.turning) return;
+    const [cx, cy] = toCardCoords(e.clientX, e.clientY);
+    p.dragging = true;
+    p.startClientX = e.clientX;
+    p.startClientY = e.clientY;
+    p.moved = 0;
+    // Clamp initial grab so corner curls immediately under cursor
+    p.targetX = Math.min(CARD_W - 28, cx);
+    p.targetY = Math.max(24, cy);
     e.currentTarget.setPointerCapture(e.pointerId);
   };
 
   const onPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (!dragRef.current.active || !boxRef.current) return;
-    const rect = boxRef.current.getBoundingClientRect();
-    const dx = Math.max(0, rect.right - e.clientX);
-    const dy = Math.max(0, e.clientY - rect.top);
-    dragRef.current.moved = Math.hypot(e.clientX - dragRef.current.startX, e.clientY - dragRef.current.startY);
-    // Natural pull: diagonal at top-right starts Stage 1, pulling across/down glides through Stage 2 -> Stage 3
-    const raw = (dy * 0.92 + dx * 0.36) / rect.height;
-    const nextPeel = Math.max(0.08, Math.min(1, raw * 1.04));
-    dragRef.current.lastPeel = nextPeel;
-    setPeel(nextPeel);
+    const p = physRef.current;
+    if (!p.dragging) {
+      onPointerMoveHover(e);
+      return;
+    }
+    p.moved = Math.hypot(e.clientX - p.startClientX, e.clientY - p.startClientY);
+    const [cx, cy] = toCardCoords(e.clientX, e.clientY);
+    // Allow dragging freely across and past the left/bottom edges for a full smooth turn
+    p.targetX = Math.max(-CARD_W * 1.15, Math.min(CARD_W - 8, cx));
+    p.targetY = Math.max(8, Math.min(CARD_H * 1.95, cy));
   };
 
   const onPointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (!dragRef.current.active) return;
-    dragRef.current.active = false;
-    setDragging(false);
+    const p = physRef.current;
+    if (!p.dragging) return;
+    p.dragging = false;
     try {
       e.currentTarget.releasePointerCapture(e.pointerId);
     } catch {
       // ignore
     }
 
-    const p = dragRef.current.lastPeel;
-    // Past Stage 2 (both top corners loose) or quick tap -> smoothly peels all the way down off the bottom!
-    if (p >= 0.45 || dragRef.current.moved < 8) {
-      completePeelOff(p);
+    const dragDist = Math.hypot(CARD_W - p.targetX, p.targetY);
+    // Past ~38% of card diagonal OR quick tap -> complete smooth Turn.js page flip!
+    if (dragDist >= CARD_W * 0.58 || p.moved < 8) {
+      triggerFullTurn(p.targetX, p.targetY);
     } else {
-      snapBack(p);
+      // Silky spring back to flat (or gentle hover curl if cursor still inside)
+      p.targetX = p.hovering ? CARD_W - 54 : CARD_W;
+      p.targetY = p.hovering ? 48 : 0;
     }
   };
-
-  // 3-Stage Natural Sticker Peel Geometry:
-  // Stage 1 (0 -> 0.32): Peel top-right corner cleanly
-  // Stage 2 (0.32 -> 0.56): Crease spreads across BOTH top corners (whole top edge lifts up!)
-  // Stage 3 (0.56 -> 1.0): Horizontal fold pulls smoothly straight DOWN off the bottom edge!
-  const p = Math.max(0, Math.min(1, effectivePeel));
-  let creaseA: Pt = [100, 0];
-  let creaseB: Pt = [100, 0];
-
-  if (p > 0.005) {
-    if (p <= 0.32) {
-      const t = p / 0.32;
-      creaseA = [100 - 54 * t, 0];
-      creaseB = [100, 38 * t];
-    } else if (p <= 0.56) {
-      const u = (p - 0.32) / 0.24;
-      const t = u * u * (3 - 2 * u); // smoothstep transition from corner to both edges
-      const ax = 46 * (1 - t);
-      const ay = 26 * Math.max(0, (t - 0.35) / 0.65);
-      creaseA = [ax, ay];
-      creaseB = [100, 38 - 6 * t]; // settles cleanly to ~32% on right while left reaches ~26%
-    } else {
-      const t = (p - 0.56) / 0.44;
-      creaseA = [0, 26 + 74 * t];
-      creaseB = [100, 32 + 68 * t];
-    }
-  }
-
-  // Remaining un-peeled sticker (below crease A->B) & peeled-back flap (above crease A->B, reflected across A->B)
-  const remainingPoly = p <= 0.005 ? CARD_RECT : p >= 0.995 ? [] : clipPolyHalfPlane(CARD_RECT, creaseA, creaseB, true);
-  const peeledPoly = p <= 0.005 || p >= 0.995 ? [] : clipPolyHalfPlane(CARD_RECT, creaseA, creaseB, false);
-  const reflectedFlap = peeledPoly.map((pt) => reflectPointAcrossLine(pt, creaseA, creaseB));
-
-  const clipPoly =
-    p <= 0.005
-      ? 'none'
-      : remainingPoly.length < 3
-        ? 'polygon(0% 100%, 0% 100%, 0% 100%)'
-        : `polygon(${remainingPoly.map(([x, y]) => `${x.toFixed(2)}% ${y.toFixed(2)}%`).join(', ')})`;
-
-  const flapPoints =
-    reflectedFlap.length >= 3
-      ? reflectedFlap.map(([x, y]) => `${x.toFixed(2)},${y.toFixed(2)}`).join(' ')
-      : '';
 
   const renderFace = (isAlt: boolean) => {
     if (!isAlt) {
@@ -251,10 +386,21 @@ const PagePeelPhoto: React.FC<PagePeelPhotoProps> = ({ member, isVi }) => {
     <div className="space-y-2">
       <div
         ref={boxRef}
-        onMouseEnter={() => setHovering(true)}
-        onMouseLeave={() => {
-          setHovering(false);
-          if (!dragRef.current.active && !peelingOff) setPeel(0);
+        onPointerEnter={() => {
+          const p = physRef.current;
+          p.hovering = true;
+          if (!p.dragging && !p.turning) {
+            p.targetX = CARD_W - 56;
+            p.targetY = 50;
+          }
+        }}
+        onPointerLeave={() => {
+          const p = physRef.current;
+          p.hovering = false;
+          if (!p.dragging && !p.turning) {
+            p.targetX = CARD_W;
+            p.targetY = 0;
+          }
         }}
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
@@ -262,7 +408,7 @@ const PagePeelPhoto: React.FC<PagePeelPhotoProps> = ({ member, isVi }) => {
         onPointerCancel={onPointerUp}
         className="relative w-full max-w-[300px] aspect-[4/5] mx-auto rounded-2xl border select-none touch-none cursor-grab active:cursor-grabbing"
         style={{ borderColor: 'var(--line-strong)', boxShadow: 'var(--shadow-2)' }}
-        title={isVi ? 'Bóc góc phải trên, mở 2 đầu rồi kéo thẳng xuống' : 'Peel corner, lift top edge, then pull straight down'}
+        title={isVi ? 'Rê chuột vào góc trên-phải và kéo để lật ảnh như trang sách' : 'Hover top-right corner and drag to flip like a book page'}
       >
         {/* Clipped photo layers inside rounded frame */}
         <div className="absolute inset-0 rounded-2xl overflow-hidden">
@@ -271,68 +417,92 @@ const PagePeelPhoto: React.FC<PagePeelPhotoProps> = ({ member, isVi }) => {
 
           {/* Subtle badge peeking on the next photo underneath */}
           <div
-            className="absolute top-2.5 right-2.5 px-2 py-0.5 rounded-full font-mono text-[10px] font-bold pointer-events-none"
+            ref={badgeRef}
+            className="absolute top-2.5 right-2.5 px-2 py-0.5 rounded-full font-mono text-[10px] font-bold pointer-events-none transition-opacity duration-200"
             style={{
               background: 'rgba(2, 18, 47, 0.72)',
               color: '#f0ecdd',
-              opacity: effectivePeel > 0.08 ? 1 : 0,
-              transition: 'opacity 180ms',
+              opacity: 0,
             }}
           >
             {flipped ? '1/2' : '2/2'}
           </div>
 
-          {/* Top Sticker Layer: Active photo with 3-stage peel clip-path */}
-          <div
-            className="absolute inset-0"
-            style={{
-              clipPath: clipPoly,
-              WebkitClipPath: clipPoly,
-              transition: dragging || peelingOff ? 'none' : 'clip-path 260ms cubic-bezier(0.22, 1, 0.36, 1)',
-            }}
-          >
+          {/* Top Page Layer: 120fps direct-DOM polygon clip-path */}
+          <div ref={topLayerRef} className="absolute inset-0 will-change-[clip-path]">
             {renderFace(flipped)}
           </div>
         </div>
 
-        {/* Mathematically exact glossy peeled sticker backing (Stage 1 corner -> Stage 2 both top corners -> Stage 3 roll down) */}
-        {flapPoints && (
-          <svg
-            aria-hidden="true"
-            viewBox="0 0 100 100"
-            preserveAspectRatio="none"
-            className="pointer-events-none absolute inset-0 w-full h-full overflow-visible"
-            style={{
-              opacity: Math.max(0, 1 - Math.max(0, effectivePeel - 0.9) / 0.12),
-              filter: 'drop-shadow(0px 8px 10px rgba(2, 12, 30, 0.4))',
-            }}
-          >
-            <defs>
-              <linearGradient id={`f3-sticker-back-${member.id}`} x1="50%" y1="0%" x2="50%" y2="100%">
-                <stop offset="0%" stopColor="#cbd5e1" />
-                <stop offset="22%" stopColor="#ffffff" />
-                <stop offset="56%" stopColor="#f1f5f9" />
-                <stop offset="85%" stopColor="#e2e8f0" />
-                <stop offset="100%" stopColor="#94a3b8" />
-              </linearGradient>
-            </defs>
-            <polygon points={flapPoints} fill={`url(#f3-sticker-back-${member.id})`} />
-            <line
-              x1={creaseA[0]}
-              y1={creaseA[1]}
-              x2={creaseB[0]}
-              y2={creaseB[1]}
-              stroke="rgba(15, 23, 42, 0.24)"
-              strokeWidth="0.7"
-            />
-          </svg>
-        )}
+        {/* True 4:5 Isometric Page-Curl SVG (under-page cast shadow + cylindrical glossy paper back) */}
+        <svg
+          ref={svgRef}
+          aria-hidden="true"
+          viewBox={`0 0 ${CARD_W} ${CARD_H}`}
+          className="pointer-events-none absolute inset-0 w-full h-full overflow-visible"
+          style={{ opacity: 0 }}
+        >
+          <defs>
+            <clipPath id={`f3-card-clip-${member.id}`}>
+              <rect x="0" y="0" width={CARD_W} height={CARD_H} rx="16" ry="16" />
+            </clipPath>
+            <linearGradient
+              ref={shadowGradRef}
+              id={`f3-under-shadow-${member.id}`}
+              gradientUnits="userSpaceOnUse"
+              x1="0"
+              y1="0"
+              x2="1"
+              y2="1"
+            >
+              <stop offset="0%" stopColor="rgba(2, 12, 30, 0.48)" />
+              <stop offset="35%" stopColor="rgba(2, 12, 30, 0.18)" />
+              <stop offset="100%" stopColor="rgba(2, 12, 30, 0)" />
+            </linearGradient>
+            <linearGradient
+              ref={flapGradRef}
+              id={`f3-page-back-${member.id}`}
+              gradientUnits="userSpaceOnUse"
+              x1="0"
+              y1="0"
+              x2="1"
+              y2="1"
+            >
+              <stop offset="0%" stopColor="#b8c4d4" />
+              <stop offset="10%" stopColor="#ffffff" />
+              <stop offset="36%" stopColor="#f8fafc" />
+              <stop offset="76%" stopColor="#e6edf5" />
+              <stop offset="100%" stopColor="#cbd5e1" />
+            </linearGradient>
+          </defs>
+
+          {/* Soft cast shadow onto underneath photo along the fold */}
+          <polygon
+            ref={underShadowRef}
+            clipPath={`url(#f3-card-clip-${member.id})`}
+            fill={`url(#f3-under-shadow-${member.id})`}
+          />
+
+          {/* Folded glossy paper back with realistic drop shadow */}
+          <polygon
+            ref={flapPolyRef}
+            fill={`url(#f3-page-back-${member.id})`}
+            style={{ filter: 'drop-shadow(-3px 6px 9px rgba(2, 12, 30, 0.34))' }}
+          />
+
+          {/* Crisp subtle crease highlight */}
+          <line
+            ref={creaseLineRef}
+            stroke="rgba(15, 23, 42, 0.18)"
+            strokeWidth="1.2"
+          />
+        </svg>
       </div>
 
       <p className="m-0 font-mono text-[11px]" style={{ color: 'var(--fg-faint)' }}>
         {isVi
-          ? `Ảnh ${flipped ? '2/2' : '1/2'} · Bóc góc trên rồi kéo thẳng xuống để mở hết ảnh`
-          : `Photo ${flipped ? '2/2' : '1/2'} · Peel top corner then pull straight down`}
+          ? `Ảnh ${flipped ? '2/2' : '1/2'} · Rê góc trên-phải & kéo mượt để lật ảnh như trang sách`
+          : `Photo ${flipped ? '2/2' : '1/2'} · Drag top-right corner smoothly to flip like a book page`}
       </p>
     </div>
   );

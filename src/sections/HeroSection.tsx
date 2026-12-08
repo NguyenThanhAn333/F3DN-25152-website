@@ -1,11 +1,51 @@
-import React from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { motion } from 'motion/react';
 import { ASSET_BASE } from '../data/content';
 import { useAppStore } from '../store/appStore';
 import { LangRoll } from '../ui/LangRoll';
 
 export const HeroSection: React.FC = () => {
-  const { content, navigate } = useAppStore();
+  const { content, lang, navigate } = useAppStore();
+  const [ctaState, setCtaState] = useState<'idle' | 'go'>('idle');
+  const btnRef = useRef<HTMLButtonElement>(null);
+  const magRef = useRef<HTMLDivElement>(null);
+  const txtRef = useRef<HTMLSpanElement>(null);
+  const orbRef = useRef<HTMLSpanElement>(null);
+  const timerRef = useRef<number>(0);
+
+  useEffect(() => () => window.clearTimeout(timerRef.current), []);
+
+  const onMagMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const btn = btnRef.current;
+    const mag = magRef.current;
+    const txt = txtRef.current;
+    const orb = orbRef.current;
+    if (!btn || !mag || !txt || !orb) return;
+    const r = btn.getBoundingClientRect();
+    const dx = e.clientX - (r.left + r.width / 2);
+    const dy = e.clientY - (r.top + r.height / 2);
+    const p = Math.max(0, 1 - Math.hypot(dx, dy) / 240);
+    mag.style.translate = `${(dx * 0.12 * p).toFixed(1)}px ${(dy * 0.22 * p).toFixed(1)}px`;
+    txt.style.translate = `${(dx * 0.05 * p).toFixed(1)}px ${(dy * 0.08 * p).toFixed(1)}px`;
+    orb.style.translate = `${(dx * 0.1 * p).toFixed(1)}px ${(dy * 0.14 * p).toFixed(1)}px`;
+  };
+
+  const onMagLeave = () => {
+    if (magRef.current) magRef.current.style.translate = '0px 0px';
+    if (txtRef.current) txtRef.current.style.translate = '0px 0px';
+    if (orbRef.current) orbRef.current.style.translate = '0px 0px';
+  };
+
+  const onPrimaryClick = () => {
+    window.clearTimeout(timerRef.current);
+    setCtaState('idle');
+    window.requestAnimationFrame(() => {
+      setCtaState('go');
+      navigate('home', 'about');
+      timerRef.current = window.setTimeout(() => setCtaState('idle'), 1600);
+    });
+  };
 
   return (
     <section
@@ -149,18 +189,45 @@ export const HeroSection: React.FC = () => {
           transition={{ duration: 0.65, delay: 0.24, ease: [0.16, 1, 0.3, 1] }}
           className="flex flex-wrap items-center justify-center gap-3 mt-3"
         >
-          <button
-            type="button"
-            onClick={() => navigate('home', 'about')}
-            className="f3-btn f3-btn-primary"
-            style={{ background: '#f0ecdd', color: '#02122f' }}
+          <div
+            className="f3-u002"
+            data-state={ctaState}
+            onPointerMove={onMagMove}
+            onPointerLeave={onMagLeave}
           >
-            <LangRoll index={2}>{content.hero.ctaPrimary}</LangRoll>
-          </button>
+            <span className="f3-u002-glow" aria-hidden="true" />
+            <div ref={magRef} className="f3-u002-mag">
+              <button
+                ref={btnRef}
+                type="button"
+                onClick={onPrimaryClick}
+                className="f3-u002-btn"
+              >
+                <span className="f3-u002-fill" aria-hidden="true" />
+                <span ref={txtRef} className="f3-u002-txt">
+                  <span>
+                    <LangRoll index={2}>{content.hero.ctaPrimary}</LangRoll>
+                  </span>
+                  <span aria-hidden="true">
+                    {lang === 'Vietnamese' ? 'Cùng khám phá!' : "Let's explore!"}
+                  </span>
+                </span>
+                <span ref={orbRef} className="f3-u002-orb" aria-hidden="true">
+                  <svg viewBox="0 0 24 24">
+                    <path d="M5 12h13M13 6l6 6-6 6" />
+                  </svg>
+                  <svg viewBox="0 0 24 24">
+                    <path d="M5 12h13M13 6l6 6-6 6" />
+                  </svg>
+                </span>
+              </button>
+            </div>
+          </div>
+
           <button
             type="button"
             onClick={() => navigate('home', 'achievements')}
-            className="f3-btn"
+            className="f3-btn h-[54px] px-6"
             style={{
               background: 'rgba(35, 53, 77, 0.62)',
               color: '#f0ecdd',

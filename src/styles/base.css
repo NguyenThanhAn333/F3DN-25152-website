@@ -593,6 +593,180 @@ html[data-lang-phase] :is(.f3-btn, label, .f3-eyebrow, .f3-u041-t, button > span
   }
 }
 
+/* Lucian #002 Magnetic Liquid-Fill Expanding Orb CTA (Hero primary button) */
+.f3-u002 {
+  --u002-bg: #f0ecdd;
+  --u002-fg: #02122f;
+  --u002-blob: linear-gradient(135deg, #7b61ff, #3b82f6 58%, #1fb89a);
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  padding: 6px;
+}
+
+.f3-u002-glow {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 240px;
+  height: 76px;
+  margin: -38px 0 0 -120px;
+  border-radius: 50%;
+  background: var(--u002-blob);
+  filter: blur(28px);
+  opacity: 0;
+  z-index: 0;
+  pointer-events: none;
+  transition: opacity 600ms var(--ease-ux);
+}
+
+.f3-u002:hover .f3-u002-glow {
+  opacity: 0.5;
+}
+
+.f3-u002-mag {
+  position: relative;
+  z-index: 1;
+  transition: translate 900ms var(--ease-spring);
+}
+
+.f3-u002-btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 14px;
+  height: 54px;
+  padding: 0 6px 0 24px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--u002-bg);
+  color: var(--u002-fg);
+  overflow: hidden;
+  isolation: isolate;
+  cursor: pointer;
+  box-shadow:
+    0 20px 36px -20px rgba(2, 12, 36, 0.72),
+    0 0 0 1px rgba(240, 236, 221, 0.25);
+  transition:
+    transform 600ms var(--ease-spring),
+    box-shadow 600ms var(--ease-ux);
+}
+
+.f3-u002-btn:hover {
+  box-shadow:
+    0 24px 44px -18px rgba(91, 72, 255, 0.72),
+    0 0 0 1px transparent;
+}
+
+.f3-u002-btn:active {
+  transform: scale(0.96);
+}
+
+.f3-u002-fill {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: var(--u002-blob);
+  clip-path: circle(21px at calc(100% - 27px) 50%);
+  transition: clip-path 780ms var(--ease-ux);
+}
+
+.f3-u002-btn:hover .f3-u002-fill,
+.f3-u002-btn:focus-visible .f3-u002-fill {
+  clip-path: circle(165% at calc(100% - 27px) 50%);
+}
+
+.f3-u002-txt {
+  position: relative;
+  overflow: hidden;
+  padding: 4px 0;
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: -0.015em;
+  white-space: nowrap;
+  transition:
+    translate 700ms var(--ease-spring),
+    color 460ms var(--ease-ux);
+}
+
+.f3-u002-btn:hover .f3-u002-txt,
+.f3-u002-btn:focus-visible .f3-u002-txt {
+  color: #ffffff;
+}
+
+.f3-u002-txt > span {
+  display: block;
+  transition:
+    transform 560ms var(--ease-spring),
+    opacity 320ms var(--ease-ux);
+}
+
+.f3-u002-txt > span + span {
+  position: absolute;
+  left: 0;
+  top: 4px;
+  transform: translateY(130%);
+  opacity: 0;
+}
+
+.f3-u002[data-state='go'] .f3-u002-txt > span:first-child {
+  transform: translateY(-130%);
+  opacity: 0;
+}
+
+.f3-u002[data-state='go'] .f3-u002-txt > span + span {
+  transform: none;
+  opacity: 1;
+}
+
+.f3-u002-orb {
+  position: relative;
+  width: 42px;
+  height: 42px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  color: #ffffff;
+  overflow: hidden;
+  flex: none;
+  transition: translate 700ms var(--ease-spring);
+}
+
+.f3-u002-orb svg {
+  position: absolute;
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.3;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.f3-u002-orb svg:last-child {
+  transform: translateX(-42px);
+}
+
+.f3-u002[data-state='go'] .f3-u002-orb svg:first-child {
+  animation: f3-u002-out 520ms var(--ease-ux) forwards;
+}
+
+.f3-u002[data-state='go'] .f3-u002-orb svg:last-child {
+  animation: f3-u002-in 580ms var(--ease-spring) 240ms forwards;
+}
+
+@keyframes f3-u002-out {
+  to {
+    transform: translateX(42px);
+  }
+}
+
+@keyframes f3-u002-in {
+  to {
+    transform: none;
+  }
+}
+
 /* Lucian #041 Centered Bottom Floating Navigation Bar (Mobile-style) */
 .f3-u041 {
   --x: 42px;

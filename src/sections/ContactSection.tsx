@@ -1,10 +1,11 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { motion } from 'motion/react';
 import { ASSET_BASE } from '../data/content';
 import { useAppStore } from '../store/appStore';
 import { Reveal } from '../ui/Reveal';
 
 export const ContactSection: React.FC = () => {
-  const { content, lang, pushToast } = useAppStore();
+  const { content, lang, pushToast, user } = useAppStore();
   const c = content.contact;
   const isVi = lang === 'Vietnamese';
 
@@ -37,6 +38,20 @@ export const ContactSection: React.FC = () => {
   const timerRef = useRef<number>(0);
   const cmdRef = useRef<HTMLSpanElement>(null);
 
+  // Direct Contact Form State
+  const [senderName, setSenderName] = useState('');
+  const [senderEmail, setSenderEmail] = useState('');
+  const [message, setMessage] = useState('');
+  const [sending, setSending] = useState(false);
+  const [sentDone, setSentDone] = useState(false);
+  const [formErr, setFormErr] = useState('');
+
+  useEffect(() => {
+    if (user) {
+      setSenderName((prev) => prev || user.displayName || user.username);
+    }
+  }, [user]);
+
   const activeItem = copyItems[tabIdx] ?? copyItems[0];
 
   const handleSelectTab = (idx: number) => {
@@ -66,6 +81,84 @@ export const ContactSection: React.FC = () => {
     });
   };
 
+  const buildGmailComposeUrl = () => {
+    const subject = isVi
+      ? `[Liên hệ F3DN] Tin nhắn từ ${senderName.trim() || 'Khách truy cập'}`
+      : `[F3DN Contact] Message from ${senderName.trim() || 'Visitor'}`;
+    const body = [
+      `${isVi ? 'Họ và tên' : 'Name'}: ${senderName.trim() || '-'}`,
+      `Email: ${senderEmail.trim() || '-'}`,
+      '',
+      message.trim(),
+    ].join('\n');
+    return `https://mail.google.com/mail/?view=cm&fs=1&to=${encodeURIComponent(c.email)}&su=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+  };
+
+  const handleSubmitForm = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setFormErr('');
+
+    const cleanName = senderName.trim();
+    const cleanEmail = senderEmail.trim();
+    const cleanMsg = message.trim();
+
+    if (cleanName.length < 2) {
+      setFormErr(isVi ? 'Vui lòng nhập họ và tên của bạn.' : 'Please enter your name.');
+      return;
+    }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(cleanEmail)) {
+      setFormErr(isVi ? 'Vui lòng nhập địa chỉ email hợp lệ.' : 'Please enter a valid email address.');
+      return;
+    }
+    if (cleanMsg.length < 6) {
+      setFormErr(isVi ? 'Vui lòng nhập nội dung tin nhắn (ít nhất 6 ký tự).' : 'Please enter a message (at least 6 characters).');
+      return;
+    }
+
+    setSending(true);
+    try {
+      const res = await fetch(`https://formsubmit.co/ajax/${encodeURIComponent(c.email)}`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Accept: 'application/json',
+        },
+        body: JSON.stringify({
+          name: cleanName,
+          email: cleanEmail,
+          _replyto: cleanEmail,
+          _subject: `[F3DN Website] Liên hệ mới từ ${cleanName}`,
+          _template: 'table',
+          message: cleanMsg,
+        }),
+      });
+
+      if (!res.ok) throw new Error('FormSubmit failed');
+
+      setSentDone(true);
+      setMessage('');
+      pushToast({
+        type: 'success',
+        title: isVi ? 'Đã gửi tin nhắn tới F3DN!' : 'Message sent to F3DN!',
+        message: isVi
+          ? `Nội dung của bạn đã được chuyển tới ${c.email}.`
+          : `Your message has been sent to ${c.email}.`,
+      });
+    } catch {
+      // Fallback: open pre-filled Gmail compose window so the user never loses their message
+      window.open(buildGmailComposeUrl(), '_blank', 'noopener,noreferrer');
+      pushToast({
+        type: 'info',
+        title: isVi ? 'Đã mở sẵn hộp thư Gmail' : 'Opened pre-filled Gmail',
+        message: isVi
+          ? 'Thông tin của bạn đã được điền sẵn — chỉ cần bấm Gửi!'
+          : 'Your details are pre-filled — just hit Send!',
+      });
+    } finally {
+      setSending(false);
+    }
+  };
+
   const socials = [
     { name: 'YouTube', url: c.youtube, icon: `${ASSET_BASE}/Contact%20us/Youtube%20logo.png` },
     { name: 'Facebook', url: c.facebook, icon: `${ASSET_BASE}/Contact%20us/Facebook%20logo.png` },
@@ -79,117 +172,300 @@ export const ContactSection: React.FC = () => {
       className="py-20 sm:py-28 border-t"
       style={{ borderColor: 'var(--line)' }}
     >
-      <div className="f3-container">
+      <div className="f3-container max-w-6xl">
         <div className="f3-stage-panel space-y-10">
-        <Reveal className="text-center space-y-2">
-          <p className="f3-eyebrow m-0">{content.nav.contact}</p>
-          <h2 className="f3-display m-0" style={{ fontSize: 'var(--text-3xl)' }}>
-            {c.title}
-          </h2>
-        </Reveal>
+          <Reveal className="text-center space-y-2">
+            <p className="f3-eyebrow m-0">{content.nav.contact}</p>
+            <h2 className="f3-display m-0" style={{ fontSize: 'var(--text-3xl)' }}>
+              {c.title}
+            </h2>
+            <p className="text-sm sm:text-base m-0 max-w-xl mx-auto" style={{ color: 'var(--fg-muted)' }}>
+              {isVi
+                ? 'Điền nhanh biểu mẫu bên dưới để gửi trực tiếp tới hộp thư của đội F3DN — không cần mở ứng dụng mail.'
+                : 'Fill out the quick form below to send a message straight to Team F3DN without composing an email manually.'}
+            </p>
+          </Reveal>
 
-        <div className="max-w-3xl mx-auto space-y-5">
-          {/* Lucian #008 Animated Quick Copy Box */}
-          <Reveal delay={0.05}>
-            <div className={`f3-u008 ${copied ? 'is-copied' : ''}`}>
-              <div className="f3-u008-tabs" role="tablist" aria-label="Quick copy contact info">
-                {copyItems.map((item, idx) => (
-                  <button
-                    key={item.id}
-                    type="button"
-                    role="tab"
-                    aria-selected={tabIdx === idx}
-                    className="f3-u008-tab"
-                    onClick={() => handleSelectTab(idx)}
-                  >
-                    {item.tab}
-                  </button>
-                ))}
-              </div>
-
-              <div className="f3-u008-box">
-                <img
-                  src={activeItem.icon}
-                  alt={activeItem.tab}
-                  className="w-12 h-12 rounded-full object-cover border shrink-0"
-                  style={{ borderColor: 'var(--line-strong)' }}
+          {/* 2-Column Layout: Left Direct Contact Form + Right Quick Copy & Address */}
+          <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,0.85fr)] gap-6 lg:gap-8 items-start">
+            {/* Direct Mail Form (Google-Form Style Card) */}
+            <Reveal delay={0.04}>
+              <div
+                className="rounded-3xl p-6 sm:p-7 border relative overflow-hidden"
+                style={{
+                  background: 'var(--bg-raised)',
+                  borderColor: 'var(--line-strong)',
+                  boxShadow: 'var(--shadow-2)',
+                }}
+              >
+                {/* Top accent bar */}
+                <div
+                  aria-hidden="true"
+                  className="absolute inset-x-0 top-0 h-1"
+                  style={{ background: 'linear-gradient(90deg, #7b61ff, #3b82f6 55%, #1fb89a)' }}
                 />
 
-                <code className="f3-u008-code">
-                  <span ref={cmdRef} className="inline-block">
-                    {activeItem.value}
-                  </span>
-                </code>
+                {sentDone ? (
+                  <motion.div
+                    initial={{ opacity: 0, scale: 0.96 }}
+                    animate={{ opacity: 1, scale: 1 }}
+                    className="py-10 text-center space-y-4"
+                  >
+                    <div
+                      className="w-14 h-14 mx-auto rounded-full border grid place-items-center text-2xl"
+                      style={{
+                        background: 'rgba(125, 211, 176, 0.16)',
+                        borderColor: 'var(--green)',
+                        color: 'var(--green)',
+                      }}
+                    >
+                      ✓
+                    </div>
+                    <div className="space-y-1.5">
+                      <h3 className="f3-display text-3xl m-0" style={{ color: 'var(--fg)' }}>
+                        {isVi ? 'Gửi thành công!' : 'Message Sent!'}
+                      </h3>
+                      <p className="text-sm m-0 max-w-md mx-auto" style={{ color: 'var(--fg-muted)' }}>
+                        {isVi
+                          ? `Cảm ơn ${senderName || 'bạn'}! Tin nhắn đã được chuyển tới ${c.email}. Đội F3DN sẽ phản hồi sớm nhất.`
+                          : `Thank you ${senderName || ''}! Your message was delivered to ${c.email}. Team F3DN will reply soon.`}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setSentDone(false)}
+                      className="f3-btn f3-btn-line text-xs px-5 py-2.5"
+                    >
+                      {isVi ? 'Gửi thêm tin nhắn khác' : 'Send another message'}
+                    </button>
+                  </motion.div>
+                ) : (
+                  <form onSubmit={handleSubmitForm} className="space-y-4" noValidate>
+                    <div className="flex items-center justify-between gap-2 pb-2 border-b" style={{ borderColor: 'var(--line)' }}>
+                      <div>
+                        <p className="f3-eyebrow m-0 text-[10px]">
+                          {isVi ? 'BIỂU MẪU GỬI MAIL TRỰC TIẾP' : 'DIRECT MESSAGE FORM'}
+                        </p>
+                        <h3 className="f3-display text-2xl m-0 mt-0.5" style={{ color: 'var(--fg)' }}>
+                          {isVi ? 'Gửi lời nhắn tới F3DN' : 'Send a Message to F3DN'}
+                        </h3>
+                      </div>
+                      <span
+                        className="px-2.5 py-1 rounded-full font-mono text-[10px] border hidden sm:inline-block"
+                        style={{ background: 'var(--accent-soft)', borderColor: 'var(--line)', color: 'var(--fg-muted)' }}
+                      >
+                        → {c.email}
+                      </span>
+                    </div>
 
-                <button
-                  type="button"
-                  onClick={handleCopy}
-                  className="f3-u008-btn"
-                  aria-label={isVi ? 'Sao chép thông tin' : 'Copy contact info'}
-                >
-                  <svg className="f3-u008-cp" viewBox="0 0 24 24" aria-hidden="true">
-                    <rect x="8.5" y="8.5" width="11" height="11" rx="2.5" />
-                    <path d="M15.5 8.5V6.5a2 2 0 0 0-2-2h-7a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h2" />
-                  </svg>
-                  <svg className="f3-u008-ok" viewBox="0 0 24 24" aria-hidden="true">
-                    <path d="M5.5 12.5l4.2 4.2L18.5 8" />
-                  </svg>
-                </button>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                      <label className="block space-y-1.5">
+                        <span className="text-xs font-semibold block" style={{ color: 'var(--fg)' }}>
+                          {isVi ? 'Họ và tên *' : 'Your Name *'}
+                        </span>
+                        <input
+                          type="text"
+                          required
+                          value={senderName}
+                          onChange={(e) => setSenderName(e.target.value)}
+                          placeholder={isVi ? 'Nguyễn Văn A' : 'Jane Doe'}
+                          className="w-full px-4 py-2.5 rounded-xl border text-sm outline-none transition focus:border-[var(--accent)]"
+                          style={{
+                            background: 'var(--bg-high)',
+                            borderColor: 'var(--line-strong)',
+                            color: 'var(--fg)',
+                          }}
+                        />
+                      </label>
 
-                <span className="f3-u008-tip" role="status">
-                  {copied ? (isVi ? 'Đã sao chép' : 'Copied') : ''}
-                </span>
+                      <label className="block space-y-1.5">
+                        <span className="text-xs font-semibold block" style={{ color: 'var(--fg)' }}>
+                          {isVi ? 'Email của bạn *' : 'Your Email *'}
+                        </span>
+                        <input
+                          type="email"
+                          required
+                          value={senderEmail}
+                          onChange={(e) => setSenderEmail(e.target.value)}
+                          placeholder="you@example.com"
+                          className="w-full px-4 py-2.5 rounded-xl border text-sm outline-none transition focus:border-[var(--accent)]"
+                          style={{
+                            background: 'var(--bg-high)',
+                            borderColor: 'var(--line-strong)',
+                            color: 'var(--fg)',
+                          }}
+                        />
+                      </label>
+                    </div>
+
+                    <label className="block space-y-1.5">
+                      <span className="text-xs font-semibold block" style={{ color: 'var(--fg)' }}>
+                        {isVi ? 'Nội dung tin nhắn *' : 'Message *'}
+                      </span>
+                      <textarea
+                        required
+                        rows={4}
+                        value={message}
+                        onChange={(e) => setMessage(e.target.value)}
+                        placeholder={
+                          isVi
+                            ? 'Nhập câu hỏi, lời mời hợp tác, tài trợ hoặc giao lưu Robotics cùng đội F3DN #25152...'
+                            : 'Write your question, sponsorship inquiry, outreach request, or robotics collaboration note...'
+                        }
+                        className="w-full px-4 py-3 rounded-xl border text-sm outline-none resize-y transition focus:border-[var(--accent)]"
+                        style={{
+                          background: 'var(--bg-high)',
+                          borderColor: 'var(--line-strong)',
+                          color: 'var(--fg)',
+                        }}
+                      />
+                    </label>
+
+                    {formErr && (
+                      <p className="m-0 text-xs font-medium" style={{ color: 'var(--danger)' }}>
+                        {formErr}
+                      </p>
+                    )}
+
+                    <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+                      <button
+                        type="submit"
+                        disabled={sending}
+                        className="f3-btn f3-btn-primary px-6 py-2.5 text-sm disabled:opacity-60"
+                      >
+                        {sending
+                          ? isVi
+                            ? 'Đang gửi tới F3DN...'
+                            : 'Sending...'
+                          : isVi
+                            ? 'Gửi tới mail F3DN →'
+                            : 'Send to F3DN Mail →'}
+                      </button>
+
+                      <a
+                        href={buildGmailComposeUrl()}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="font-mono text-xs underline underline-offset-4 hover:opacity-80"
+                        style={{ color: 'var(--fg-faint)' }}
+                      >
+                        {isVi ? 'Hoặc mở sẵn bằng Gmail ↗' : 'Or open pre-filled in Gmail ↗'}
+                      </a>
+                    </div>
+                  </form>
+                )}
               </div>
+            </Reveal>
+
+            {/* Right Column: Quick Copy Box + Address Map */}
+            <div className="space-y-5">
+              {/* Lucian #008 Animated Quick Copy Box */}
+              <Reveal delay={0.08}>
+                <div className={`f3-u008 ${copied ? 'is-copied' : ''}`}>
+                  <div className="f3-u008-tabs" role="tablist" aria-label="Quick copy contact info">
+                    {copyItems.map((item, idx) => (
+                      <button
+                        key={item.id}
+                        type="button"
+                        role="tab"
+                        aria-selected={tabIdx === idx}
+                        className="f3-u008-tab"
+                        onClick={() => handleSelectTab(idx)}
+                      >
+                        {item.tab}
+                      </button>
+                    ))}
+                  </div>
+
+                  <div className="f3-u008-box">
+                    <img
+                      src={activeItem.icon}
+                      alt={activeItem.tab}
+                      className="w-11 h-11 rounded-full object-cover border shrink-0"
+                      style={{ borderColor: 'var(--line-strong)' }}
+                    />
+
+                    <code className="f3-u008-code">
+                      <span ref={cmdRef} className="inline-block">
+                        {activeItem.value}
+                      </span>
+                    </code>
+
+                    <button
+                      type="button"
+                      onClick={handleCopy}
+                      className="f3-u008-btn"
+                      aria-label={isVi ? 'Sao chép thông tin' : 'Copy contact info'}
+                    >
+                      <svg className="f3-u008-cp" viewBox="0 0 24 24" aria-hidden="true">
+                        <rect x="8.5" y="8.5" width="11" height="11" rx="2.5" />
+                        <path d="M15.5 8.5V6.5a2 2 0 0 0-2-2h-7a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h2" />
+                      </svg>
+                      <svg className="f3-u008-ok" viewBox="0 0 24 24" aria-hidden="true">
+                        <path d="M5.5 12.5l4.2 4.2L18.5 8" />
+                      </svg>
+                    </button>
+
+                    <span className="f3-u008-tip" role="status">
+                      {copied ? (isVi ? 'Đã sao chép' : 'Copied') : ''}
+                    </span>
+                  </div>
+                </div>
+              </Reveal>
+
+              {/* Address Row with Google Maps link */}
+              <Reveal delay={0.12}>
+                <a
+                  href={c.addressUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="f3-surface rounded-2xl p-5 flex items-start gap-4 transition hover:scale-[1.01]"
+                >
+                  <img
+                    src={`${ASSET_BASE}/Contact%20us/Address%20logo.png`}
+                    alt="Address"
+                    className="w-11 h-11 rounded-full object-cover border shrink-0 mt-0.5"
+                    style={{ borderColor: 'var(--line-strong)' }}
+                  />
+                  <div className="space-y-1 min-w-0">
+                    <div className="flex items-center gap-2">
+                      <span className="font-bold text-sm">{c.addressLabel}</span>
+                      <span className="font-mono text-[11px]" style={{ color: 'var(--accent)' }}>
+                        Google Maps ↗
+                      </span>
+                    </div>
+                    <p className="m-0 text-xs sm:text-sm leading-relaxed" style={{ color: 'var(--fg-muted)' }}>
+                      {c.address}
+                    </p>
+                  </div>
+                </a>
+              </Reveal>
+            </div>
+          </div>
+
+          {/* Social Links */}
+          <Reveal delay={0.16} className="text-center space-y-5 pt-2">
+            <h3 className="f3-display text-2xl m-0">{c.socialTitle}</h3>
+            <div className="flex flex-wrap items-center justify-center gap-4 sm:gap-5">
+              {socials.map((s) => (
+                <a
+                  key={s.name}
+                  href={s.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  aria-label={s.name}
+                  className="f3-surface group flex items-center gap-3 px-4 py-2.5 rounded-full transition hover:-translate-y-1"
+                >
+                  <img
+                    src={s.icon}
+                    alt={s.name}
+                    className="w-8 h-8 rounded-full object-cover"
+                  />
+                  <span className="text-sm font-semibold pr-1">{s.name}</span>
+                </a>
+              ))}
             </div>
           </Reveal>
-
-          {/* Address Row with Google Maps link */}
-          <Reveal delay={0.1}>
-            <a
-              href={c.addressUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="f3-surface rounded-2xl p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center gap-4 transition hover:scale-[1.01]"
-            >
-              <div className="flex items-center gap-3.5 sm:min-w-[180px]">
-                <img
-                  src={`${ASSET_BASE}/Contact%20us/Address%20logo.png`}
-                  alt="Address"
-                  className="w-12 h-12 rounded-full object-cover border shrink-0"
-                  style={{ borderColor: 'var(--line-strong)' }}
-                />
-                <span className="font-bold text-base">{c.addressLabel}</span>
-              </div>
-              <div className="flex-1 text-sm sm:text-base leading-relaxed" style={{ color: 'var(--fg-muted)' }}>
-                {c.address}
-              </div>
-            </a>
-          </Reveal>
-        </div>
-
-        {/* Social Links */}
-        <Reveal delay={0.14} className="text-center space-y-6 pt-4">
-          <h3 className="f3-display text-2xl m-0">{c.socialTitle}</h3>
-          <div className="flex flex-wrap items-center justify-center gap-4 sm:gap-6">
-            {socials.map((s) => (
-              <a
-                key={s.name}
-                href={s.url}
-                target="_blank"
-                rel="noopener noreferrer"
-                aria-label={s.name}
-                className="f3-surface group flex items-center gap-3 px-4 py-2.5 rounded-full transition hover:-translate-y-1"
-              >
-                <img
-                  src={s.icon}
-                  alt={s.name}
-                  className="w-9 h-9 rounded-full object-cover"
-                />
-                <span className="text-sm font-semibold pr-1">{s.name}</span>
-              </a>
-            ))}
-          </div>
-        </Reveal>
         </div>
       </div>
     </section>

@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { useAppStore } from '../store/appStore';
 import { Reveal } from '../ui/Reveal';
 
-const F3SIM_URL = 'https://sim.25152.vn/#giai/00d65244';
+const F3SIM_URL = 'https://sim.25152.vn/';
 
 export const GamesSection: React.FC = () => {
   const { lang, user, setAuthModalOpen } = useAppStore();
@@ -140,7 +140,7 @@ export const GamesSection: React.FC = () => {
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="flex items-center gap-2 font-mono text-xs" style={{ color: 'var(--fg-muted)' }}>
                 <span className="w-2 h-2 rounded-full" style={{ background: 'var(--green)' }} />
-                <span>F3Sim 1.0 · Giải đấu #00d65244</span>
+                <span>F3Sim 1.0 · sim.25152.vn</span>
               </div>
 
               <div className="flex items-center gap-2 flex-wrap">
@@ -187,7 +187,7 @@ export const GamesSection: React.FC = () => {
                   style={{ background: 'var(--bg-raised)', borderColor: 'var(--line)' }}
                 >
                   <span className="font-mono text-xs font-semibold" style={{ color: 'var(--fg)' }}>
-                    🤖 F3Sim 1.0 · sim.25152.vn/#giai/00d65244
+                    🤖 F3Sim 1.0 · sim.25152.vn
                   </span>
                   <div className="flex items-center gap-2">
                     <a

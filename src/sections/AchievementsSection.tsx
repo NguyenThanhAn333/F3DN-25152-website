@@ -241,11 +241,12 @@ export const AchievementsSection: React.FC = () => {
       <AnimatePresence>
         {view === 'list' && (
           <motion.div
+            data-lenis-prevent
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             transition={{ duration: 0.25 }}
-            className="fixed inset-0 z-[75] overflow-y-auto"
+            className="fixed inset-0 z-[75] overflow-y-auto overscroll-contain [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
             style={{
               top: 'var(--nav-h)',
               background: 'var(--bg)',
@@ -372,11 +373,12 @@ export const AchievementsSection: React.FC = () => {
       <AnimatePresence>
         {view === 'workspace' && activeCategory && (
           <motion.div
+            data-lenis-prevent
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             transition={{ duration: 0.24 }}
-            className="fixed inset-0 z-[75] grid grid-cols-1 md:grid-cols-[276px_1fr] overflow-hidden"
+            className="fixed inset-0 z-[75] grid grid-cols-1 md:grid-cols-[276px_1fr] grid-rows-[auto_1fr] md:grid-rows-1 overflow-hidden"
             style={{
               top: 'var(--nav-h)',
               background: 'var(--bg)',
@@ -394,7 +396,8 @@ export const AchievementsSection: React.FC = () => {
 
             {/* Editorial Archive Sidebar */}
             <aside
-              className="relative z-10 border-b md:border-b-0 md:border-r flex flex-col justify-between overflow-y-auto"
+              data-lenis-prevent
+              className="relative z-10 border-b md:border-b-0 md:border-r flex flex-col justify-between min-h-0 overflow-y-auto overscroll-contain [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
               style={{
                 borderColor: 'var(--line)',
                 background: 'var(--bg-glass)',
@@ -508,7 +511,10 @@ export const AchievementsSection: React.FC = () => {
             </aside>
 
             {/* Main Showcase Canvas */}
-            <div className="relative z-10 overflow-y-auto px-5 sm:px-8 lg:px-10 py-6 sm:py-8">
+            <div
+              data-lenis-prevent
+              className="relative z-10 min-h-0 h-full overflow-y-auto overscroll-contain px-5 sm:px-8 lg:px-10 py-6 sm:py-8 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+            >
               <AnimatePresence mode="wait">
                 {detailIndex === null ? (
                   <motion.div

@@ -3,6 +3,7 @@ import { AnimatePresence, motion } from 'motion/react';
 import { TagChipsInput } from '../components/TagChipsInput';
 import { GhostTextarea } from '../ui/GhostTextarea';
 import { MentionCommentBox, type MentionPerson } from '../ui/MentionCommentBox';
+import { FileDropzone, type UploadedFileItem } from '../ui/FileDropzone';
 import { ASSET_BASE } from '../data/content';
 import { computeFeedScore } from '../features/community/feedRanking';
 import { moderateText } from '../features/community/moderationFilter';
@@ -152,6 +153,8 @@ export const CommunityPage: React.FC = () => {
   // Threads New Post Modal state
   const [composerOpen, setComposerOpen] = useState(false);
   const [showTagEditor, setShowTagEditor] = useState(false);
+  const [showFileUploader, setShowFileUploader] = useState(false);
+  const [attachedFiles, setAttachedFiles] = useState<UploadedFileItem[]>([]);
   const [title, setTitle] = useState('');
   const [body, setBody] = useState('');
   const [selectedTags, setSelectedTags] = useState<string[]>(['FTC']);
@@ -296,6 +299,8 @@ export const CommunityPage: React.FC = () => {
     setBody('');
     setSelectedTags(['FTC']);
     setShowTagEditor(false);
+    setShowFileUploader(false);
+    setAttachedFiles([]);
     setComposerOpen(false);
     setNavView('for-you');
     pushToast({
@@ -1673,7 +1678,25 @@ export const CommunityPage: React.FC = () => {
                     />
 
                     {/* Threads Toolbar Icons */}
-                    <div className="flex items-center gap-3 pt-1" style={{ color: 'var(--fg-faint)' }}>
+                    <div className="flex items-center gap-4 pt-1" style={{ color: 'var(--fg-faint)' }}>
+                      <button
+                        type="button"
+                        onClick={() => setShowFileUploader((v) => !v)}
+                        className="inline-flex items-center gap-1 border-0 bg-transparent p-0 text-xs cursor-pointer hover:opacity-100"
+                        style={{ color: showFileUploader || attachedFiles.length > 0 ? 'var(--accent)' : 'var(--fg-faint)' }}
+                        title={isVi ? 'Đính kèm ảnh hoặc tệp' : 'Attach images or files'}
+                      >
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                          <rect x="3" y="3" width="18" height="18" rx="3" />
+                          <circle cx="8.5" cy="8.5" r="1.5" />
+                          <path d="m21 15-5-5L5 21" />
+                        </svg>
+                        <span>
+                          {isVi ? 'Tệp / Ảnh' : 'Files'}
+                          {attachedFiles.length > 0 ? ` (${attachedFiles.length})` : ''}
+                        </span>
+                      </button>
+
                       <button
                         type="button"
                         onClick={() => setShowTagEditor((v) => !v)}
@@ -1687,6 +1710,16 @@ export const CommunityPage: React.FC = () => {
                         <span>{isVi ? 'Thẻ' : 'Tags'}</span>
                       </button>
                     </div>
+
+                    {showFileUploader && (
+                      <div className="pt-2">
+                        <FileDropzone
+                          files={attachedFiles}
+                          onChange={setAttachedFiles}
+                          isVi={isVi}
+                        />
+                      </div>
+                    )}
 
                     {showTagEditor && (
                       <div className="pt-2">

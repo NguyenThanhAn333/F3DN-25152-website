@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { TagChipsInput } from '../components/TagChipsInput';
 import { GhostTextarea } from '../ui/GhostTextarea';
+import { MentionCommentBox, type MentionPerson } from '../ui/MentionCommentBox';
 import { ASSET_BASE } from '../data/content';
 import { computeFeedScore } from '../features/community/feedRanking';
 import { moderateText } from '../features/community/moderationFilter';
@@ -343,9 +344,8 @@ export const CommunityPage: React.FC = () => {
     });
   };
 
-  const handleAddComment = (postId: string, e: React.FormEvent) => {
-    e.preventDefault();
-    const text = (commentDrafts[postId] ?? '').trim();
+  const submitCommentText = (postId: string, rawText: string) => {
+    const text = rawText.trim();
     if (!text) return;
     const mod = moderateText(text);
     if (!mod.ok) {
@@ -1299,33 +1299,37 @@ export const CommunityPage: React.FC = () => {
                                       ))}
 
                                       {isReplyOpen && (
-                                        <form onSubmit={(e) => handleAddComment(post.id, e)} className="flex gap-2 pt-1">
-                                          <input
-                                            type="text"
+                                        <div className="pt-1.5">
+                                          <MentionCommentBox
                                             value={commentDrafts[post.id] ?? ''}
-                                            onChange={(e) =>
-                                              setCommentDrafts((prev) => ({ ...prev, [post.id]: e.target.value }))
+                                            onChange={(val) =>
+                                              setCommentDrafts((prev) => ({ ...prev, [post.id]: val }))
                                             }
+                                            onSubmit={(txt) => submitCommentText(post.id, txt)}
                                             placeholder={
                                               isVi
-                                                ? `Trả lời @${post.authorHandle}...`
-                                                : `Reply to @${post.authorHandle}...`
+                                                ? `Trả lời @${post.authorHandle}... (gõ @ để nhắc tên)`
+                                                : `Reply to @${post.authorHandle}... (type @ to mention)`
                                             }
-                                            className="flex-1 px-3.5 py-2 rounded-full border text-xs outline-none"
-                                            style={{
-                                              background: 'var(--bg-raised)',
-                                              borderColor: 'var(--line-strong)',
-                                              color: 'var(--fg)',
-                                            }}
+                                            people={(() => {
+                                              const base: MentionPerson[] = [
+                                                { handle: 'f3dn.official', role: 'FTC #25152', gradA: '#7CCBFF', gradB: '#3B6CF0' },
+                                                { handle: 'f3dn.cad', role: 'CAD', gradA: '#FFB48C', gradB: '#F2557A' },
+                                                { handle: 'f3dn.code', role: 'Auto', gradA: '#8EE3BE', gradB: '#139A72' },
+                                                { handle: 'f3dn.outreach', role: 'STEM', gradA: '#D2C2FF', gradB: '#7458F0' },
+                                              ];
+                                              if (!base.some((p) => p.handle === post.authorHandle)) {
+                                                base.unshift({
+                                                  handle: post.authorHandle,
+                                                  role: 'Author',
+                                                  gradA: '#8BA3C5',
+                                                  gradB: '#495B7D',
+                                                });
+                                              }
+                                              return base;
+                                            })()}
                                           />
-                                          <button
-                                            type="submit"
-                                            className="px-4 py-1.5 rounded-full text-xs font-bold border-0 cursor-pointer"
-                                            style={{ background: 'var(--fg)', color: 'var(--bg)' }}
-                                          >
-                                            {isVi ? 'Trả lời' : 'Reply'}
-                                          </button>
-                                        </form>
+                                        </div>
                                       )}
                                     </div>
                                   )}

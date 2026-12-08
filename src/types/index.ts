@@ -1,6 +1,6 @@
 export type Language = 'Vietnamese' | 'English';
 export type ThemeMode = 'dark' | 'light';
-export type AppRoute = 'home' | 'honor' | 'faq' | 'community' | 'games' | 'not-found';
+export type AppRoute = 'home' | 'honor' | 'faq' | 'community' | 'games' | 'terms' | 'privacy' | 'not-found';
 export type HomeSectionId = 'home' | 'about' | 'achievements' | 'faq' | 'contact';
 
 export interface CommunityUser {

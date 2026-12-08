@@ -2,7 +2,8 @@ import React from 'react';
 import { useAppStore } from '../store/appStore';
 
 export const AppFooter: React.FC = () => {
-  const { content, navigate } = useAppStore();
+  const { content, lang, navigate } = useAppStore();
+  const isVi = lang === 'Vietnamese';
 
   return (
     <footer
@@ -40,6 +41,12 @@ export const AppFooter: React.FC = () => {
           </button>
           <button type="button" onClick={() => navigate('games')} className="border-0 bg-transparent p-0 cursor-pointer hover:underline">
             {content.nav.games}
+          </button>
+          <button type="button" onClick={() => navigate('terms')} className="border-0 bg-transparent p-0 cursor-pointer hover:underline">
+            {isVi ? 'Điều khoản' : 'Terms'}
+          </button>
+          <button type="button" onClick={() => navigate('privacy')} className="border-0 bg-transparent p-0 cursor-pointer hover:underline">
+            {isVi ? 'Bảo mật' : 'Privacy'}
           </button>
         </div>
       </div>

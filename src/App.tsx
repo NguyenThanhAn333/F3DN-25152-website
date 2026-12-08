@@ -18,6 +18,7 @@ import { HomePage } from './pages/HomePage';
 import { FaqPage } from './pages/FaqPage';
 import { CommunityPage } from './pages/CommunityPage';
 import { GamesPage } from './pages/GamesPage';
+import { LegalPage } from './pages/LegalPage';
 import { NotFoundPage } from './pages/NotFoundPage';
 
 const TeamHonorGallery = lazy(() =>
@@ -45,6 +46,8 @@ const AppShell: React.FC = () => {
       faq: `${content.nav.faq} — FPT 3 Da Nang`,
       community: `${content.nav.community} — FPT 3 Da Nang`,
       games: `${content.nav.games} — FPT 3 Da Nang`,
+      terms: `Điều khoản sử dụng — FPT 3 Da Nang`,
+      privacy: `Chính sách bảo mật — FPT 3 Da Nang`,
       'not-found': `404 — FPT 3 Da Nang`,
     };
     document.title = titleMap[route];
@@ -78,6 +81,8 @@ const AppShell: React.FC = () => {
               {route === 'faq' && <FaqPage />}
               {route === 'community' && <CommunityPage />}
               {route === 'games' && <GamesPage />}
+              {route === 'terms' && <LegalPage doc="terms" />}
+              {route === 'privacy' && <LegalPage doc="privacy" />}
               {route === 'not-found' && <NotFoundPage />}
             </Suspense>
           </ErrorBoundary>

@@ -5,7 +5,7 @@ import { useAppStore } from '../store/appStore';
 type FieldKey = 'username' | 'email' | 'password' | 'terms';
 
 export const AuthModal: React.FC = () => {
-  const { authModalOpen, setAuthModalOpen, signIn, lang, pushToast } = useAppStore();
+  const { authModalOpen, setAuthModalOpen, signIn, lang, pushToast, navigate } = useAppStore();
   const [mode, setMode] = useState<'signin' | 'signup'>('signin');
 
   // Shared fields
@@ -468,10 +468,13 @@ export const AuthModal: React.FC = () => {
                       <>
                         Tôi đồng ý với{' '}
                         <a
-                          href="https://github.com/Shinooz2High/f3dn-25152-website/blob/main/TERMS.md"
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          onClick={(e) => e.stopPropagation()}
+                          href="#/terms"
+                          onClick={(e) => {
+                            e.preventDefault();
+                            e.stopPropagation();
+                            setAuthModalOpen(false);
+                            navigate('terms');
+                          }}
                           className="underline underline-offset-2 hover:opacity-80"
                           style={{ color: 'var(--accent)' }}
                         >
@@ -479,10 +482,13 @@ export const AuthModal: React.FC = () => {
                         </a>{' '}
                         và{' '}
                         <a
-                          href="https://github.com/Shinooz2High/f3dn-25152-website/blob/main/PRIVACY.md"
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          onClick={(e) => e.stopPropagation()}
+                          href="#/privacy"
+                          onClick={(e) => {
+                            e.preventDefault();
+                            e.stopPropagation();
+                            setAuthModalOpen(false);
+                            navigate('privacy');
+                          }}
                           className="underline underline-offset-2 hover:opacity-80"
                           style={{ color: 'var(--accent)' }}
                         >
@@ -493,10 +499,13 @@ export const AuthModal: React.FC = () => {
                       <>
                         I agree to the{' '}
                         <a
-                          href="https://github.com/Shinooz2High/f3dn-25152-website/blob/main/TERMS.md"
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          onClick={(e) => e.stopPropagation()}
+                          href="#/terms"
+                          onClick={(e) => {
+                            e.preventDefault();
+                            e.stopPropagation();
+                            setAuthModalOpen(false);
+                            navigate('terms');
+                          }}
                           className="underline underline-offset-2 hover:opacity-80"
                           style={{ color: 'var(--accent)' }}
                         >
@@ -504,10 +513,13 @@ export const AuthModal: React.FC = () => {
                         </a>{' '}
                         and{' '}
                         <a
-                          href="https://github.com/Shinooz2High/f3dn-25152-website/blob/main/PRIVACY.md"
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          onClick={(e) => e.stopPropagation()}
+                          href="#/privacy"
+                          onClick={(e) => {
+                            e.preventDefault();
+                            e.stopPropagation();
+                            setAuthModalOpen(false);
+                            navigate('privacy');
+                          }}
                           className="underline underline-offset-2 hover:opacity-80"
                           style={{ color: 'var(--accent)' }}
                         >

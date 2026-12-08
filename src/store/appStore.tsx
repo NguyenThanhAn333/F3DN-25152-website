@@ -27,6 +27,8 @@ function parseRouteFromHash(): { route: AppRoute; section: HomeSectionId | null 
   if (clean === 'faq') return { route: 'home', section: 'faq' };
   if (clean === 'community') return { route: 'community', section: null };
   if (clean === 'games') return { route: 'games', section: null };
+  if (clean === 'terms') return { route: 'terms', section: null };
+  if (clean === 'privacy') return { route: 'privacy', section: null };
   if (clean === 'home' || clean === '') return { route: 'home', section: 'home' };
   return { route: 'not-found', section: null };
 }

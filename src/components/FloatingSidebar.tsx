@@ -155,7 +155,7 @@ export const FloatingSidebar: React.FC = () => {
     };
   }, [activeIndex]);
 
-  if (route === 'honor' || route === 'community') return null;
+  if (route === 'honor' || route === 'community' || route === 'terms' || route === 'privacy') return null;
 
   return (
     <nav

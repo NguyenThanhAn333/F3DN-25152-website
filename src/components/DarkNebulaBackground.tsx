@@ -9,10 +9,9 @@ void main() {
 }
 `;
 
-// Exact Nebula shader tuned to user's backgrounds.supply/gradient-lab preset:
-// Colors: #00253b, #035e98, #64a1e2, #bcd8ff
-// Offsets: (0.3511, 0.1809), (-0.1618, 0.2813), (-0.3034, -0.0998), (0.1435, -0.2325)
-// Params: u_zoom=1.6, u_warp=1.4, u_gasContrast=1.6, u_stars=1.0, u_speed=0.12
+// Exact "Strands" WebGL shader tuned to user's backgrounds.supply/gradient-lab preset:
+// 8 Colors: #002e49, #004469, #0075af, #549ed1, #add9fa, #0067f8, #3800ff, #00ffcf
+// Params: u_thickness=0.018, u_amplitude=0.18, u_frequency=1.6, u_glow=0.6, u_speed=0.4
 // Grade: brightness=1.0, contrast=1.05, saturation=0.95, grain=0.03
 const FRAG_SRC = `
 precision highp float;
@@ -27,40 +26,15 @@ float hash21(vec2 p) {
   return fract(p.x * p.y);
 }
 
-float noise(vec2 p) {
-  vec2 i = floor(p);
-  vec2 f = fract(p);
-  vec2 u = f * f * (3.0 - 2.0 * f);
-  float a = hash21(i);
-  float b = hash21(i + vec2(1.0, 0.0));
-  float c = hash21(i + vec2(0.0, 1.0));
-  float d = hash21(i + vec2(1.0, 1.0));
-  return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
-}
-
-float fbm(vec2 p) {
-  float v = 0.0;
-  float a = 0.5;
-  mat2 rot = mat2(0.80, -0.60, 0.60, 0.80);
-  for (int i = 0; i < 5; i++) {
-    v += a * noise(p);
-    p = rot * p * 2.02 + vec2(17.1, 31.7);
-    a *= 0.5;
-  }
-  return v;
-}
-
-float starLayer(vec2 uv, float scale, float density, float t) {
-  vec2 gv = fract(uv * scale) - 0.5;
-  vec2 id = floor(uv * scale);
-  float rnd = hash21(id);
-  if (rnd < density) return 0.0;
-  vec2 offset = vec2(hash21(id + 13.7) - 0.5, hash21(id + 47.3) - 0.5) * 0.68;
-  float d = length(gv - offset);
-  float size = mix(0.014, 0.042, fract(rnd * 71.3));
-  float star = smoothstep(size, 0.0, d);
-  float twinkle = 0.68 + 0.32 * sin(t * (1.8 + fract(rnd * 29.1) * 3.2) + rnd * 62.83);
-  return star * star * twinkle;
+vec3 getStrandColor(int i) {
+  if (i == 0) return vec3(0.000, 0.180, 0.286); // #002e49
+  if (i == 1) return vec3(0.000, 0.267, 0.412); // #004469
+  if (i == 2) return vec3(0.000, 0.459, 0.686); // #0075af
+  if (i == 3) return vec3(0.329, 0.620, 0.820); // #549ed1
+  if (i == 4) return vec3(0.678, 0.851, 0.980); // #add9fa
+  if (i == 5) return vec3(0.000, 0.404, 0.973); // #0067f8
+  if (i == 6) return vec3(0.220, 0.000, 1.000); // #3800ff
+  return vec3(0.000, 1.000, 0.812);             // #00ffcf
 }
 
 void main() {
@@ -68,64 +42,59 @@ void main() {
   float aspect = u_res.x / max(1.0, u_res.y);
   vec2 p = (uv - 0.5) * vec2(aspect, 1.0);
 
-  float t = u_time * 0.12; // u_speed = 0.12
-  vec2 q = p * 1.6;        // u_zoom = 1.6
+  // Subtle ambient deep Oxford-Navy base gradient
+  vec3 baseTop = vec3(0.006, 0.036, 0.095);
+  vec3 baseBot = vec3(0.002, 0.020, 0.058);
+  vec3 col = mix(baseBot, baseTop, uv.y);
 
-  // Domain-warped nebula gas (u_warp = 1.4)
-  vec2 w1 = vec2(
-    fbm(q + vec2(t * 0.65, -t * 0.42)),
-    fbm(q + vec2(-t * 0.51, t * 0.58) + vec2(5.2, 1.3))
-  );
-  vec2 w2 = vec2(
-    fbm(q + 1.4 * w1 + vec2(1.7, 9.2) + t * 0.35),
-    fbm(q + 1.4 * w1 + vec2(8.3, 2.8) - t * 0.28)
-  );
-  float gas = fbm(q + 1.4 * w2);
-  gas = clamp(pow(gas, 1.6) * 1.55, 0.0, 1.0); // u_gasContrast = 1.6
+  // Exact Strands preset parameters
+  float t = u_time * 0.4;       // u_speed = 0.4
+  float freq = 1.6;             // u_frequency = 1.6
+  float amp = 0.18;             // u_amplitude = 0.18
+  float thickness = 0.018;      // u_thickness = 0.018
+  float glowStrength = 0.6;     // u_glow = 0.6
 
-  // Exact 4 palette stops from preset
-  vec3 c0 = vec3(0.000, 0.145, 0.231); // #00253b
-  vec3 c1 = vec3(0.012, 0.369, 0.596); // #035e98
-  vec3 c2 = vec3(0.392, 0.631, 0.886); // #64a1e2
-  vec3 c3 = vec3(0.737, 0.847, 1.000); // #bcd8ff
+  // Diagonal gentle tilt for dynamic flow across the viewport
+  vec2 rp = mat2(0.96, -0.28, 0.28, 0.96) * p;
 
-  // Exact 4 control point offsets
-  vec2 o0 = vec2( 0.351078,  0.180893);
-  vec2 o1 = vec2(-0.161838,  0.281337);
-  vec2 o2 = vec2(-0.303380, -0.099838);
-  vec2 o3 = vec2( 0.143540, -0.232512);
+  vec3 accum = vec3(0.0);
 
-  vec2 wp = (uv - 0.5) + (w2 - 0.5) * 0.34;
-  float d0 = 1.0 / (0.14 + dot(wp - o0, wp - o0) * 3.1);
-  float d1 = 1.0 / (0.14 + dot(wp - o1, wp - o1) * 3.1);
-  float d2 = 1.0 / (0.16 + dot(wp - o2, wp - o2) * 3.4);
-  float d3 = 1.0 / (0.18 + dot(wp - o3, wp - o3) * 4.2);
+  for (int i = 0; i < 8; i++) {
+    float fi = float(i);
+    float norm = (fi / 7.0) - 0.5; // -0.5 .. +0.5
+    float phase = fi * 0.85 + 0.4;
 
-  vec3 field = (c0 * d0 + c1 * d1 + c2 * d2 + c3 * d3) / (d0 + d1 + d2 + d3);
+    // Multi-harmonic flowing ribbon curve
+    float wave =
+      sin(rp.x * freq * (1.0 + 0.14 * sin(fi)) + t * (0.85 + 0.07 * fi) + phase) * amp +
+      cos(rp.x * freq * 0.55 - t * (0.55 + 0.05 * fi) + phase * 1.7) * (amp * 0.48) +
+      sin(rp.x * freq * 2.1 + t * 0.35 - fi * 1.2) * (amp * 0.16);
 
-  // Deep cosmic void + luminous nebula filaments
-  vec3 voidCol = vec3(0.008, 0.038, 0.095);
-  vec3 col = mix(voidCol, field, 0.36 + 0.64 * gas);
+    // Spread strands gracefully vertically with subtle breathing
+    float centerY = norm * 0.62 + wave;
+    float d = abs(rp.y - centerY);
 
-  // Add glowing nebula ridge highlights
-  float filament = smoothstep(0.42, 0.86, gas * (0.65 + 0.55 * w1.x));
-  col = mix(col, mix(c2, c3, 0.55), filament * 0.42);
+    // Crisp luminous strand core + soft volumetric aura (u_glow = 0.6)
+    float core = exp(-pow(d / thickness, 2.0));
+    float halo = exp(-d / (thickness * 5.2)) * glowStrength;
+    float mist = exp(-d / (thickness * 16.0)) * (glowStrength * 0.22);
 
-  // Multi-depth starfield (u_stars = 1.0)
-  float stars = 0.0;
-  stars += starLayer(p + vec2(t * 0.012, -t * 0.008), 18.0, 0.965, u_time) * 0.85;
-  stars += starLayer(p + vec2(-t * 0.006, t * 0.005), 36.0, 0.978, u_time) * 0.65;
-  stars += starLayer(p, 64.0, 0.986, u_time) * 0.45;
-  col += vec3(0.84, 0.92, 1.0) * stars;
+    vec3 sc = getStrandColor(i);
+    accum += sc * (core * 0.78 + halo * 0.46 + mist * 0.28);
+  }
+
+  // Soft tone-mapping so overlapping luminous strands never clip harshly
+  vec3 strands = accum / (1.0 + accum * 0.45);
+  col += strands * 0.92;
 
   // Color grading: brightness=1.0, contrast=1.05, saturation=0.95
   col = (col - 0.5) * 1.05 + 0.5;
   float luma = dot(col, vec3(0.2126, 0.7152, 0.0722));
   col = mix(vec3(luma), col, 0.95);
 
-  // Gentle vignette so foreground typography stays effortlessly readable
-  float vig = smoothstep(1.35, 0.25, length(p));
-  col *= mix(0.62, 0.92, vig);
+  // Subtle edge vignette for crisp foreground text legibility
+  float vig = smoothstep(1.45, 0.28, length(p));
+  col *= mix(0.68, 0.96, vig);
 
   // Subtle film grain (g = 0.03)
   float grain = (hash21(gl_FragCoord.xy + fract(u_time) * 131.0) - 0.5) * 0.03;
@@ -252,7 +221,7 @@ export const DarkNebulaBackground: React.FC = () => {
       style={{
         zIndex: 0,
         background:
-          'radial-gradient(60% 55% at 64% 27%, rgba(188,216,255,0.22), transparent 65%), radial-gradient(55% 55% at 20% 40%, rgba(100,161,226,0.28), transparent 70%), radial-gradient(65% 60% at 34% 78%, rgba(3,94,152,0.45), transparent 72%), #00253b',
+          'radial-gradient(60% 50% at 70% 35%, rgba(0,255,207,0.16), transparent 65%), radial-gradient(65% 55% at 30% 60%, rgba(56,0,255,0.22), transparent 68%), radial-gradient(70% 60% at 50% 50%, rgba(0,117,175,0.34), transparent 72%), #002e49',
       }}
     />
   );

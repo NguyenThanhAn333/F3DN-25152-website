@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useRef } from 'react';
 import { HeroSection } from '../sections/HeroSection';
 import { AboutSection } from '../sections/AboutSection';
 import { AchievementsSection } from '../sections/AchievementsSection';
@@ -11,26 +11,58 @@ const SECTION_IDS: HomeSectionId[] = ['home', 'about', 'achievements', 'faq', 'c
 
 export const HomePage: React.FC = () => {
   const { setActiveSection } = useAppStore();
+  const lastActiveRef = useRef<HomeSectionId | null>(null);
 
   useEffect(() => {
-    const observer = new IntersectionObserver(
-      (entries) => {
-        const visible = entries
-          .filter((e) => e.isIntersecting)
-          .sort((a, b) => b.intersectionRatio - a.intersectionRatio);
-        if (visible[0]?.target?.id) {
-          setActiveSection(visible[0].target.id as HomeSectionId);
+    let rafId = 0;
+
+    const computeActive = () => {
+      rafId = 0;
+      const scrollY = window.scrollY || document.documentElement.scrollTop || 0;
+      const vh = window.innerHeight || 800;
+      const docH = document.documentElement.scrollHeight || 0;
+
+      let next: HomeSectionId = 'home';
+
+      if (scrollY < 40) {
+        next = 'home';
+      } else if (scrollY + vh >= docH - 28) {
+        next = 'contact';
+      } else {
+        // Anchor line at 38% from top of viewport works accurately for both very tall (3D runway) and short sections
+        const anchor = vh * 0.38;
+        for (let i = 0; i < SECTION_IDS.length; i += 1) {
+          const id = SECTION_IDS[i];
+          const el = document.getElementById(id);
+          if (!el) continue;
+          const rect = el.getBoundingClientRect();
+          if (rect.top <= anchor) {
+            next = id;
+          }
         }
-      },
-      { rootMargin: '-28% 0px -45% 0px', threshold: [0.1, 0.35, 0.6] }
-    );
+      }
 
-    SECTION_IDS.forEach((id) => {
-      const el = document.getElementById(id);
-      if (el) observer.observe(el);
-    });
+      if (lastActiveRef.current !== next) {
+        lastActiveRef.current = next;
+        setActiveSection(next);
+      }
+    };
 
-    return () => observer.disconnect();
+    const onScroll = () => {
+      if (!rafId) {
+        rafId = window.requestAnimationFrame(computeActive);
+      }
+    };
+
+    computeActive();
+    window.addEventListener('scroll', onScroll, { passive: true });
+    window.addEventListener('resize', onScroll, { passive: true });
+
+    return () => {
+      if (rafId) window.cancelAnimationFrame(rafId);
+      window.removeEventListener('scroll', onScroll);
+      window.removeEventListener('resize', onScroll);
+    };
   }, [setActiveSection]);
 
   return (

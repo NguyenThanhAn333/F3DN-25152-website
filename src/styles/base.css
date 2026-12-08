@@ -2323,6 +2323,212 @@ html[data-theme='light'] .f3-u439-bar {
   background: var(--line);
 }
 
+/* Lucian #401 Animated Continue with Google Button */
+.f3-u401-div {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 12px 0 10px;
+  font-size: 11.5px;
+  color: var(--fg-faint);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.f3-u401-div::before,
+.f3-u401-div::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: var(--line);
+}
+
+.f3-u401-b {
+  --g-bg: var(--bg-raised);
+  --g-bd: var(--line-strong);
+  --g-fg: var(--fg);
+  position: relative;
+  isolation: isolate;
+  width: 100%;
+  height: 44px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 18px;
+  border: 1px solid var(--g-bd);
+  border-radius: 999px;
+  background: var(--g-bg);
+  color: var(--g-fg);
+  font-size: 14px;
+  font-weight: 550;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+  cursor: pointer;
+  box-shadow: 0 0 0 0 transparent;
+  transition: transform 500ms var(--ease-spring), box-shadow 300ms var(--ease-ux), border-color 200ms;
+}
+
+.f3-u401-b::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  background: var(--g-fg);
+  opacity: 0;
+  transition: opacity 200ms;
+}
+
+.f3-u401-b:hover {
+  transform: translateY(-2px);
+  border-color: var(--accent);
+  box-shadow: 0 10px 22px -12px rgba(0, 0, 0, 0.45);
+}
+
+.f3-u401-b:hover::after {
+  opacity: 0.06;
+}
+
+.f3-u401-b:active {
+  transform: translateY(0) scale(0.96, 0.93);
+  transition-duration: 120ms, 200ms;
+}
+
+.f3-u401-b:active::after {
+  opacity: 0.1;
+}
+
+.f3-u401-b[aria-busy='true'],
+.f3-u401-b.is-ok {
+  cursor: default;
+}
+
+.f3-u401-ic {
+  position: relative;
+  width: 20px;
+  height: 20px;
+  flex: none;
+  margin-right: 10px;
+}
+
+.f3-u401-ic svg {
+  position: absolute;
+  inset: 0;
+  width: 20px;
+  height: 20px;
+  overflow: visible;
+}
+
+.f3-u401-g {
+  transition: transform 500ms var(--ease-spring), opacity 250ms;
+}
+
+.f3-u401-arc {
+  opacity: 0;
+  transform: scale(0.35) rotate(-120deg);
+  transition: transform 550ms var(--ease-spring), opacity 200ms;
+}
+
+.f3-u401-arc g {
+  transform-origin: 10px 10px;
+  animation: f3-u401-spin 0.9s linear infinite;
+}
+
+.f3-u401-arc circle {
+  fill: none;
+  stroke-width: 2.6;
+  stroke-linecap: round;
+  stroke-dasharray: 8.6 41.7;
+  transition: stroke-dasharray 350ms var(--ease-ux);
+}
+
+.f3-u401-ck {
+  opacity: 0;
+  transform: scale(0.4);
+  transition: transform 500ms var(--ease-spring), opacity 200ms;
+}
+
+.f3-u401-ck path {
+  fill: none;
+  stroke: #34a853;
+  stroke-width: 2.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-dasharray: 18;
+  stroke-dashoffset: 18;
+  transition: stroke-dashoffset 400ms var(--ease-ux) 80ms;
+}
+
+@keyframes f3-u401-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.f3-u401-b.is-busy .f3-u401-g,
+.f3-u401-b.is-ok .f3-u401-g {
+  opacity: 0;
+  transform: scale(0.3) rotate(90deg);
+}
+
+.f3-u401-b.is-busy .f3-u401-arc {
+  opacity: 1;
+  transform: none;
+}
+
+.f3-u401-b.is-ok .f3-u401-arc {
+  opacity: 0;
+  transform: scale(1.5);
+}
+
+.f3-u401-b.is-ok .f3-u401-arc circle {
+  stroke-dasharray: 0 50.3;
+}
+
+.f3-u401-b.is-ok .f3-u401-ck {
+  opacity: 1;
+  transform: none;
+}
+
+.f3-u401-b.is-ok .f3-u401-ck path {
+  stroke-dashoffset: 0;
+}
+
+.f3-u401-lb {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  overflow-x: clip;
+}
+
+.f3-u401-lb span {
+  grid-area: 1 / 1;
+  justify-self: center;
+  transition: opacity 220ms, transform 450ms var(--ease-spring), filter 300ms;
+}
+
+.f3-u401-lb .s1,
+.f3-u401-lb .s2 {
+  opacity: 0;
+  transform: translateY(9px);
+  filter: blur(2px);
+}
+
+.f3-u401-b.is-busy .f3-u401-lb .s0,
+.f3-u401-b.is-ok .f3-u401-lb .s0,
+.f3-u401-b.is-ok .f3-u401-lb .s1 {
+  opacity: 0;
+  transform: translateY(-9px);
+  filter: blur(2px);
+}
+
+.f3-u401-b.is-busy .f3-u401-lb .s1,
+.f3-u401-b.is-ok .f3-u401-lb .s2 {
+  opacity: 1;
+  transform: none;
+  filter: none;
+}
+
 @media (prefers-reduced-motion: reduce) {
   html {
     scroll-behavior: auto;

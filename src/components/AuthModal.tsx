@@ -26,6 +26,7 @@ export const AuthModal: React.FC = () => {
   const [signInErrField, setSignInErrField] = useState<'email' | 'password' | null>(null);
   const [shakeTick, setShakeTick] = useState(0);
   const [submitState, setSubmitState] = useState<'idle' | 'busy' | 'ok'>('idle');
+  const [googleState, setGoogleState] = useState<'idle' | 'busy' | 'ok'>('idle');
 
   const userRef = useRef<HTMLInputElement>(null);
   const emailRef = useRef<HTMLInputElement>(null);
@@ -490,6 +491,60 @@ export const AuthModal: React.FC = () => {
                   <svg viewBox="0 0 22 22" aria-hidden="true">
                     <path d="M5.5 11.5l4 4L17 7.5" />
                   </svg>
+                </button>
+
+                {/* Lucian #401 Animated Continue with Google Button */}
+                <div className="f3-u401-div" aria-hidden="true">
+                  {isVi ? 'hoặc' : 'or'}
+                </div>
+
+                <button
+                  type="button"
+                  aria-busy={googleState === 'busy' ? 'true' : undefined}
+                  className={`f3-u401-b ${googleState === 'busy' ? 'is-busy' : ''} ${
+                    googleState === 'ok' ? 'is-ok' : ''
+                  }`}
+                  onClick={() => {
+                    if (googleState !== 'idle' || submitState !== 'idle') return;
+                    setGoogleState('busy');
+                    window.setTimeout(() => {
+                      setGoogleState('ok');
+                      window.setTimeout(() => {
+                        signIn('f3dn_google', 'F3DN Google Member');
+                        pushToast({
+                          title: isVi ? 'Đăng nhập Google thành công' : 'Signed in with Google',
+                          type: 'success',
+                        });
+                        setGoogleState('idle');
+                        setAuthModalOpen(false);
+                      }, 850);
+                    }, 1150);
+                  }}
+                >
+                  <span className="f3-u401-ic" aria-hidden="true">
+                    <svg className="f3-u401-g" viewBox="0 0 48 48">
+                      <path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z" />
+                      <path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z" />
+                      <path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z" />
+                      <path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z" />
+                    </svg>
+                    <svg className="f3-u401-arc" viewBox="0 0 20 20">
+                      <g>
+                        <circle cx="10" cy="10" r="8" stroke="#EA4335" strokeDashoffset="0" />
+                        <circle cx="10" cy="10" r="8" stroke="#4285F4" strokeDashoffset="-12.57" />
+                        <circle cx="10" cy="10" r="8" stroke="#34A853" strokeDashoffset="-25.13" />
+                        <circle cx="10" cy="10" r="8" stroke="#FBBC05" strokeDashoffset="-37.7" />
+                      </g>
+                    </svg>
+                    <svg className="f3-u401-ck" viewBox="0 0 20 20">
+                      <path d="M4.8 10.4l3.4 3.4 7-7.4" />
+                    </svg>
+                  </span>
+                  <span className="f3-u401-lb">
+                    <span className="s0">{isVi ? 'Tiếp tục với Google' : 'Continue with Google'}</span>
+                    <span className="s1" aria-hidden="true">{isVi ? 'Đang kết nối…' : 'Connecting…'}</span>
+                    <span className="s2" aria-hidden="true">{isVi ? 'Đã đăng nhập' : 'Signed in'}</span>
+                  </span>
                 </button>
               </div>
             </form>

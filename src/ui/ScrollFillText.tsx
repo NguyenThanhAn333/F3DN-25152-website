@@ -12,7 +12,7 @@ const Word: React.FC<{ word: string; range: [number, number]; progress: MotionVa
   range,
   progress,
 }) => {
-  const opacity = useTransform(progress, range, [0.24, 1]);
+  const opacity = useTransform(progress, range, [0.38, 1]);
   return (
     <motion.span style={{ opacity, display: 'inline-block', whiteSpace: 'pre' }}>{word} </motion.span>
   );
@@ -21,7 +21,7 @@ const Word: React.FC<{ word: string; range: [number, number]; progress: MotionVa
 export const ScrollFillText: React.FC<ScrollFillTextProps> = ({ text, className, style }) => {
   const ref = useRef<HTMLParagraphElement>(null);
   const reduced = useReducedMotion();
-  const { scrollYProgress } = useScroll({ target: ref, offset: ['start 0.85', 'end 0.35'] });
+  const { scrollYProgress } = useScroll({ target: ref, offset: ['start 0.96', 'end 0.72'] });
   const words = text.split(' ');
 
   if (reduced) {

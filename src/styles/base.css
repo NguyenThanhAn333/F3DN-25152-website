@@ -2768,6 +2768,168 @@ html[data-theme='light'] .f3-u439-bar {
   box-shadow: 0 10px 26px rgba(2, 18, 47, 0.12);
 }
 
+/* Chrome-safe Pure CSS/SVG Animated Backgrounds (Zero WebGL Swap-Chain Tearing) */
+.f3-bg-stage {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.f3-bg-strands {
+  background: radial-gradient(110% 90% at 50% 0%, #03223b 0%, #011329 55%, #010b1c 100%);
+}
+
+.f3-strand-glow {
+  position: absolute;
+  border-radius: 50%;
+  filter: blur(90px);
+  opacity: 0.42;
+}
+
+.f3-strand-glow-1 {
+  width: 62vw;
+  height: 46vh;
+  left: -10vw;
+  top: 12vh;
+  background: radial-gradient(circle, #0075af 0%, #004469 52%, transparent 72%);
+  animation: f3-bg-drift-a 18s ease-in-out infinite alternate;
+}
+
+.f3-strand-glow-2 {
+  width: 58vw;
+  height: 50vh;
+  right: -12vw;
+  top: 24vh;
+  background: radial-gradient(circle, #3800ff 0%, #0067f8 48%, transparent 74%);
+  animation: f3-bg-drift-b 22s ease-in-out infinite alternate;
+}
+
+.f3-strand-glow-3 {
+  width: 54vw;
+  height: 42vh;
+  left: 24vw;
+  bottom: -10vh;
+  background: radial-gradient(circle, #00ffcf 0%, #549ed1 45%, transparent 72%);
+  opacity: 0.24;
+  animation: f3-bg-drift-c 20s ease-in-out infinite alternate;
+}
+
+.f3-strands-svg {
+  position: absolute;
+  inset: -8% -6%;
+  width: 112%;
+  height: 116%;
+  transform: rotate(-8deg);
+}
+
+.f3-ribbon {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+.f3-r1 {
+  animation: f3-ribbon-a 14s ease-in-out infinite alternate;
+}
+
+.f3-r2 {
+  animation: f3-ribbon-b 17s ease-in-out infinite alternate;
+}
+
+.f3-r3 {
+  animation: f3-ribbon-c 15s ease-in-out infinite alternate;
+}
+
+.f3-r4 {
+  animation: f3-ribbon-a 19s ease-in-out infinite alternate-reverse;
+}
+
+.f3-bg-plasma {
+  background: linear-gradient(145deg, #def1ff 0%, #b9e0fc 46%, #88caf8 100%);
+}
+
+.f3-plasma-orb {
+  position: absolute;
+  border-radius: 50%;
+  filter: blur(85px);
+}
+
+.f3-p1 {
+  width: 68vw;
+  height: 62vh;
+  left: -14vw;
+  top: -12vh;
+  background: radial-gradient(circle, rgba(0, 102, 157, 0.56) 0%, rgba(0, 52, 84, 0.34) 48%, transparent 74%);
+  animation: f3-bg-drift-a 16s ease-in-out infinite alternate;
+}
+
+.f3-p2 {
+  width: 64vw;
+  height: 58vh;
+  right: -12vw;
+  top: 8vh;
+  background: radial-gradient(circle, rgba(41, 152, 221, 0.62) 0%, rgba(114, 192, 248, 0.38) 52%, transparent 74%);
+  animation: f3-bg-drift-b 19s ease-in-out infinite alternate;
+}
+
+.f3-p3 {
+  width: 60vw;
+  height: 56vh;
+  left: 18vw;
+  bottom: -16vh;
+  background: radial-gradient(circle, rgba(114, 192, 248, 0.72) 0%, rgba(41, 152, 221, 0.36) 50%, transparent 75%);
+  animation: f3-bg-drift-c 17s ease-in-out infinite alternate;
+}
+
+.f3-p4 {
+  width: 52vw;
+  height: 48vh;
+  right: 10vw;
+  bottom: -10vh;
+  background: radial-gradient(circle, rgba(222, 241, 255, 0.92) 0%, rgba(114, 192, 248, 0.3) 56%, transparent 76%);
+  animation: f3-bg-drift-a 21s ease-in-out infinite alternate-reverse;
+}
+
+.f3-p5 {
+  width: 46vw;
+  height: 44vh;
+  left: 28vw;
+  top: 22vh;
+  background: radial-gradient(circle, rgba(0, 52, 84, 0.24) 0%, rgba(0, 102, 157, 0.16) 52%, transparent 74%);
+  animation: f3-bg-drift-b 23s ease-in-out infinite alternate-reverse;
+}
+
+@keyframes f3-bg-drift-a {
+  0% { transform: translate3d(-4%, -3%, 0) scale(1); }
+  100% { transform: translate3d(5%, 4%, 0) scale(1.08); }
+}
+
+@keyframes f3-bg-drift-b {
+  0% { transform: translate3d(4%, -4%, 0) scale(1.04); }
+  100% { transform: translate3d(-5%, 5%, 0) scale(0.96); }
+}
+
+@keyframes f3-bg-drift-c {
+  0% { transform: translate3d(-3%, 4%, 0) scale(0.98); }
+  100% { transform: translate3d(4%, -5%, 0) scale(1.07); }
+}
+
+@keyframes f3-ribbon-a {
+  0% { transform: translate3d(-24px, -18px, 0) scaleY(0.94); }
+  100% { transform: translate3d(26px, 22px, 0) scaleY(1.06); }
+}
+
+@keyframes f3-ribbon-b {
+  0% { transform: translate3d(22px, 16px, 0) scaleY(1.05); }
+  100% { transform: translate3d(-24px, -20px, 0) scaleY(0.93); }
+}
+
+@keyframes f3-ribbon-c {
+  0% { transform: translate3d(-18px, 20px, 0) scaleY(0.96); }
+  100% { transform: translate3d(20px, -18px, 0) scaleY(1.05); }
+}
+
 @media (prefers-reduced-motion: reduce) {
   html {
     scroll-behavior: auto;

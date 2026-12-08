@@ -51,19 +51,6 @@ export const FloatingSidebar: React.FC = () => {
         ),
       },
       {
-        key: 'honor',
-        label: '3D Honor',
-        shortLabel: '3D',
-        targetRoute: 'honor',
-        active: route === 'honor',
-        icon: (
-          <svg viewBox="0 0 24 24">
-            <path d="M12 3 20 7.5v9L12 21 4 16.5v-9z" />
-            <path d="M4 7.5 12 12l8-4.5M12 12v9" />
-          </svg>
-        ),
-      },
-      {
         key: 'achievements',
         label: content.nav.achievements,
         shortLabel: isVi ? 'Cúp' : 'Awards',

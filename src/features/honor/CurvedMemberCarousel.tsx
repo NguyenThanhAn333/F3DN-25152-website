@@ -62,6 +62,15 @@ const PagePeelPhoto: React.FC<PagePeelPhotoProps> = ({ member, isVi }) => {
 
   const [flipped, setFlipped] = useState(false); // false = Photo 1, true = Photo 2 (same member)
   const [altMissing, setAltMissing] = useState(false);
+  const [fallingSheets, setFallingSheets] = useState<
+    Array<{ id: number; wasAlt: boolean; dir: 'left' | 'down' }>
+  >([]);
+  const flippedRef = useRef(false);
+  const fallingIdRef = useRef(0);
+
+  useEffect(() => {
+    flippedRef.current = flipped;
+  }, [flipped]);
 
   // Silky 120fps physics state (no React re-renders during drag/curl)
   const physRef = useRef({
@@ -72,6 +81,7 @@ const PagePeelPhoto: React.FC<PagePeelPhotoProps> = ({ member, isVi }) => {
     dragging: false,
     hovering: false,
     turning: false,
+    turnDir: 'left' as 'left' | 'down',
     startClientX: 0,
     startClientY: 0,
     moved: 0,
@@ -89,8 +99,10 @@ const PagePeelPhoto: React.FC<PagePeelPhotoProps> = ({ member, isVi }) => {
     p.dragging = false;
     p.hovering = false;
     p.turning = false;
+    flippedRef.current = false;
     setFlipped(false);
     setAltMissing(false);
+    setFallingSheets([]);
   }, [member.id]);
 
   // Locked 60/120fps Turn.js / StPageFlip perpendicular-bisector curl engine
@@ -220,12 +232,18 @@ const PagePeelPhoto: React.FC<PagePeelPhotoProps> = ({ member, isVi }) => {
         const remaining = clipHalfPlaneNormal(CARD_RECT, mx, my, nx, ny, true);
 
         if (remaining.length < 3 || Math.hypot(dx, dy) < 6) {
+          const peeledWasAlt = flippedRef.current;
+          const exitDir = p.turnDir;
           p.turning = false;
           p.currX = CARD_W;
           p.currY = 0;
           p.targetX = p.hovering ? CARD_W - 58 : CARD_W;
           p.targetY = p.hovering ? 52 : 0;
-          setFlipped((prev) => !prev);
+          fallingIdRef.current += 1;
+          const sheetId = fallingIdRef.current;
+          setFallingSheets((prev) => [...prev, { id: sheetId, wasAlt: peeledWasAlt, dir: exitDir }]);
+          flippedRef.current = !peeledWasAlt;
+          setFlipped(!peeledWasAlt);
           applyGeometry(CARD_W, 0);
           return;
         }
@@ -254,6 +272,7 @@ const PagePeelPhoto: React.FC<PagePeelPhotoProps> = ({ member, isVi }) => {
     p.turning = true;
     // Follow user's natural pull direction: horizontal book-turn (left) or vertical peel-down (bottom)
     const pullDown = fromY > (CARD_W - fromX) * 1.15;
+    p.turnDir = pullDown ? 'down' : 'left';
     if (pullDown) {
       p.targetX = CARD_W * 0.35;
       p.targetY = CARD_H * 2.25;
@@ -497,6 +516,67 @@ const PagePeelPhoto: React.FC<PagePeelPhotoProps> = ({ member, isVi }) => {
             strokeWidth="1.2"
           />
         </svg>
+
+        {/* Detached Peeled-Off Sheet: Physics-inspired gravity drop + air-flutter sway */}
+        {fallingSheets.map((sheet) => {
+          const isDown = sheet.dir === 'down';
+          return (
+            <motion.div
+              key={sheet.id}
+              aria-hidden="true"
+              initial={
+                isDown
+                  ? { x: -10, y: 62, rotate: -6, rotateX: 26, rotateY: -8, scale: 0.96, opacity: 0.96 }
+                  : { x: -68, y: 12, rotate: -14, rotateX: 14, rotateY: -22, scale: 0.96, opacity: 0.96 }
+              }
+              animate={
+                isDown
+                  ? {
+                      x: [-10, 26, -24, 14],
+                      y: [62, 175, 320, 490],
+                      rotate: [-6, 10, -14, -26],
+                      rotateX: [26, 46, 62, 74],
+                      rotateY: [-8, 14, -16, -24],
+                      scale: [0.96, 0.93, 0.87, 0.78],
+                      opacity: [0.96, 0.92, 0.7, 0],
+                    }
+                  : {
+                      x: [-68, -138, -98, -162],
+                      y: [12, 118, 275, 455],
+                      rotate: [-14, -28, -16, -40],
+                      rotateX: [14, 34, 48, 64],
+                      rotateY: [-22, -42, -16, -34],
+                      scale: [0.96, 0.93, 0.88, 0.8],
+                      opacity: [0.96, 0.92, 0.72, 0],
+                    }
+              }
+              transition={{
+                duration: 0.94,
+                ease: [0.22, 0.08, 0.72, 0.96],
+                times: [0, 0.34, 0.72, 1],
+              }}
+              onAnimationComplete={() => {
+                setFallingSheets((prev) => prev.filter((item) => item.id !== sheet.id));
+              }}
+              className="pointer-events-none absolute inset-0 z-30 rounded-2xl overflow-hidden border"
+              style={{
+                transformPerspective: 900,
+                borderColor: 'rgba(240, 236, 221, 0.5)',
+                boxShadow: '0 26px 42px -12px rgba(2, 12, 30, 0.58)',
+              }}
+            >
+              {renderFace(sheet.wasAlt)}
+              {/* Glossy detached-paper sheen */}
+              <div
+                className="absolute inset-0 pointer-events-none"
+                style={{
+                  background:
+                    'linear-gradient(135deg, rgba(255,255,255,0.44) 0%, rgba(241,245,249,0.16) 45%, rgba(148,163,184,0.28) 100%)',
+                }}
+              />
+            </motion.div>
+          );
+        })}
       </div>
 
       <p className="m-0 font-mono text-[11px]" style={{ color: 'var(--fg-faint)' }}>

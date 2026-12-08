@@ -8,6 +8,7 @@ import { AppFooter } from './components/AppFooter';
 import { AuthModal } from './components/AuthModal';
 import { BackToTopButton } from './components/BackToTopButton';
 import { CommandPalette } from './components/CommandPalette';
+import { DarkNebulaBackground } from './components/DarkNebulaBackground';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { FloatingSidebar } from './components/FloatingSidebar';
 import { GlobalRouteLoader } from './components/GlobalRouteLoader';
@@ -58,7 +59,8 @@ const AppShell: React.FC = () => {
 
   return (
     <MotionConfig reducedMotion="user">
-      <div className="min-h-screen flex flex-col">
+      {theme === 'dark' && <DarkNebulaBackground />}
+      <div className="relative z-10 min-h-screen flex flex-col">
         <a className="skip-link" href="#main-content">
           Skip to content
         </a>

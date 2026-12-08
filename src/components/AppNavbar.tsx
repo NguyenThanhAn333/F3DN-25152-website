@@ -15,12 +15,18 @@ export const AppNavbar: React.FC = () => {
     user,
     setAuthModalOpen,
     signOut,
+    pushToast,
   } = useAppStore();
   const [langOpen, setLangOpen] = useState(false);
+  const [accountOpen, setAccountOpen] = useState(false);
   const [headerSolid, setHeaderSolid] = useState(false);
   const [headerHidden, setHeaderHidden] = useState(false);
   const langWrapRef = useRef<HTMLDivElement>(null);
+  const accountWrapRef = useRef<HTMLDivElement>(null);
+  const accountBtnRef = useRef<HTMLButtonElement>(null);
+  const accountItemRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const progressBarRef = useRef<HTMLSpanElement>(null);
+  const isVi = lang === 'Vietnamese';
 
   // Lucian #212: smart auto-hide on scroll down, reveal on scroll up + 2px reading progress bar
   useEffect(() => {
@@ -37,7 +43,7 @@ export const AppNavbar: React.FC = () => {
 
       setHeaderSolid(y > 20 || route !== 'home');
 
-      if (y < 80 || langOpen) {
+      if (y < 80 || langOpen || accountOpen) {
         setHeaderHidden(false);
       } else if (acc > 10) {
         setHeaderHidden(true);
@@ -64,7 +70,7 @@ export const AppNavbar: React.FC = () => {
       window.removeEventListener('scroll', onScroll);
       window.removeEventListener('resize', onScroll);
     };
-  }, [langOpen, route]);
+  }, [accountOpen, langOpen, route]);
 
   useEffect(() => {
     if (!langOpen) return undefined;
@@ -83,6 +89,63 @@ export const AppNavbar: React.FC = () => {
       document.removeEventListener('keydown', onKeyDown);
     };
   }, [langOpen]);
+
+  // Lucian #408: click outside closes account popover
+  useEffect(() => {
+    if (!accountOpen) return undefined;
+    const onPointerDown = (e: PointerEvent) => {
+      if (accountWrapRef.current && !accountWrapRef.current.contains(e.target as Node)) {
+        setAccountOpen(false);
+      }
+    };
+    document.addEventListener('pointerdown', onPointerDown, true);
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown, true);
+    };
+  }, [accountOpen]);
+
+  const closeAccount = (returnFocus = false) => {
+    setAccountOpen(false);
+    if (returnFocus) {
+      accountBtnRef.current?.focus({ preventScroll: true });
+    }
+  };
+
+  const openAccountAt = (focusAt?: number) => {
+    setAccountOpen(true);
+    if (focusAt !== undefined) {
+      window.requestAnimationFrame(() => {
+        const items = accountItemRefs.current.filter(Boolean) as HTMLButtonElement[];
+        if (items.length > 0) {
+          items[(focusAt + items.length) % items.length]?.focus({ preventScroll: true });
+        }
+      });
+    }
+  };
+
+  const handleAccountMenuKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    const items = accountItemRefs.current.filter(Boolean) as HTMLButtonElement[];
+    const idx = items.indexOf(document.activeElement as HTMLButtonElement);
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      items[(idx + 1) % items.length]?.focus();
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      items[(idx - 1 + items.length) % items.length]?.focus();
+    } else if (e.key === 'Home') {
+      e.preventDefault();
+      items[0]?.focus();
+    } else if (e.key === 'End') {
+      e.preventDefault();
+      items[items.length - 1]?.focus();
+    } else if (e.key === 'Escape') {
+      e.preventDefault();
+      e.stopPropagation();
+      closeAccount(true);
+    } else if (e.key === 'Tab') {
+      closeAccount(false);
+    }
+  };
 
   return (
     <header
@@ -202,34 +265,169 @@ export const AppNavbar: React.FC = () => {
             </div>
           </div>
 
-          {/* Login / Account button (replaces hamburger menu button) */}
-          <button
-            type="button"
-            onClick={() => (user ? signOut() : setAuthModalOpen(true))}
-            className="inline-flex h-9 items-center gap-1.5 px-3.5 rounded-full text-xs font-semibold border cursor-pointer transition hover:brightness-110"
-            style={{
-              background: user ? 'var(--accent-soft)' : 'var(--bg-glass)',
-              borderColor: user ? 'var(--accent)' : 'var(--line-strong)',
-              color: 'var(--fg)',
-            }}
-            title={user ? (lang === 'Vietnamese' ? 'Bấm để đăng xuất' : 'Click to sign out') : undefined}
-          >
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-              {user ? (
-                <>
-                  <circle cx="12" cy="8" r="4" />
-                  <path d="M5 20a7 7 0 0 1 14 0" />
-                </>
-              ) : (
-                <>
-                  <path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4" />
-                  <polyline points="10 17 15 12 10 7" />
-                  <line x1="15" y1="12" x2="3" y2="12" />
-                </>
-              )}
-            </svg>
-            <span>{user ? `@${user.username}` : lang === 'Vietnamese' ? 'Đăng nhập' : 'Sign in'}</span>
-          </button>
+          {/* Login button (logged out) OR Lucian #408 Avatar Account Popover Menu (logged in) */}
+          {user ? (
+            <div
+              ref={accountWrapRef}
+              className={`f3-u408 ${accountOpen ? 'is-open' : ''}`}
+            >
+              <button
+                ref={accountBtnRef}
+                type="button"
+                className="f3-u408-av"
+                aria-label={isVi ? 'Mở menu tài khoản' : 'Open account menu'}
+                aria-haspopup="menu"
+                aria-expanded={accountOpen}
+                aria-controls="f3-account-menu"
+                onClick={() => (accountOpen ? closeAccount() : openAccountAt())}
+                onKeyDown={(e) => {
+                  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+                    e.preventDefault();
+                    openAccountAt(e.key === 'ArrowDown' ? 0 : -1);
+                  } else if (e.key === 'Escape' && accountOpen) {
+                    e.stopPropagation();
+                    closeAccount();
+                  }
+                }}
+              >
+                <svg viewBox="0 0 46 46" aria-hidden="true">
+                  <rect width="46" height="46" fill="#FFE1CC" />
+                  <path d="M7 46c1.6-8.6 7.6-13 16-13s14.4 4.4 16 13z" fill="#495B7D" />
+                  <path d="M19.6 29h6.8v5.4a3.4 3.4 0 0 1-6.8 0z" fill="#E9B08C" />
+                  <circle cx="23" cy="21" r="9" fill="#F6C6A4" />
+                  <path d="M13.6 21.6c-.8-7 3.6-11.6 9.6-11.6s10.2 4.4 9.4 11c-3-.6-5.8-2.6-7.4-5.2-2.6 3.2-7 5.2-11.6 5.8z" fill="#02122F" />
+                  <circle cx="19.6" cy="22.6" r="1" fill="#02122F" />
+                  <circle cx="26.4" cy="22.6" r="1" fill="#02122F" />
+                  <path d="M20.8 25.8c1.3 1 3.1 1 4.4 0" fill="none" stroke="#02122F" strokeWidth="1.2" strokeLinecap="round" />
+                  <circle cx="17.4" cy="25" r="1.4" fill="#F49B8A" opacity=".55" />
+                  <circle cx="28.6" cy="25" r="1.4" fill="#F49B8A" opacity=".55" />
+                </svg>
+              </button>
+              <span className="f3-u408-dot" aria-hidden="true" />
+
+              <div
+                id="f3-account-menu"
+                className="f3-u408-m"
+                role="menu"
+                aria-label={isVi ? 'Menu tài khoản' : 'Account menu'}
+                onKeyDown={handleAccountMenuKeyDown}
+              >
+                <div className="f3-u408-hd" style={{ ['--i' as string]: 0 }}>
+                  <b>{user.displayName}</b>
+                  <span>@{user.username}</span>
+                </div>
+
+                <button
+                  ref={(el) => {
+                    accountItemRefs.current[0] = el;
+                  }}
+                  type="button"
+                  className="f3-u408-it"
+                  role="menuitem"
+                  tabIndex={-1}
+                  style={{ ['--i' as string]: 1 }}
+                  onClick={() => {
+                    closeAccount(true);
+                    navigate('community');
+                  }}
+                >
+                  <svg viewBox="0 0 18 18" aria-hidden="true">
+                    <circle cx="9" cy="6.2" r="3.2" />
+                    <path d="M3 16c.6-3.2 3-5 6-5s5.4 1.8 6 5" />
+                  </svg>
+                  <span>{isVi ? 'Hồ sơ & Cộng đồng' : 'Profile & Community'}</span>
+                </button>
+
+                <button
+                  ref={(el) => {
+                    accountItemRefs.current[1] = el;
+                  }}
+                  type="button"
+                  className="f3-u408-it"
+                  role="menuitem"
+                  tabIndex={-1}
+                  style={{ ['--i' as string]: 2 }}
+                  onClick={() => {
+                    closeAccount(true);
+                    navigate('honor');
+                  }}
+                >
+                  <svg viewBox="0 0 18 18" aria-hidden="true">
+                    <circle cx="9" cy="9" r="2.4" />
+                    <path d="M9 1.8v2M9 14.2v2M1.8 9h2M14.2 9h2M3.9 3.9l1.4 1.4M12.7 12.7l1.4 1.4M3.9 14.1l1.4-1.4M12.7 5.3l1.4-1.4" />
+                  </svg>
+                  <span>{isVi ? '3D Honor & Đội tuyển' : '3D Honor & Team'}</span>
+                </button>
+
+                <button
+                  ref={(el) => {
+                    accountItemRefs.current[2] = el;
+                  }}
+                  type="button"
+                  className="f3-u408-it"
+                  role="menuitem"
+                  tabIndex={-1}
+                  style={{ ['--i' as string]: 3 }}
+                  onClick={() => {
+                    closeAccount(true);
+                    navigate('faq');
+                  }}
+                >
+                  <svg viewBox="0 0 18 18" aria-hidden="true">
+                    <circle cx="9" cy="9" r="7" />
+                    <path d="M7 7a2 2 0 1 1 2.8 1.8c-.5.3-.8.7-.8 1.3v.4" />
+                    <path d="M9 12.8v.1" />
+                  </svg>
+                  <span>{isVi ? 'Trợ giúp (FAQ)' : 'Help (FAQ)'}</span>
+                </button>
+
+                <div className="f3-u408-hr" role="separator" style={{ ['--i' as string]: 4 }} />
+
+                <button
+                  ref={(el) => {
+                    accountItemRefs.current[3] = el;
+                  }}
+                  type="button"
+                  className="f3-u408-it is-out"
+                  role="menuitem"
+                  tabIndex={-1}
+                  style={{ ['--i' as string]: 5 }}
+                  onClick={() => {
+                    closeAccount(false);
+                    signOut();
+                    pushToast({
+                      title: isVi ? 'Đã đăng xuất' : 'Signed out',
+                      type: 'info',
+                    });
+                  }}
+                >
+                  <svg viewBox="0 0 18 18" aria-hidden="true">
+                    <path d="M7 3H4.5A1.5 1.5 0 0 0 3 4.5v9A1.5 1.5 0 0 0 4.5 15H7" />
+                    <path d="M11.5 12.5 15 9l-3.5-3.5M15 9H7.5" />
+                  </svg>
+                  <span>{isVi ? 'Đăng xuất' : 'Log out'}</span>
+                </button>
+              </div>
+            </div>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setAuthModalOpen(true)}
+              className="inline-flex h-9 items-center gap-1.5 px-3.5 rounded-full text-xs font-semibold border cursor-pointer transition hover:brightness-110"
+              style={{
+                background: 'var(--bg-glass)',
+                borderColor: 'var(--line-strong)',
+                color: 'var(--fg)',
+              }}
+            >
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4" />
+                <polyline points="10 17 15 12 10 7" />
+                <line x1="15" y1="12" x2="3" y2="12" />
+              </svg>
+              <span>{isVi ? 'Đăng nhập' : 'Sign in'}</span>
+            </button>
+          )}
         </div>
       </div>
 

@@ -1,29 +1,31 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
-import { teamMemberImage } from '../../data/content';
+import { teamMemberAltImage, teamMemberImage } from '../../data/content';
 import { useAppStore } from '../../store/appStore';
 import type { TeamMember } from '../../types';
 
 interface PagePeelPhotoProps {
-  current: TeamMember;
-  next: TeamMember;
-  onFlipNext: () => void;
+  member: TeamMember;
   isVi: boolean;
 }
 
-const PagePeelPhoto: React.FC<PagePeelPhotoProps> = ({ current, next, onFlipNext, isVi }) => {
+const PagePeelPhoto: React.FC<PagePeelPhotoProps> = ({ member, isVi }) => {
   const boxRef = useRef<HTMLDivElement>(null);
   const [peel, setPeel] = useState(0); // 0..1
+  const [flipped, setFlipped] = useState(false); // false = Photo 1, true = Photo 2 (same member)
+  const [altMissing, setAltMissing] = useState(false);
   const [dragging, setDragging] = useState(false);
   const [hovering, setHovering] = useState(false);
   const [animatingFlip, setAnimatingFlip] = useState(false);
   const dragRef = useRef({ active: false, startX: 0, startY: 0, moved: 0 });
 
-  // Reset peel smoothly when current member changes
+  // Reset state when switching to a different member
   useEffect(() => {
     setPeel(0);
+    setFlipped(false);
+    setAltMissing(false);
     setAnimatingFlip(false);
-  }, [current.id]);
+  }, [member.id]);
 
   const effectivePeel = dragging || animatingFlip ? peel : hovering ? 0.16 : 0;
 
@@ -31,7 +33,9 @@ const PagePeelPhoto: React.FC<PagePeelPhotoProps> = ({ current, next, onFlipNext
     setAnimatingFlip(true);
     setPeel(1);
     window.setTimeout(() => {
-      onFlipNext();
+      setFlipped((prev) => !prev);
+      setPeel(0);
+      setAnimatingFlip(false);
     }, 280);
   };
 
@@ -63,7 +67,7 @@ const PagePeelPhoto: React.FC<PagePeelPhotoProps> = ({ current, next, onFlipNext
       // ignore
     }
 
-    // If user clicked the curled corner or dragged past 36%, flip to next photo!
+    // If user clicked the curled corner or dragged past 36%, flip between Photo 1 & Photo 2 of this same member
     if (peel >= 0.36 || dragRef.current.moved < 8) {
       completeFlip();
     } else {
@@ -71,8 +75,6 @@ const PagePeelPhoto: React.FC<PagePeelPhotoProps> = ({ current, next, onFlipNext
     }
   };
 
-  // Compute exact percentage diagonal clip-path for current photo
-  // s ranges 0..200% across top+right edges
   const s = effectivePeel * 200;
   const topX = Math.max(0, 100 - s);
   const leftY = Math.max(0, s - 100);
@@ -86,8 +88,65 @@ const PagePeelPhoto: React.FC<PagePeelPhotoProps> = ({ current, next, onFlipNext
         ? `polygon(0% 0%, ${topX.toFixed(2)}% 0%, 100% ${rightY.toFixed(2)}%, 100% 100%, 0% 100%)`
         : `polygon(0% ${leftY.toFixed(2)}%, ${botX.toFixed(2)}% 100%, 0% 100%)`;
 
-  // Flap size (px-proportional percentage of width)
   const flapPct = Math.min(96, effectivePeel * 115);
+
+  const renderFace = (isAlt: boolean) => {
+    if (!isAlt) {
+      return (
+        <img
+          src={teamMemberImage(member.id)}
+          alt={`${member.name} — 1/2`}
+          draggable={false}
+          className="w-full h-full object-cover"
+        />
+      );
+    }
+
+    if (!altMissing) {
+      return (
+        <img
+          src={teamMemberAltImage(member.id)}
+          alt={`${member.name} — 2/2`}
+          draggable={false}
+          onError={() => setAltMissing(true)}
+          className="w-full h-full object-cover"
+        />
+      );
+    }
+
+    // Stylish alternate view fallback until `{id}-2.png` is uploaded to Team members folder
+    return (
+      <div
+        className="w-full h-full relative flex flex-col items-center justify-center p-6 text-center"
+        style={{
+          background:
+            'radial-gradient(circle at 30% 25%, rgba(139,163,197,0.34), transparent 60%), linear-gradient(155deg, #02122f 0%, #23354d 58%, #495b7d 100%)',
+          color: '#f0ecdd',
+        }}
+      >
+        <img
+          src={teamMemberImage(member.id)}
+          alt={`${member.name} alt`}
+          draggable={false}
+          className="absolute inset-0 w-full h-full object-cover opacity-25 scale-110"
+          style={{ filter: 'saturate(1.3) contrast(1.1)' }}
+        />
+        <div className="relative z-10 space-y-2">
+          <span
+            className="inline-block px-3 py-1 rounded-full font-mono text-[10px] uppercase tracking-widest border"
+            style={{ background: 'rgba(2,18,47,0.6)', borderColor: 'rgba(139,163,197,0.45)', color: '#add9fa' }}
+          >
+            {member.id <= 3 ? `LEADER ${String(member.id).padStart(2, '0')}` : `MEMBER ${String(member.id).padStart(2, '0')}`} · {isVi ? 'ẢNH 2/2' : 'PHOTO 2/2'}
+          </span>
+          <div className="f3-display text-3xl font-bold">{member.name}</div>
+          <div className="text-xs opacity-80">{member.role}</div>
+          <div className="font-mono text-[10px] opacity-60 pt-2">
+            {isVi ? `Thêm ảnh ${member.id}-2.png để hiển thị` : `Add ${member.id}-2.png to customize`}
+          </div>
+        </div>
+      </div>
+    );
+  };
 
   return (
     <div className="space-y-2">
@@ -104,17 +163,12 @@ const PagePeelPhoto: React.FC<PagePeelPhotoProps> = ({ current, next, onFlipNext
         onPointerCancel={onPointerUp}
         className="relative w-full max-w-[300px] aspect-[4/5] mx-auto rounded-2xl overflow-hidden border select-none touch-none cursor-grab active:cursor-grabbing"
         style={{ borderColor: 'var(--line-strong)', boxShadow: 'var(--shadow-2)' }}
-        title={isVi ? 'Kéo góc phải trên để lật sang ảnh tiếp theo' : 'Drag top-right corner to peel to next photo'}
+        title={isVi ? 'Rê chuột & kéo góc giấy để mở ảnh thứ 2' : 'Hover & drag corner to reveal 2nd photo'}
       >
-        {/* Underneath Layer: Next Member Photo */}
-        <img
-          src={teamMemberImage(next.id)}
-          alt={next.name}
-          draggable={false}
-          className="absolute inset-0 w-full h-full object-cover"
-        />
+        {/* Underneath Layer: Alternate photo of the SAME member */}
+        <div className="absolute inset-0">{renderFace(!flipped)}</div>
 
-        {/* Subtle label peeking on the next photo underneath */}
+        {/* Badge showing which photo (1/2 or 2/2) is underneath */}
         <div
           className="absolute top-2.5 right-2.5 px-2 py-0.5 rounded-full font-mono text-[10px] font-bold pointer-events-none"
           style={{
@@ -124,10 +178,10 @@ const PagePeelPhoto: React.FC<PagePeelPhotoProps> = ({ current, next, onFlipNext
             transition: 'opacity 180ms',
           }}
         >
-          #{String(next.id).padStart(2, '0')}
+          {flipped ? '1/2' : '2/2'}
         </div>
 
-        {/* Top Layer: Current Member Photo with live diagonal peel clip-path */}
+        {/* Top Layer: Active photo of the SAME member with live diagonal peel */}
         <div
           className="absolute inset-0"
           style={{
@@ -136,12 +190,7 @@ const PagePeelPhoto: React.FC<PagePeelPhotoProps> = ({ current, next, onFlipNext
             transition: dragging ? 'none' : 'clip-path 320ms cubic-bezier(0.22, 1, 0.36, 1)',
           }}
         >
-          <img
-            src={teamMemberImage(current.id)}
-            alt={current.name}
-            draggable={false}
-            className="w-full h-full object-cover"
-          />
+          {renderFace(flipped)}
         </div>
 
         {/* Realistic Curled Paper Corner Flap + Cast Shadow */}
@@ -172,7 +221,9 @@ const PagePeelPhoto: React.FC<PagePeelPhotoProps> = ({ current, next, onFlipNext
       </div>
 
       <p className="m-0 font-mono text-[11px]" style={{ color: 'var(--fg-faint)' }}>
-        {isVi ? 'Rê chuột & kéo góc giấy để lật ảnh tiếp theo' : 'Hover & drag page corner to peel next photo'}
+        {isVi
+          ? `Ảnh ${flipped ? '2/2' : '1/2'} · Kéo góc giấy để xem ảnh ${flipped ? 'chính' : 'khác'} của thành viên này`
+          : `Photo ${flipped ? '2/2' : '1/2'} · Drag page corner to flip this member's photo`}
       </p>
     </div>
   );
@@ -516,20 +567,7 @@ export const CurvedMemberCarousel: React.FC = () => {
                 ✕
               </button>
 
-              <PagePeelPhoto
-                current={inspecting}
-                next={
-                  members[
-                    (Math.max(0, members.findIndex((m) => m.id === inspecting.id)) + 1) %
-                      members.length
-                  ] ?? inspecting
-                }
-                onFlipNext={() => {
-                  const idx = members.findIndex((m) => m.id === inspecting.id);
-                  setInspecting(members[(idx + 1) % members.length]);
-                }}
-                isVi={isVi}
-              />
+              <PagePeelPhoto member={inspecting} isVi={isVi} />
 
               <div className="space-y-1">
                 <p className="font-mono text-xs m-0 uppercase tracking-widest" style={{ color: 'var(--accent)' }}>

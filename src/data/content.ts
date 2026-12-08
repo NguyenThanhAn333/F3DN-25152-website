@@ -6,6 +6,10 @@ export function teamMemberImage(id: number): string {
   return `${ASSET_BASE}/About%20us%20-%20Team%20members/${id}.png`;
 }
 
+export function teamMemberAltImage(id: number): string {
+  return `${ASSET_BASE}/About%20us%20-%20Team%20members/${id}-2.png`;
+}
+
 export function achievementImage(file: string): string {
   return `${ASSET_BASE}/Our%20achievements/${encodeURIComponent(file)}`;
 }

@@ -9,6 +9,46 @@ interface PagePeelPhotoProps {
   isVi: boolean;
 }
 
+type Pt = [number, number];
+
+function reflectPointAcrossLine(p: Pt, a: Pt, b: Pt): Pt {
+  const vx = b[0] - a[0];
+  const vy = b[1] - a[1];
+  const lenSq = vx * vx + vy * vy || 1;
+  const t = ((p[0] - a[0]) * vx + (p[1] - a[1]) * vy) / lenSq;
+  const projX = a[0] + t * vx;
+  const projY = a[1] + t * vy;
+  return [2 * projX - p[0], 2 * projY - p[1]];
+}
+
+// Clip a convex polygon against half-plane: keep points where cross(a->b, a->p) * sign >= 0
+function clipPolyHalfPlane(poly: Pt[], a: Pt, b: Pt, keepPositive: boolean): Pt[] {
+  const side = (p: Pt) => (b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0]);
+  const inside = (p: Pt) => (keepPositive ? side(p) >= -1e-4 : side(p) <= 1e-4);
+  const out: Pt[] = [];
+  for (let i = 0; i < poly.length; i += 1) {
+    const curr = poly[i];
+    const prev = poly[(i + poly.length - 1) % poly.length];
+    const cIn = inside(curr);
+    const pIn = inside(prev);
+    if (cIn !== pIn) {
+      const sPrev = side(prev);
+      const sCurr = side(curr);
+      const frac = sPrev / (sPrev - sCurr || 1e-6);
+      out.push([prev[0] + (curr[0] - prev[0]) * frac, prev[1] + (curr[1] - prev[1]) * frac]);
+    }
+    if (cIn) out.push(curr);
+  }
+  return out;
+}
+
+const CARD_RECT: Pt[] = [
+  [0, 0],
+  [100, 0],
+  [100, 100],
+  [0, 100],
+];
+
 const PagePeelPhoto: React.FC<PagePeelPhotoProps> = ({ member, isVi }) => {
   const boxRef = useRef<HTMLDivElement>(null);
   const [peel, setPeel] = useState(0); // 0..1
@@ -31,13 +71,11 @@ const PagePeelPhoto: React.FC<PagePeelPhotoProps> = ({ member, isVi }) => {
 
   useEffect(() => () => window.cancelAnimationFrame(rafRef.current), []);
 
-  // Animate peel smoothly all the way to 100% (complete sticker peel-off!)
   const animatePeelTo = (from: number, to: number, durationMs: number, onDone?: () => void) => {
     window.cancelAnimationFrame(rafRef.current);
     const startTime = performance.now();
     const step = (now: number) => {
       const t = Math.min(1, (now - startTime) / durationMs);
-      // Smooth cubic ease-out for satisfying full sticker peel
       const eased = 1 - Math.pow(1 - t, 3);
       const val = from + (to - from) * eased;
       setPeel(val);
@@ -52,7 +90,7 @@ const PagePeelPhoto: React.FC<PagePeelPhotoProps> = ({ member, isVi }) => {
 
   const completePeelOff = (startPeel: number) => {
     setPeelingOff(true);
-    animatePeelTo(startPeel, 1.04, Math.max(220, (1 - startPeel) * 420), () => {
+    animatePeelTo(startPeel, 1.02, Math.max(280, (1 - startPeel) * 520), () => {
       setFlipped((prev) => !prev);
       setPeel(0);
       setPeelingOff(false);
@@ -63,12 +101,12 @@ const PagePeelPhoto: React.FC<PagePeelPhotoProps> = ({ member, isVi }) => {
     animatePeelTo(startPeel, 0, 260);
   };
 
-  const effectivePeel = dragging || peelingOff ? peel : hovering ? 0.14 : peel;
+  const effectivePeel = dragging || peelingOff ? peel : hovering ? 0.16 : peel;
 
   const onPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (peelingOff) return;
     window.cancelAnimationFrame(rafRef.current);
-    const initial = Math.max(peel, 0.14);
+    const initial = Math.max(peel, 0.16);
     dragRef.current = { active: true, startX: e.clientX, startY: e.clientY, moved: 0, lastPeel: initial };
     setDragging(true);
     setPeel(initial);
@@ -78,13 +116,12 @@ const PagePeelPhoto: React.FC<PagePeelPhotoProps> = ({ member, isVi }) => {
   const onPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
     if (!dragRef.current.active || !boxRef.current) return;
     const rect = boxRef.current.getBoundingClientRect();
-    // Distance pulled diagonally from top-right toward bottom-left
     const dx = Math.max(0, rect.right - e.clientX);
     const dy = Math.max(0, e.clientY - rect.top);
     dragRef.current.moved = Math.hypot(e.clientX - dragRef.current.startX, e.clientY - dragRef.current.startY);
-    // Maps 0 at top-right corner to 1.0 when pulled all the way to bottom-left corner
-    const raw = (dx + dy) / (rect.width + rect.height);
-    const nextPeel = Math.max(0.06, Math.min(1, raw * 1.05));
+    // Natural pull: diagonal at top-right starts Stage 1, pulling across/down glides through Stage 2 -> Stage 3
+    const raw = (dy * 0.92 + dx * 0.36) / rect.height;
+    const nextPeel = Math.max(0.08, Math.min(1, raw * 1.04));
     dragRef.current.lastPeel = nextPeel;
     setPeel(nextPeel);
   };
@@ -100,42 +137,57 @@ const PagePeelPhoto: React.FC<PagePeelPhotoProps> = ({ member, isVi }) => {
     }
 
     const p = dragRef.current.lastPeel;
-    // Must peel past 42% (or tap the curled corner) to peel the whole sticker off!
-    if (p >= 0.42 || dragRef.current.moved < 8) {
+    // Past Stage 2 (both top corners loose) or quick tap -> smoothly peels all the way down off the bottom!
+    if (p >= 0.45 || dragRef.current.moved < 8) {
       completePeelOff(p);
     } else {
       snapBack(p);
     }
   };
 
-  // Exact diagonal sticker geometry in 0..100 coordinate space
-  // s ranges 0..200 across (top edge 100 + right edge 100)
-  const clamped = Math.max(0, Math.min(1, effectivePeel));
-  const s = clamped * 200;
+  // 3-Stage Natural Sticker Peel Geometry:
+  // Stage 1 (0 -> 0.32): Peel top-right corner cleanly
+  // Stage 2 (0.32 -> 0.56): Crease spreads across BOTH top corners (whole top edge lifts up!)
+  // Stage 3 (0.56 -> 1.0): Horizontal fold pulls smoothly straight DOWN off the bottom edge!
+  const p = Math.max(0, Math.min(1, effectivePeel));
+  let creaseA: Pt = [100, 0];
+  let creaseB: Pt = [100, 0];
 
-  // Remaining un-peeled sticker clip-path
+  if (p > 0.005) {
+    if (p <= 0.32) {
+      const t = p / 0.32;
+      creaseA = [100 - 54 * t, 0];
+      creaseB = [100, 38 * t];
+    } else if (p <= 0.56) {
+      const u = (p - 0.32) / 0.24;
+      const t = u * u * (3 - 2 * u); // smoothstep transition from corner to both edges
+      const ax = 46 * (1 - t);
+      const ay = 26 * Math.max(0, (t - 0.35) / 0.65);
+      creaseA = [ax, ay];
+      creaseB = [100, 38 - 6 * t]; // settles cleanly to ~32% on right while left reaches ~26%
+    } else {
+      const t = (p - 0.56) / 0.44;
+      creaseA = [0, 26 + 74 * t];
+      creaseB = [100, 32 + 68 * t];
+    }
+  }
+
+  // Remaining un-peeled sticker (below crease A->B) & peeled-back flap (above crease A->B, reflected across A->B)
+  const remainingPoly = p <= 0.005 ? CARD_RECT : p >= 0.995 ? [] : clipPolyHalfPlane(CARD_RECT, creaseA, creaseB, true);
+  const peeledPoly = p <= 0.005 || p >= 0.995 ? [] : clipPolyHalfPlane(CARD_RECT, creaseA, creaseB, false);
+  const reflectedFlap = peeledPoly.map((pt) => reflectPointAcrossLine(pt, creaseA, creaseB));
+
   const clipPoly =
-    s <= 0.2
+    p <= 0.005
       ? 'none'
-      : s < 100
-        ? `polygon(0% 0%, ${(100 - s).toFixed(2)}% 0%, 100% ${s.toFixed(2)}%, 100% 100%, 0% 100%)`
-        : s < 199.8
-          ? `polygon(0% ${(s - 100).toFixed(2)}%, ${(200 - s).toFixed(2)}% 100%, 0% 100%)`
-          : 'polygon(0% 100%, 0% 100%, 0% 100%)';
+      : remainingPoly.length < 3
+        ? 'polygon(0% 100%, 0% 100%, 0% 100%)'
+        : `polygon(${remainingPoly.map(([x, y]) => `${x.toFixed(2)}% ${y.toFixed(2)}%`).join(', ')})`;
 
-  // Exact mathematically reflected glossy sticker-back polygon across crease (100 - x) + y = s
   const flapPoints =
-    s <= 0.2 || s >= 199.8
-      ? ''
-      : s <= 100
-        ? `${(100 - s).toFixed(2)},0 100,${s.toFixed(2)} ${(100 - s).toFixed(2)},${s.toFixed(2)}`
-        : `0,${(s - 100).toFixed(2)} ${(200 - s).toFixed(2)},100 ${(200 - s).toFixed(2)},${s.toFixed(2)} ${(100 - s).toFixed(2)},${s.toFixed(2)} ${(100 - s).toFixed(2)},${(s - 100).toFixed(2)}`;
-
-  // Crease line endpoints for subtle realistic shadow along the peel fold
-  const creaseX1 = s <= 100 ? 100 - s : 0;
-  const creaseY1 = s <= 100 ? 0 : s - 100;
-  const creaseX2 = s <= 100 ? 100 : 200 - s;
-  const creaseY2 = s <= 100 ? s : 100;
+    reflectedFlap.length >= 3
+      ? reflectedFlap.map(([x, y]) => `${x.toFixed(2)},${y.toFixed(2)}`).join(' ')
+      : '';
 
   const renderFace = (isAlt: boolean) => {
     if (!isAlt) {
@@ -210,7 +262,7 @@ const PagePeelPhoto: React.FC<PagePeelPhotoProps> = ({ member, isVi }) => {
         onPointerCancel={onPointerUp}
         className="relative w-full max-w-[300px] aspect-[4/5] mx-auto rounded-2xl border select-none touch-none cursor-grab active:cursor-grabbing"
         style={{ borderColor: 'var(--line-strong)', boxShadow: 'var(--shadow-2)' }}
-        title={isVi ? 'Kéo bóc góc sticker từ trên-phải xuống dưới-trái để lật hết ảnh' : 'Peel sticker corner all the way across'}
+        title={isVi ? 'Bóc góc phải trên, mở 2 đầu rồi kéo thẳng xuống' : 'Peel corner, lift top edge, then pull straight down'}
       >
         {/* Clipped photo layers inside rounded frame */}
         <div className="absolute inset-0 rounded-2xl overflow-hidden">
@@ -230,7 +282,7 @@ const PagePeelPhoto: React.FC<PagePeelPhotoProps> = ({ member, isVi }) => {
             {flipped ? '1/2' : '2/2'}
           </div>
 
-          {/* Top Sticker Layer: Active photo with live diagonal peel */}
+          {/* Top Sticker Layer: Active photo with 3-stage peel clip-path */}
           <div
             className="absolute inset-0"
             style={{
@@ -243,7 +295,7 @@ const PagePeelPhoto: React.FC<PagePeelPhotoProps> = ({ member, isVi }) => {
           </div>
         </div>
 
-        {/* Full-travel Glossy Peeled Sticker Back Flap (overflow-visible so it peels completely off the corner!) */}
+        {/* Mathematically exact glossy peeled sticker backing (Stage 1 corner -> Stage 2 both top corners -> Stage 3 roll down) */}
         {flapPoints && (
           <svg
             aria-hidden="true"
@@ -251,26 +303,26 @@ const PagePeelPhoto: React.FC<PagePeelPhotoProps> = ({ member, isVi }) => {
             preserveAspectRatio="none"
             className="pointer-events-none absolute inset-0 w-full h-full overflow-visible"
             style={{
-              opacity: Math.max(0, 1 - Math.max(0, effectivePeel - 0.88) / 0.16),
-              filter: 'drop-shadow(-4px 6px 8px rgba(2, 12, 30, 0.42))',
+              opacity: Math.max(0, 1 - Math.max(0, effectivePeel - 0.9) / 0.12),
+              filter: 'drop-shadow(0px 8px 10px rgba(2, 12, 30, 0.4))',
             }}
           >
             <defs>
-              <linearGradient id={`f3-sticker-back-${member.id}`} x1="100%" y1="0%" x2="0%" y2="100%">
+              <linearGradient id={`f3-sticker-back-${member.id}`} x1="50%" y1="0%" x2="50%" y2="100%">
                 <stop offset="0%" stopColor="#cbd5e1" />
                 <stop offset="22%" stopColor="#ffffff" />
-                <stop offset="52%" stopColor="#f1f5f9" />
-                <stop offset="82%" stopColor="#e2e8f0" />
+                <stop offset="56%" stopColor="#f1f5f9" />
+                <stop offset="85%" stopColor="#e2e8f0" />
                 <stop offset="100%" stopColor="#94a3b8" />
               </linearGradient>
             </defs>
             <polygon points={flapPoints} fill={`url(#f3-sticker-back-${member.id})`} />
             <line
-              x1={creaseX1}
-              y1={creaseY1}
-              x2={creaseX2}
-              y2={creaseY2}
-              stroke="rgba(15, 23, 42, 0.22)"
+              x1={creaseA[0]}
+              y1={creaseA[1]}
+              x2={creaseB[0]}
+              y2={creaseB[1]}
+              stroke="rgba(15, 23, 42, 0.24)"
               strokeWidth="0.7"
             />
           </svg>
@@ -279,8 +331,8 @@ const PagePeelPhoto: React.FC<PagePeelPhotoProps> = ({ member, isVi }) => {
 
       <p className="m-0 font-mono text-[11px]" style={{ color: 'var(--fg-faint)' }}>
         {isVi
-          ? `Ảnh ${flipped ? '2/2' : '1/2'} · Kéo bóc hết góc sticker để lật ảnh ${flipped ? 'chính' : 'khác'}`
-          : `Photo ${flipped ? '2/2' : '1/2'} · Drag to peel sticker all the way off`}
+          ? `Ảnh ${flipped ? '2/2' : '1/2'} · Bóc góc trên rồi kéo thẳng xuống để mở hết ảnh`
+          : `Photo ${flipped ? '2/2' : '1/2'} · Peel top corner then pull straight down`}
       </p>
     </div>
   );

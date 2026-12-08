@@ -82,8 +82,10 @@ export const AuthModal: React.FC = () => {
       err: isVi ? 'Cần đủ 8+ ký tự, 1 chữ số và 1 ký tự đặc biệt' : 'Needs 8+ chars, a number, and a symbol',
     },
     terms: {
-      label: isVi ? 'Quy tắc cộng đồng' : 'Community terms',
-      err: isVi ? 'Vui lòng đồng ý quy tắc Cộng đồng F3DN' : 'Please agree to the F3DN terms',
+      label: isVi ? 'Điều khoản & Chính sách bảo mật' : 'Terms & Privacy Policy',
+      err: isVi
+        ? 'Vui lòng đồng ý với điều khoản và chính sách bảo mật'
+        : 'Please agree to the Terms of Service and Privacy Policy',
     },
   };
 
@@ -462,9 +464,57 @@ export const AuthModal: React.FC = () => {
                 >
                   <i aria-hidden="true" />
                   <span>
-                    {isVi
-                      ? 'Tôi đồng ý với quy tắc văn minh của Cộng đồng F3DN'
-                      : 'I agree to the F3DN Community guidelines'}
+                    {isVi ? (
+                      <>
+                        Tôi đồng ý với{' '}
+                        <a
+                          href="https://github.com/Shinooz2High/f3dn-25152-website/blob/main/TERMS.md"
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          onClick={(e) => e.stopPropagation()}
+                          className="underline underline-offset-2 hover:opacity-80"
+                          style={{ color: 'var(--accent)' }}
+                        >
+                          điều khoản
+                        </a>{' '}
+                        và{' '}
+                        <a
+                          href="https://github.com/Shinooz2High/f3dn-25152-website/blob/main/PRIVACY.md"
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          onClick={(e) => e.stopPropagation()}
+                          className="underline underline-offset-2 hover:opacity-80"
+                          style={{ color: 'var(--accent)' }}
+                        >
+                          chính sách bảo mật
+                        </a>
+                      </>
+                    ) : (
+                      <>
+                        I agree to the{' '}
+                        <a
+                          href="https://github.com/Shinooz2High/f3dn-25152-website/blob/main/TERMS.md"
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          onClick={(e) => e.stopPropagation()}
+                          className="underline underline-offset-2 hover:opacity-80"
+                          style={{ color: 'var(--accent)' }}
+                        >
+                          Terms of Service
+                        </a>{' '}
+                        and{' '}
+                        <a
+                          href="https://github.com/Shinooz2High/f3dn-25152-website/blob/main/PRIVACY.md"
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          onClick={(e) => e.stopPropagation()}
+                          className="underline underline-offset-2 hover:opacity-80"
+                          style={{ color: 'var(--accent)' }}
+                        >
+                          Privacy Policy
+                        </a>
+                      </>
+                    )}
                   </span>
                 </button>
               )}

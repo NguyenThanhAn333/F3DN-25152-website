@@ -5,7 +5,7 @@ import { useAppStore } from '../store/appStore';
 type FieldKey = 'username' | 'email' | 'password' | 'terms';
 
 export const AuthModal: React.FC = () => {
-  const { authModalOpen, setAuthModalOpen, signIn, continueAsGuest, lang, pushToast } = useAppStore();
+  const { authModalOpen, setAuthModalOpen, signIn, lang, pushToast } = useAppStore();
   const [mode, setMode] = useState<'signin' | 'signup'>('signin');
 
   // Shared fields
@@ -490,20 +490,6 @@ export const AuthModal: React.FC = () => {
                   <svg viewBox="0 0 22 22" aria-hidden="true">
                     <path d="M5.5 11.5l4 4L17 7.5" />
                   </svg>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    continueAsGuest();
-                    pushToast({
-                      title: isVi ? 'Đang dùng chế độ Khách' : 'Continuing as Guest',
-                      type: 'info',
-                    });
-                  }}
-                  className="f3-btn f3-btn-line w-full"
-                >
-                  {isVi ? 'Tiếp tục với tư cách Khách' : 'Continue as Guest'}
                 </button>
               </div>
             </form>

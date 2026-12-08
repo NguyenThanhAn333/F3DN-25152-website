@@ -1,0 +1,369 @@
+/* Quizlet-style FTC Games — 3D Flashcards, Adaptive Learn Quiz, Timed Match */
+
+.f3-game-stage {
+  position: relative;
+  border-radius: var(--radius-xl);
+  background: var(--bg-raised);
+  border: 1px solid var(--line-strong);
+  box-shadow: var(--shadow-2);
+  overflow: hidden;
+}
+
+/* 3D Flashcard flip */
+.f3-fc-scene {
+  perspective: 1400px;
+  width: 100%;
+  min-height: 330px;
+}
+
+@media (min-width: 640px) {
+  .f3-fc-scene {
+    min-height: 370px;
+  }
+}
+
+.f3-fc-card {
+  position: relative;
+  width: 100%;
+  min-height: 330px;
+  transform-style: preserve-3d;
+  transition: transform 520ms cubic-bezier(0.22, 1, 0.36, 1);
+  cursor: pointer;
+}
+
+@media (min-width: 640px) {
+  .f3-fc-card {
+    min-height: 370px;
+  }
+}
+
+.f3-fc-card.is-flipped {
+  transform: rotateY(180deg);
+}
+
+.f3-fc-face {
+  position: absolute;
+  inset: 0;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--line-strong);
+  background: var(--bg-high);
+  box-shadow: var(--shadow-2);
+  padding: clamp(22px, 4vw, 40px);
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.f3-fc-face--back {
+  transform: rotateY(180deg);
+  background: linear-gradient(155deg, var(--bg-high), var(--bg-raised));
+  border-color: var(--accent);
+}
+
+/* Match game tile */
+.f3-match-tile {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: flex-start;
+  text-align: left;
+  width: 100%;
+  min-height: 112px;
+  padding: 14px 16px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--line-strong);
+  background: var(--bg-high);
+  color: var(--fg);
+  cursor: pointer;
+  user-select: none;
+  transition:
+    transform 180ms var(--ease-ux),
+    border-color 180ms var(--ease-ux),
+    background-color 180ms var(--ease-ux),
+    box-shadow 180ms var(--ease-ux),
+    opacity 280ms var(--ease-ux);
+}
+
+.f3-match-tile:hover:not(:disabled) {
+  transform: translateY(-2px);
+  border-color: var(--accent);
+  box-shadow: var(--shadow-1);
+}
+
+.f3-match-tile.is-selected {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  box-shadow: 0 0 0 2px var(--accent);
+  transform: translateY(-2px) scale(1.01);
+}
+
+.f3-match-tile.is-matched {
+  border-color: var(--green);
+  background: color-mix(in srgb, var(--green) 14%, transparent);
+  opacity: 0.28;
+  transform: scale(0.95);
+  pointer-events: none;
+}
+
+.f3-match-tile.is-wrong {
+  border-color: var(--danger);
+  background: color-mix(in srgb, var(--danger) 16%, transparent);
+  animation: f3-match-shake 340ms ease-in-out;
+}
+
+@keyframes f3-match-shake {
+  0%,
+  100% {
+    transform: translateX(0);
+  }
+  20% {
+    transform: translateX(-6px);
+  }
+  45% {
+    transform: translateX(6px);
+  }
+  70% {
+    transform: translateX(-4px);
+  }
+  85% {
+    transform: translateX(3px);
+  }
+}
+
+/* Quiz option button */
+.f3-quiz-opt {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  width: 100%;
+  padding: 14px 16px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--line-strong);
+  background: var(--bg-high);
+  color: var(--fg);
+  text-align: left;
+  cursor: pointer;
+  transition:
+    transform 150ms var(--ease-ux),
+    border-color 180ms var(--ease-ux),
+    background-color 180ms var(--ease-ux);
+}
+
+.f3-quiz-opt:hover:not(:disabled) {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  transform: translateY(-1px);
+}
+
+.f3-quiz-opt.is-correct {
+  border-color: var(--green);
+  background: color-mix(in srgb, var(--green) 16%, transparent);
+}
+
+.f3-quiz-opt.is-wrong {
+  border-color: var(--danger);
+  background: color-mix(in srgb, var(--danger) 16%, transparent);
+}
+
+.f3-quiz-opt:disabled {
+  cursor: default;
+}
+
+.f3-kbd-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 24px;
+  height: 24px;
+  padding: 0 6px;
+  border-radius: 6px;
+  border: 1px solid var(--line-strong);
+  background: var(--bg-raised);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--fg-faint);
+  flex-shrink: 0;
+}
+
+/* Mode selector card */
+.f3-mode-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 20px;
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--line-strong);
+  background: var(--bg-raised);
+  text-align: left;
+  cursor: pointer;
+  transition:
+    transform 200ms var(--ease-ux),
+    border-color 200ms var(--ease-ux),
+    background-color 200ms var(--ease-ux),
+    box-shadow 200ms var(--ease-ux);
+}
+
+.f3-mode-card:hover {
+  transform: translateY(-2px);
+  border-color: var(--accent);
+  box-shadow: var(--shadow-2);
+}
+
+.f3-mode-card[data-active='true'] {
+  border-color: var(--accent);
+  background: linear-gradient(155deg, var(--accent-soft), var(--bg-raised));
+  box-shadow: 0 0 0 1px var(--accent), var(--shadow-2);
+}
+
+/* FTC Blast (Quizlet Blast style space shooter arena) */
+.f3-blast-arena {
+  position: relative;
+  width: 100%;
+  height: 440px;
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--line-strong);
+  background:
+    radial-gradient(60% 50% at 50% 100%, rgba(139, 163, 197, 0.22), transparent 70%),
+    radial-gradient(45% 45% at 15% 20%, rgba(125, 211, 176, 0.1), transparent 65%),
+    var(--bg-sunken);
+  overflow: hidden;
+  user-select: none;
+  cursor: crosshair;
+}
+
+@media (min-width: 640px) {
+  .f3-blast-arena {
+    height: 490px;
+  }
+}
+
+.f3-blast-target {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  min-width: 132px;
+  max-width: 196px;
+  padding: 10px 15px;
+  border-radius: 999px;
+  border: 1.5px solid var(--line-strong);
+  background: color-mix(in srgb, var(--bg-high) 90%, transparent);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  color: var(--fg);
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.25;
+  text-align: center;
+  box-shadow: 0 8px 24px -8px rgba(2, 18, 47, 0.55);
+  cursor: crosshair;
+  transition:
+    border-color 140ms var(--ease-ux),
+    box-shadow 140ms var(--ease-ux),
+    background-color 140ms var(--ease-ux);
+  z-index: 4;
+}
+
+.f3-blast-target:hover {
+  border-color: var(--accent);
+  box-shadow:
+    0 0 0 3px var(--accent-soft),
+    0 10px 26px -8px rgba(2, 18, 47, 0.65);
+}
+
+.f3-blast-target.is-hit-correct {
+  border-color: var(--green);
+  background: color-mix(in srgb, var(--green) 28%, var(--bg-high));
+  transform: translate(-50%, -50%) scale(1.18);
+  opacity: 0;
+  transition: transform 240ms ease-out, opacity 240ms ease-out;
+  pointer-events: none;
+}
+
+.f3-blast-target.is-hit-wrong {
+  border-color: var(--danger);
+  background: color-mix(in srgb, var(--danger) 24%, var(--bg-high));
+  animation: f3-blast-wobble 320ms ease-in-out;
+}
+
+@keyframes f3-blast-wobble {
+  0%,
+  100% {
+    transform: translate(-50%, -50%) rotate(0deg);
+  }
+  25% {
+    transform: translate(calc(-50% - 7px), -50%) rotate(-3deg);
+  }
+  55% {
+    transform: translate(calc(-50% + 7px), -50%) rotate(3deg);
+  }
+  80% {
+    transform: translate(calc(-50% - 4px), -50%) rotate(-1.5deg);
+  }
+}
+
+.f3-blast-cannon {
+  position: absolute;
+  left: 50%;
+  bottom: 14px;
+  transform: translateX(-50%);
+  width: 68px;
+  height: 68px;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+  z-index: 6;
+}
+
+.f3-blast-cannon-base {
+  position: absolute;
+  bottom: 0;
+  width: 58px;
+  height: 30px;
+  border-radius: 30px 30px 10px 10px;
+  border: 1.5px solid var(--accent);
+  background: linear-gradient(180deg, var(--bg-high), var(--bg-raised));
+  box-shadow: var(--shadow-2);
+}
+
+.f3-blast-cannon-barrel {
+  position: absolute;
+  bottom: 18px;
+  width: 14px;
+  height: 40px;
+  border-radius: 8px 8px 3px 3px;
+  background: linear-gradient(180deg, var(--frost), var(--accent-fill));
+  border: 1px solid var(--line-strong);
+  transform-origin: 50% 88%;
+  box-shadow: 0 0 14px rgba(139, 163, 197, 0.45);
+}
+
+.f3-blast-float-score {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  font-family: var(--font-mono);
+  font-size: 14px;
+  font-weight: 700;
+  pointer-events: none;
+  z-index: 8;
+  animation: f3-blast-pop-up 700ms ease-out forwards;
+}
+
+@keyframes f3-blast-pop-up {
+  0% {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(0.85);
+  }
+  30% {
+    opacity: 1;
+    transform: translate(-50%, -85%) scale(1.1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -150%) scale(0.95);
+  }
+}

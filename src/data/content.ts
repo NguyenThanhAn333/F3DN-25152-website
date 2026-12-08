@@ -190,23 +190,23 @@ export const CONTENT: Record<Language, LocalizedContent> = {
       ctaSocial: 'Theo dõi kênh mạng xã hội',
     },
     gamesPage: {
-      eyebrow: 'Trò chơi · Games',
-      title: 'Góc mini-game Robotics F3DN',
+      eyebrow: 'Trò chơi · FTC Quizlet Lab',
+      title: 'Học kiến thức FTC qua 4 chế độ Quizlet',
       subtitle:
-        'Khu vực dành cho các trò chơi tương tác nhẹ về Robotics, luật thi FTC và thử thách phản xạ cho thành viên cùng khán giả.',
-      statusBadge: 'Sắp ra mắt',
+        'Luyện tập 30 thuật ngữ cốt lõi về luật thi, phần cứng và lập trình FIRST Tech Challenge với Flashcards 3D, Learn Quiz, Match tốc độ và FTC Blast.',
+      statusBadge: '4 Chế độ Quizlet · Đang hoạt động',
       highlights: [
         {
-          title: 'FTC Quiz nhanh',
-          body: 'Trắc nghiệm vui về kiến thức cơ khí, cảm biến và luật thi đấu FIRST Tech Challenge.',
+          title: 'Flashcards 3D',
+          body: 'Lật thẻ thuật ngữ FTC hai mặt, đánh dấu Đã thuộc / Chưa nhớ và hỗ trợ phím tắt nhanh.',
         },
         {
-          title: 'Thử thách điều khiển',
-          body: 'Mini-game mô phỏng đường chạy Autonomous và tối ưu điểm số trong 30 giây.',
+          title: 'Learn Quiz',
+          body: 'Trắc nghiệm 4 đáp án kiểu Quizlet Learn kèm chuỗi streak, giải thích chuyên sâu và ôn câu sai.',
         },
         {
-          title: 'Bảng xếp hạng đội',
-          body: 'Lưu điểm cao ngay trên trình duyệt để thi đấu vui cùng bạn bè và khách ghé thăm.',
+          title: 'Match Tốc Độ',
+          body: 'Ghép đôi Thuật ngữ & Định nghĩa chạy đua thời gian thực và lưu kỷ lục ngay trên trình duyệt.',
         },
       ],
       ctaBack: 'Quay lại trang chủ',
@@ -402,23 +402,23 @@ export const CONTENT: Record<Language, LocalizedContent> = {
       ctaSocial: 'Follow Our Social Channels',
     },
     gamesPage: {
-      eyebrow: 'Games · Arcade',
-      title: 'F3DN Robotics Mini-Games',
+      eyebrow: 'Games · FTC Quizlet Lab',
+      title: 'Master FTC with 4 Quizlet-Style Games',
       subtitle:
-        'Interactive mini-games inspired by FTC robotics, engineering trivia, and quick reaction challenges for teammates and visitors.',
-      statusBadge: 'Coming Soon',
+        'Study 30 essential FIRST Tech Challenge concepts across rules, hardware, and programming with 3D Flashcards, Learn Quiz, Speed Match, and FTC Blast.',
+      statusBadge: '4 Quizlet Modes · Live',
       highlights: [
         {
-          title: 'FTC Quick Quiz',
-          body: 'Fast-paced trivia covering mechanics, sensors, and FIRST Tech Challenge competition rules.',
+          title: '3D Flashcards',
+          body: 'Flip interactive FTC study cards, track Know It vs Still Learning mastery, and use keyboard shortcuts.',
         },
         {
-          title: 'Autonomous Challenge',
-          body: 'A 30-second route-planning mini-game to maximize robot scoring under time pressure.',
+          title: 'Learn Quiz',
+          body: 'Adaptive 4-option multiple-choice rounds with streaks, detailed FTC explanations, and missed-term review.',
         },
         {
-          title: 'Local Leaderboard',
-          body: 'Save your best runs right in the browser and challenge friends and teammates.',
+          title: 'Speed Match',
+          body: 'Race the clock pairing FTC Terms and Definitions with live local best-time tracking.',
         },
       ],
       ctaBack: 'Back to Home',

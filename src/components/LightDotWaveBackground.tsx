@@ -218,10 +218,7 @@ export const LightDotWaveBackground: React.FC = () => {
       aria-hidden="true"
       className="fixed inset-0 w-full h-full pointer-events-none"
       style={{
-        zIndex: 0,
-        transform: 'translate3d(0, 0, 0)',
-        willChange: 'transform',
-        contain: 'strict',
+        zIndex: -1,
         background:
           'radial-gradient(60% 55% at 64% 75%, rgba(222,241,255,0.85), transparent 68%), radial-gradient(60% 55% at 20% 42%, rgba(41,152,221,0.45), transparent 70%), radial-gradient(65% 60% at 78% 43%, rgba(0,102,157,0.35), transparent 72%), #def1ff',
       }}

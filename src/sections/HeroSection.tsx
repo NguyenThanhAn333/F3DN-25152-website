@@ -7,13 +7,21 @@ import { LangRoll } from '../ui/LangRoll';
 export const HeroSection: React.FC = () => {
   const { content, lang, navigate } = useAppStore();
   const [ctaState, setCtaState] = useState<'idle' | 'go'>('idle');
+  const [secOn, setSecOn] = useState(false);
   const btnRef = useRef<HTMLButtonElement>(null);
   const magRef = useRef<HTMLDivElement>(null);
   const txtRef = useRef<HTMLSpanElement>(null);
   const orbRef = useRef<HTMLSpanElement>(null);
   const timerRef = useRef<number>(0);
+  const secTimerRef = useRef<number>(0);
 
-  useEffect(() => () => window.clearTimeout(timerRef.current), []);
+  useEffect(
+    () => () => {
+      window.clearTimeout(timerRef.current);
+      window.clearTimeout(secTimerRef.current);
+    },
+    []
+  );
 
   const onMagMove = (e: React.PointerEvent<HTMLDivElement>) => {
     if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
@@ -46,6 +54,27 @@ export const HeroSection: React.FC = () => {
       timerRef.current = window.setTimeout(() => setCtaState('idle'), 1600);
     });
   };
+
+  const onSecondaryClick = () => {
+    window.clearTimeout(secTimerRef.current);
+    setSecOn(true);
+    navigate('home', 'achievements');
+    secTimerRef.current = window.setTimeout(() => setSecOn(false), 1600);
+  };
+
+  const renderWaveChars = (text: string) =>
+    Array.from(text).map((ch, idx) => {
+      const display = ch === ' ' ? '\u00A0' : ch;
+      return (
+        <span
+          key={`${idx}-${ch}`}
+          data-c={display}
+          style={{ '--i': idx } as React.CSSProperties}
+        >
+          {display}
+        </span>
+      );
+    });
 
   return (
     <section
@@ -224,19 +253,33 @@ export const HeroSection: React.FC = () => {
             </div>
           </div>
 
-          <button
-            type="button"
-            onClick={() => navigate('home', 'achievements')}
-            className="f3-btn h-[54px] px-6"
-            style={{
-              background: 'rgba(35, 53, 77, 0.62)',
-              color: '#f0ecdd',
-              borderColor: 'rgba(240, 236, 221, 0.32)',
-              backdropFilter: 'blur(12px)',
-            }}
-          >
-            <LangRoll index={3}>{content.hero.ctaSecondary}</LangRoll>
-          </button>
+          <div className={`f3-u009 ${secOn ? 'is-on' : ''}`}>
+            <button
+              type="button"
+              onClick={onSecondaryClick}
+              aria-pressed={secOn}
+              className="f3-u009-btn"
+            >
+              <span className="f3-u009-fill" aria-hidden="true" />
+              <span className="f3-u009-word" aria-hidden="true">
+                <span className="f3-u009-face">
+                  {renderWaveChars(content.hero.ctaSecondary)}
+                </span>
+                <span className="f3-u009-face">
+                  {renderWaveChars(lang === 'Vietnamese' ? 'Đang mở...' : 'Browsing')}
+                </span>
+              </span>
+              <span className="sr-only">{content.hero.ctaSecondary}</span>
+              <span className="f3-u009-orb" aria-hidden="true">
+                <svg viewBox="0 0 24 24">
+                  <path d="M7 17L17 7M9 7h8v8" />
+                </svg>
+                <svg viewBox="0 0 24 24">
+                  <path d="M7 17L17 7M9 7h8v8" />
+                </svg>
+              </span>
+            </button>
+          </div>
         </motion.div>
 
         <motion.button

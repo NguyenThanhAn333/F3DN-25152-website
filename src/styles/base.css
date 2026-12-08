@@ -767,6 +767,169 @@ html[data-lang-phase] :is(.f3-btn, label, .f3-eyebrow, .f3-u041-t, button > span
   }
 }
 
+/* Lucian #009 Kinetic Character-Wave Roll + Rising Dome Fill CTA (Hero secondary button) */
+.f3-u009 {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  padding: 6px;
+}
+
+.f3-u009-btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 14px;
+  height: 54px;
+  padding: 0 6px 0 24px;
+  border: 0;
+  border-radius: 999px;
+  background: rgba(35, 53, 77, 0.46);
+  color: #f0ecdd;
+  overflow: hidden;
+  isolation: isolate;
+  cursor: pointer;
+  backdrop-filter: blur(12px);
+  box-shadow:
+    inset 0 0 0 1.5px rgba(240, 236, 221, 0.48),
+    0 18px 34px -20px rgba(2, 12, 36, 0.65);
+  transition:
+    transform 500ms var(--ease-spring),
+    color 450ms var(--ease-ux),
+    box-shadow 450ms var(--ease-ux);
+}
+
+.f3-u009-btn:hover {
+  box-shadow:
+    inset 0 0 0 1.5px rgba(240, 236, 221, 0.85),
+    0 22px 40px -18px rgba(59, 130, 246, 0.45);
+}
+
+.f3-u009-btn:active {
+  transform: scale(0.96);
+}
+
+.f3-u009-fill {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: #f0ecdd;
+  border-radius: 50% 50% 0 0 / 40% 40% 0 0;
+  transform: translateY(104%);
+  transition:
+    transform 680ms var(--ease-ux),
+    border-radius 680ms var(--ease-ux);
+}
+
+.f3-u009.is-on .f3-u009-fill {
+  transform: none;
+  border-radius: 0;
+}
+
+.f3-u009.is-on .f3-u009-btn {
+  color: #02122f;
+}
+
+.f3-u009-word {
+  position: relative;
+  display: inline-flex;
+  height: 22px;
+  overflow: hidden;
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: -0.015em;
+  line-height: 22px;
+}
+
+.f3-u009-face {
+  display: inline-flex;
+  transition:
+    transform 560ms var(--ease-spring),
+    opacity 300ms var(--ease-ux);
+}
+
+.f3-u009-face > span {
+  display: flex;
+  flex-direction: column;
+  transition: transform 520ms var(--ease-ux);
+  transition-delay: calc(var(--i) * 18ms);
+}
+
+.f3-u009-face > span::after {
+  content: attr(data-c);
+  display: block;
+}
+
+.f3-u009-btn:hover .f3-u009-face > span,
+.f3-u009-btn:focus-visible .f3-u009-face > span {
+  transform: translateY(-22px);
+}
+
+.f3-u009-face + .f3-u009-face {
+  position: absolute;
+  left: 0;
+  top: 0;
+  transform: translateY(115%);
+  opacity: 0;
+}
+
+.f3-u009.is-on .f3-u009-face:first-child {
+  transform: translateY(-115%);
+  opacity: 0;
+}
+
+.f3-u009.is-on .f3-u009-face + .f3-u009-face {
+  transform: none;
+  opacity: 1;
+}
+
+.f3-u009-orb {
+  position: relative;
+  width: 42px;
+  height: 42px;
+  flex: none;
+  border-radius: 50%;
+  background: linear-gradient(135deg, #7b61ff, #3b82f6 58%, #1fb89a);
+  color: #ffffff;
+  box-shadow: 0 8px 18px -8px rgba(91, 72, 255, 0.65);
+  overflow: hidden;
+  transition:
+    background-color 450ms var(--ease-ux),
+    color 450ms var(--ease-ux),
+    transform 580ms var(--ease-spring);
+}
+
+.f3-u009.is-on .f3-u009-orb {
+  transform: rotate(90deg);
+}
+
+.f3-u009-orb svg {
+  position: absolute;
+  left: 12px;
+  top: 12px;
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.3;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  transition: transform 520ms var(--ease-ux);
+}
+
+.f3-u009-orb svg + svg {
+  transform: translate(-32px, 32px);
+}
+
+.f3-u009-btn:hover .f3-u009-orb svg:first-child {
+  transform: translate(32px, -32px);
+}
+
+.f3-u009-btn:hover .f3-u009-orb svg + svg {
+  transform: none;
+  transition-delay: 80ms;
+}
+
 /* Lucian #041 Centered Bottom Floating Navigation Bar (Mobile-style) */
 .f3-u041 {
   --x: 42px;

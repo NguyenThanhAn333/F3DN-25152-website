@@ -6,7 +6,7 @@ import { Reveal } from '../ui/Reveal';
 import { ScrollFillText } from '../ui/ScrollFillText';
 
 export const AboutSection: React.FC = () => {
-  const { content, navigate, lang } = useAppStore();
+  const { content, lang } = useAppStore();
 
   const paragraphs = useMemo(
     () =>
@@ -76,7 +76,7 @@ export const AboutSection: React.FC = () => {
       </div>
 
       {/* Curved 3D Perspective Horizontal Carousel (Image 2 style, 100% vertically skippable) */}
-      <CurvedMemberCarousel onOpenHonor={() => navigate('honor')} />
+      <CurvedMemberCarousel />
     </section>
   );
 };

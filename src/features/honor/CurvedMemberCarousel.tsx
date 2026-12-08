@@ -1,13 +1,10 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { AnimatePresence, motion } from 'motion/react';
 import { teamMemberImage } from '../../data/content';
 import { useAppStore } from '../../store/appStore';
 import type { TeamMember } from '../../types';
 
-interface CurvedMemberCarouselProps {
-  onOpenHonor?: () => void;
-}
-
-export const CurvedMemberCarousel: React.FC<CurvedMemberCarouselProps> = ({ onOpenHonor }) => {
+export const CurvedMemberCarousel: React.FC = () => {
   const { content, lang } = useAppStore();
   const isVi = lang === 'Vietnamese';
 
@@ -131,7 +128,6 @@ export const CurvedMemberCarousel: React.FC<CurvedMemberCarouselProps> = ({ onOp
     st.lastX = e.clientX;
     st.movedDist = 0;
     st.velocity = 0;
-    e.currentTarget.setPointerCapture(e.pointerId);
   };
 
   const onPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -140,20 +136,35 @@ export const CurvedMemberCarousel: React.FC<CurvedMemberCarouselProps> = ({ onOp
     const dx = e.clientX - st.lastX;
     st.lastX = e.clientX;
     st.movedDist += Math.abs(dx);
-    st.offset -= dx * 1.15;
-    st.velocity = -dx * 22;
-  };
-
-  const onPointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
-    const st = stateRef.current;
-    if (!st.dragging) return;
-    st.dragging = false;
-    try {
-      e.currentTarget.releasePointerCapture(e.pointerId);
-    } catch {
-      // ignore
+    if (st.movedDist > 6) {
+      st.offset -= dx * 1.15;
+      st.velocity = -dx * 22;
     }
   };
+
+  const onPointerUp = () => {
+    stateRef.current.dragging = false;
+  };
+
+  useEffect(() => {
+    if (!inspecting) return undefined;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setInspecting(null);
+      } else if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+        const idx = members.findIndex((m) => m.id === inspecting.id);
+        if (idx >= 0) {
+          const nextIdx =
+            e.key === 'ArrowRight'
+              ? (idx + 1) % members.length
+              : (idx - 1 + members.length) % members.length;
+          setInspecting(members[nextIdx]);
+        }
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [inspecting, members]);
 
   const nudge = (dir: -1 | 1) => {
     stateRef.current.velocity = dir * 680;
@@ -300,60 +311,91 @@ export const CurvedMemberCarousel: React.FC<CurvedMemberCarouselProps> = ({ onOp
         </div>
       </div>
 
-      {/* Bottom Centered Pill CTA (matches Image 2 "Dùng thử ngay") */}
-      {onOpenHonor && (
-        <div className="flex justify-center pt-2">
-          <button
-            type="button"
-            onClick={onOpenHonor}
-            className="inline-flex items-center gap-2 px-7 py-3 rounded-full text-sm font-bold border-0 cursor-pointer transition hover:brightness-110 active:scale-95"
-            style={{
-              background: 'var(--accent)',
-              color: 'var(--fg-inverse)',
-              boxShadow: '0 12px 28px -10px var(--accent)',
-            }}
+      {/* Expanded Member Dossier Lightbox (Animated Spring Pop + Prev/Next) */}
+      <AnimatePresence>
+        {inspecting && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.2 }}
+            onClick={() => setInspecting(null)}
+            className="fixed inset-0 z-[95] grid place-items-center p-4"
+            style={{ background: 'rgba(2, 12, 30, 0.8)' }}
           >
-            <span>{isVi ? 'Khám phá phòng 3D Honor ↗' : 'Open 3D Honor Room ↗'}</span>
-          </button>
-        </div>
-      )}
-
-      {/* Member Dossier Modal */}
-      {inspecting && (
-        <div
-          onClick={() => setInspecting(null)}
-          className="fixed inset-0 z-[90] grid place-items-center p-4"
-          style={{ background: 'rgba(2, 12, 30, 0.76)' }}
-        >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            className="f3-surface rounded-3xl p-6 max-w-sm w-full text-center space-y-4"
-          >
-            <div
-              className="w-56 h-56 mx-auto rounded-2xl overflow-hidden border"
-              style={{ borderColor: 'var(--line-strong)' }}
+            <motion.div
+              key={inspecting.id}
+              initial={{ opacity: 0, scale: 0.88, y: 18 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.9, y: 12 }}
+              transition={{ type: 'spring', stiffness: 320, damping: 26 }}
+              onClick={(e) => e.stopPropagation()}
+              className="f3-surface rounded-3xl p-6 sm:p-8 max-w-md w-full text-center space-y-5 relative"
             >
-              <img
-                src={teamMemberImage(inspecting.id)}
-                alt={inspecting.name}
-                className="w-full h-full object-cover"
-              />
-            </div>
-            <div>
-              <p className="font-mono text-xs m-0" style={{ color: 'var(--accent)' }}>
-                F3DN #25152 · #{String(inspecting.id).padStart(2, '0')}
-              </p>
-              <h3 className="f3-display text-3xl mt-1 mb-0">{inspecting.name}</h3>
-              <p className="text-sm mt-1 mb-0" style={{ color: 'var(--fg-muted)' }}>
-                {inspecting.role}
-              </p>
-            </div>
-            <button type="button" onClick={() => setInspecting(null)} className="f3-btn f3-btn-primary">
-              {content.ui.close}
-            </button>
-          </div>
-        </div>
-      )}
+              <button
+                type="button"
+                onClick={() => setInspecting(null)}
+                aria-label={content.ui.close}
+                className="absolute top-4 right-4 w-9 h-9 rounded-full border grid place-items-center text-sm cursor-pointer transition hover:scale-105"
+                style={{ background: 'var(--bg-raised)', borderColor: 'var(--line-strong)', color: 'var(--fg)' }}
+              >
+                ✕
+              </button>
+
+              <div
+                className="w-full max-w-[300px] aspect-[4/5] mx-auto rounded-2xl overflow-hidden border"
+                style={{ borderColor: 'var(--line-strong)', boxShadow: 'var(--shadow-2)' }}
+              >
+                <img
+                  src={teamMemberImage(inspecting.id)}
+                  alt={inspecting.name}
+                  className="w-full h-full object-cover"
+                />
+              </div>
+
+              <div className="space-y-1">
+                <p className="font-mono text-xs m-0 uppercase tracking-widest" style={{ color: 'var(--accent)' }}>
+                  F3DN #25152 · {inspecting.id <= 3 ? 'LEADER' : 'MEMBER'} #{String(inspecting.id).padStart(2, '0')}
+                </p>
+                <h3 className="f3-display text-3xl sm:text-4xl m-0">{inspecting.name}</h3>
+                <p className="text-sm m-0" style={{ color: 'var(--fg-muted)' }}>
+                  {inspecting.role}
+                </p>
+              </div>
+
+              <div className="flex items-center justify-between gap-3 pt-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const idx = members.findIndex((m) => m.id === inspecting.id);
+                    setInspecting(members[(idx - 1 + members.length) % members.length]);
+                  }}
+                  className="f3-btn f3-btn-line text-xs px-4 py-2"
+                >
+                  ← {isVi ? 'Trước' : 'Prev'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setInspecting(null)}
+                  className="f3-btn f3-btn-primary text-xs px-5 py-2"
+                >
+                  {content.ui.close}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const idx = members.findIndex((m) => m.id === inspecting.id);
+                    setInspecting(members[(idx + 1) % members.length]);
+                  }}
+                  className="f3-btn f3-btn-line text-xs px-4 py-2"
+                >
+                  {isVi ? 'Sau' : 'Next'} →
+                </button>
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 };

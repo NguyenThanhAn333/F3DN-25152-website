@@ -55,56 +55,167 @@ export const CONTENT: Record<Language, LocalizedContent> = {
       categories: [
         {
           id: 'cat-1',
-          name: 'Mục 1',
+          name: 'Đấu trường FTC & Quốc tế',
           images: [
-            { file: '1.png', description: 'Mô tả' },
-            { file: '2.png', description: 'Mô tả' },
-            { file: '3.png', description: 'Mô tả' },
-            { file: '4.png', description: 'Mô tả' },
-            { file: '5.png', description: 'Mô tả' },
-            { file: '6.png', description: 'Mô tả' },
-            { file: '7.png', description: 'Mô tả' },
-            { file: '8.png', description: 'Mô tả' },
+            {
+              file: 'ftc-enjoyai-global.jpg',
+              description:
+                'ENJOY AI 2025 Global Final — F3DN tự hào giương cao lá cờ Việt Nam và cờ đội trên đấu trường Robotics quốc tế.',
+            },
+            {
+              file: 'ftc-vietnam-team.jpg',
+              description:
+                'FIRST Tech Challenge Vietnam mùa giải INTO THE DEEP — đội hình F3DN #25152 hội quân sẵn sàng bứt phá.',
+            },
+            {
+              file: 'ftc-cheer-arena.jpg',
+              description:
+                'Khán đài xanh rực lửa — tinh thần cổ vũ cuồng nhiệt tiếp thêm sức mạnh cho từng lượt thi đấu của đội.',
+            },
+            {
+              file: 'ftc-stands-spirit.jpg',
+              description:
+                'Ngọn cờ F3DN tung bay trên khán đài — nơi gắn kết nhiệt huyết và bản sắc của tập thể 25152.',
+            },
+            {
+              file: 'ftc-decode-fans.jpg',
+              description:
+                'Mùa giải 2025–2026 DECODE — cả đội cháy hết mình cổ vũ cùng các liên minh trước giờ bước vào trận.',
+            },
+            {
+              file: 'ftc-match-field.jpg',
+              description:
+                'Khoảnh khắc tập trung cao độ trên sân đấu chính thức — phối hợp nhịp nhàng giữa Driver và Coach.',
+            },
           ],
         },
         {
           id: 'cat-2',
-          name: 'Mục 2',
+          name: 'Kỹ thuật, Robot & Pit Lab',
           images: [
-            { file: '2.png', description: 'Mô tả' },
-            { file: '4.png', description: 'Mô tả' },
-            { file: '6.png', description: 'Mô tả' },
-            { file: '8.png', description: 'Mô tả' },
+            {
+              file: 'eng-pit-lab.jpg',
+              description:
+                'Không gian Pit & sa bàn tập luyện DECODE — tổ chức khoa học với hệ thống linh kiện và sân tập chuẩn FTC.',
+            },
+            {
+              file: 'eng-robot-build.jpg',
+              description:
+                'Hoàn thiện khung cơ khí & cơ cấu truyền động của robot — từng chi tiết được lắp ráp và kiểm tra tỉ mỉ.',
+            },
+            {
+              file: 'eng-field-setup.jpg',
+              description:
+                'Lắp dựng sa bàn và căn chỉnh mục tiêu AprilTag phục vụ kiểm thử thuật toán tự hành (Autonomous).',
+            },
+            {
+              file: 'eng-robot-testing.jpg',
+              description:
+                'Chạy thử nghiệm thực tế trên sân — cả nhóm kỹ thuật cùng đo đạc, tối ưu tốc độ và độ ổn định của robot.',
+            },
+            {
+              file: 'eng-tool-cart.jpg',
+              description:
+                'Trạm dụng cụ cơ khí chuẩn Pit — sẵn sàng bảo trì nhanh chóng trong mọi tình huống giữa các vòng đấu.',
+            },
+            {
+              file: 'eng-wiring-tune.jpg',
+              description:
+                'Tinh chỉnh phần cứng và hệ thống dây điện tử — đảm bảo kết nối ổn định cho toàn bộ cảm biến và động cơ.',
+            },
           ],
         },
         {
           id: 'cat-3',
-          name: 'Mục 3',
+          name: 'FanRoC & Sân chơi Robotics',
           images: [
-            { file: '1.png', description: 'Mô tả' },
-            { file: '3.png', description: 'Mô tả' },
-            { file: '5.png', description: 'Mô tả' },
-            { file: '7.png', description: 'Mô tả' },
+            {
+              file: 'fanroc-group-hero.jpg',
+              description:
+                'Đại hội Robotics FanRoC tại THPT FPT Đà Nẵng — quy tụ đông đảo các đội thi và bạn trẻ yêu công nghệ.',
+            },
+            {
+              file: 'fanroc-aerial-arena.jpg',
+              description:
+                'Toàn cảnh đấu trường FanRoC nhìn từ trên cao — hàng chục khu vực kỹ thuật sôi nổi vây quanh sân đấu trung tâm.',
+            },
+            {
+              file: 'fanroc-victory.jpg',
+              description:
+                'Niềm vui vỡ òa khi nâng cao bảng giải thưởng FanRoC — thành quả xứng đáng cho những giờ luyện tập không ngừng nghỉ.',
+            },
+            {
+              file: 'fanroc-award-stage.jpg',
+              description:
+                'Khoảnh khắc vinh danh trên sân khấu FanRoC — lan tỏa tinh thần Gracious Professionalism đến các thí sinh trẻ.',
+            },
+            {
+              file: 'fanroc-coding-pit.jpg',
+              description:
+                'Tối ưu thuật toán và chiến thuật ngay tại khu vực kỹ thuật — áp lực cao nhưng luôn giữ vững sự bình tĩnh.',
+            },
           ],
         },
         {
           id: 'cat-4',
-          name: 'Mục 4',
+          name: 'Cộng đồng, STEM & Workshop',
           images: [
-            { file: '3.png', description: 'Mô tả' },
-            { file: '4.png', description: 'Mô tả' },
-            { file: '5.png', description: 'Mô tả' },
-            { file: '6.png', description: 'Mô tả' },
+            {
+              file: 'outreach-stemday-qn.jpg',
+              description:
+                'Ngày hội STEM Day Quảng Ngãi — F3DN đồng hành cùng thầy cô và học sinh địa phương mang Robotics đến gần hơn với cộng đồng.',
+            },
+            {
+              file: 'outreach-stemday-demo.jpg',
+              description:
+                'Hàng trăm em học sinh hào hứng vây quanh sân đấu mini để trực tiếp trải nghiệm điều khiển robot cùng F3DN.',
+            },
+            {
+              file: 'outreach-hope-group.jpg',
+              description:
+                'Khóa đào tạo thiết kế 3D CAD tại Trường Hy Vọng (Hope School) — gieo mầm sáng tạo và niềm vui công nghệ.',
+            },
+            {
+              file: 'outreach-hope-cad.jpg',
+              description:
+                'Thành viên F3DN hướng dẫn từng em nhỏ làm quen với phần mềm thiết kế 3D và tư duy kỹ thuật trực quan.',
+            },
+            {
+              file: 'outreach-workshop-yale.jpg',
+              description:
+                'Workshop học thuật & chia sẻ kỹ năng — mở rộng góc nhìn về tư duy sáng tạo, lãnh đạo và làm việc nhóm.',
+            },
           ],
         },
         {
           id: 'extra',
-          name: 'Thêm',
+          name: 'Hậu trường & Gắn kết F3DN',
           images: [
-            { file: '7.png', description: 'Mô tả' },
-            { file: '8.png', description: 'Mô tả' },
-            { file: '1.png', description: 'Mô tả' },
-            { file: '2.png', description: 'Mô tả' },
+            {
+              file: 'life-kickoff-orange.jpg',
+              description:
+                'Buổi gặp mặt & ra quân mùa giải mới — đại gia đình F3DN trong sắc áo cam rạng rỡ cùng thầy cô đồng hành.',
+            },
+            {
+              file: 'life-team-jersey.jpg',
+              description:
+                'Đội hình chính thức trong màu áo F3DN #25152 — mỗi cá nhân là một mảnh ghép không thể thiếu của tập thể.',
+            },
+            {
+              file: 'life-cad-meeting.jpg',
+              description:
+                'Phiên họp trực tuyến review bản vẽ CAD 3D — giữ nhịp tiến độ xuyên suốt dù các thành viên ở nhiều thành phố khác nhau.',
+            },
+            {
+              file: 'life-charity-midautumn.jpg',
+              description:
+                'Chương trình thiện nguyện Trung Thu Cho Em — F3DN chung tay quyên góp, sẻ chia yêu thương tới cộng đồng.',
+            },
+            {
+              file: 'life-team-lunch.jpg',
+              description:
+                'Bữa trưa nạp năng lượng sau những giờ tập căng thẳng — tiếng cười ấm áp gắn kết tình bạn bền chặt của cả đội.',
+            },
           ],
         },
       ],
@@ -269,56 +380,167 @@ export const CONTENT: Record<Language, LocalizedContent> = {
       categories: [
         {
           id: 'cat-1',
-          name: 'Something 1',
+          name: 'FTC & Global Arena',
           images: [
-            { file: '1.png', description: 'Description' },
-            { file: '2.png', description: 'Description' },
-            { file: '3.png', description: 'Description' },
-            { file: '4.png', description: 'Description' },
-            { file: '5.png', description: 'Description' },
-            { file: '6.png', description: 'Description' },
-            { file: '7.png', description: 'Description' },
-            { file: '8.png', description: 'Description' },
+            {
+              file: 'ftc-enjoyai-global.jpg',
+              description:
+                'ENJOY AI 2025 Global Final — F3DN proudly waving the Vietnamese flag and team banner on the international robotics stage.',
+            },
+            {
+              file: 'ftc-vietnam-team.jpg',
+              description:
+                'FIRST Tech Challenge Vietnam (INTO THE DEEP) — Team F3DN #25152 united and ready to compete.',
+            },
+            {
+              file: 'ftc-cheer-arena.jpg',
+              description:
+                'Electric blue stands — roaring team spirit fueling every single match from the bleachers.',
+            },
+            {
+              file: 'ftc-stands-spirit.jpg',
+              description:
+                'Raising the F3DN flag high in the arena — celebrating teamwork, pride, and the 25152 identity.',
+            },
+            {
+              file: 'ftc-decode-fans.jpg',
+              description:
+                '2025–2026 DECODE Season — cheering alongside alliance partners before stepping onto the field.',
+            },
+            {
+              file: 'ftc-match-field.jpg',
+              description:
+                'Locked-in focus at the official competition field — tight coordination between Drive Team and Coach.',
+            },
           ],
         },
         {
           id: 'cat-2',
-          name: 'Something 2',
+          name: 'Engineering, Robot & Pit',
           images: [
-            { file: '2.png', description: 'Description' },
-            { file: '4.png', description: 'Description' },
-            { file: '6.png', description: 'Description' },
-            { file: '8.png', description: 'Description' },
+            {
+              file: 'eng-pit-lab.jpg',
+              description:
+                'DECODE Pit & Practice Lab — organized hardware racks, competition robot, and regulation FTC field elements.',
+            },
+            {
+              file: 'eng-robot-build.jpg',
+              description:
+                'Chassis and drivetrain assembly — every bracket, shaft, and mechanism fine-tuned by hand.',
+            },
+            {
+              file: 'eng-field-setup.jpg',
+              description:
+                'Field assembly and AprilTag calibration to test autonomous vision tracking and scoring accuracy.',
+            },
+            {
+              file: 'eng-robot-testing.jpg',
+              description:
+                'Live field trials — engineers testing intake speed, cycle reliability, and sensor feedback together.',
+            },
+            {
+              file: 'eng-tool-cart.jpg',
+              description:
+                'Competition-ready Pit tool cart — structured for rapid turnaround and field repairs between matches.',
+            },
+            {
+              file: 'eng-wiring-tune.jpg',
+              description:
+                'Hardware tuning and clean electronics wiring — ensuring rock-solid signal and power delivery.',
+            },
           ],
         },
         {
           id: 'cat-3',
-          name: 'Something 3',
+          name: 'FanRoC & Robotics Arena',
           images: [
-            { file: '1.png', description: 'Description' },
-            { file: '3.png', description: 'Description' },
-            { file: '5.png', description: 'Description' },
-            { file: '7.png', description: 'Description' },
+            {
+              file: 'fanroc-group-hero.jpg',
+              description:
+                'FanRoC Robotics Festival at FPT High School Da Nang — bringing together hundreds of young innovators.',
+            },
+            {
+              file: 'fanroc-aerial-arena.jpg',
+              description:
+                'Aerial view of the bustling FanRoC arena surrounded by dozens of active team pit tables.',
+            },
+            {
+              file: 'fanroc-victory.jpg',
+              description:
+                'Celebrating hard-earned awards at FanRoC — rewarding weeks of iteration and teamwork.',
+            },
+            {
+              file: 'fanroc-award-stage.jpg',
+              description:
+                'On-stage recognition at FanRoC — sharing Gracious Professionalism with emerging robotics students.',
+            },
+            {
+              file: 'fanroc-coding-pit.jpg',
+              description:
+                'Refining autonomous code and match strategy right inside the pit between qualification rounds.',
+            },
           ],
         },
         {
           id: 'cat-4',
-          name: 'Something 4',
+          name: 'Community, STEM & Outreach',
           images: [
-            { file: '3.png', description: 'Description' },
-            { file: '4.png', description: 'Description' },
-            { file: '5.png', description: 'Description' },
-            { file: '6.png', description: 'Description' },
+            {
+              file: 'outreach-stemday-qn.jpg',
+              description:
+                'STEM Day Quang Ngai — F3DN partnering with local educators to spark curiosity in robotics and science.',
+            },
+            {
+              file: 'outreach-stemday-demo.jpg',
+              description:
+                'Students crowding the demo arena to try driving our robots hands-on during STEM Day.',
+            },
+            {
+              file: 'outreach-hope-group.jpg',
+              description:
+                '3D CAD Design Training at Hope School — empowering younger students with hands-on engineering skills.',
+            },
+            {
+              file: 'outreach-hope-cad.jpg',
+              description:
+                'One-on-one mentoring as F3DN members guide students through their very first 3D models.',
+            },
+            {
+              file: 'outreach-workshop-yale.jpg',
+              description:
+                'Interactive academic & leadership workshop — expanding perspectives beyond engineering.',
+            },
           ],
         },
         {
           id: 'extra',
-          name: 'Extra',
+          name: 'Behind the Scenes & Spirit',
           images: [
-            { file: '7.png', description: 'Description' },
-            { file: '8.png', description: 'Description' },
-            { file: '1.png', description: 'Description' },
-            { file: '2.png', description: 'Description' },
+            {
+              file: 'life-kickoff-orange.jpg',
+              description:
+                'Season kickoff gathering — the F3DN family in bright orange alongside our mentors and teachers.',
+            },
+            {
+              file: 'life-team-jersey.jpg',
+              description:
+                'Official F3DN #25152 jersey lineup — every member bringing unique strengths to one united team.',
+            },
+            {
+              file: 'life-cad-meeting.jpg',
+              description:
+                'Online 3D CAD design review — collaborating seamlessly across cities to keep our robot on schedule.',
+            },
+            {
+              file: 'life-charity-midautumn.jpg',
+              description:
+                'Mid-Autumn Charity Drive — F3DN giving back and sharing warmth with the local community.',
+            },
+            {
+              file: 'life-team-lunch.jpg',
+              description:
+                'Refueling together over lunch after long build sessions — laughter and lifelong friendships.',
+            },
           ],
         },
       ],

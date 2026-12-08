@@ -1,13 +1,15 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { computeFeedScore } from '../features/community/feedRanking';
-import { moderateFields } from '../features/community/moderationFilter';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { AnimatePresence, motion } from 'motion/react';
 import { TagChipsInput } from '../components/TagChipsInput';
+import { ASSET_BASE } from '../data/content';
+import { computeFeedScore } from '../features/community/feedRanking';
+import { moderateText } from '../features/community/moderationFilter';
 import { useAppStore } from '../store/appStore';
 import type { ChatMessage, CommunityPost } from '../types';
-import { Reveal } from '../ui/Reveal';
 
 const POSTS_KEY = 'f3dn_community_posts_v1';
 const CHAT_KEY = 'f3dn_community_chat_v1';
+const FOLLOW_KEY = 'f3dn_community_follows_v1';
 const CHANNEL_NAME = 'f3dn_community_sync_v1';
 
 const AVAILABLE_TAGS = ['FTC', 'Robot', 'Autonomous', 'Mechanical', 'Outreach'];
@@ -15,107 +17,164 @@ const AVAILABLE_TAGS = ['FTC', 'Robot', 'Autonomous', 'Mechanical', 'Outreach'];
 const SEED_POSTS: CommunityPost[] = [
   {
     id: 'seed-1',
-    title: 'Nhật ký mùa giải FTC #25152 — Khởi động cấu trúc website mới',
-    body: 'Chào mừng các thành viên F3DN và các đội bạn FTC! Website mới của đội đã tích hợp 3D Team Honor Gallery, bảng màu Moonlight & Oxford và không gian Cộng đồng để cùng chia sẻ nhật ký cơ khí, lập trình Autonomous và hoạt động lan tỏa STEM.',
+    title: 'Nhật ký mùa giải FTC #25152 — Khởi động website & Cộng đồng mới',
+    body: 'Chào mừng các thành viên F3DN và các đội bạn FTC! Không gian Cộng đồng mới theo phong cách Threads đã sẵn sàng để cùng chia sẻ nhật ký cơ khí, lập trình Autonomous và hoạt động lan tỏa STEM.',
     author: 'Team F3DN',
-    authorHandle: 'f3dn25152',
+    authorHandle: 'f3dn.25152',
     tags: ['FTC', 'Outreach'],
-    votes: 12,
+    votes: 42,
     comments: [
       {
         id: 'c-1',
-        author: 'F3DN Mechanical',
-        body: 'Sắp tới tụi mình sẽ đăng thêm bản vẽ CAD và video test cơ cấu nâng nhé!',
-        createdAt: new Date(Date.now() - 1000 * 60 * 90).toISOString(),
+        author: 'f3dn.mechanical',
+        body: 'Hẹn gặp các đội bạn tại mùa giải FIRST Tech Challenge năm nay!',
+        createdAt: new Date(Date.now() - 1000 * 60 * 120).toISOString(),
       },
     ],
     createdAt: new Date(Date.now() - 1000 * 60 * 180).toISOString(),
   },
   {
     id: 'seed-2',
-    title: 'Chia sẻ kinh nghiệm tinh chỉnh Odometry & RoadRunner cho Autonomous',
-    body: 'Đội bạn nào đang tối ưu đường chạy 30 giây đầu tiên có thể trao đổi ngay bên dưới. F3DN đang thử nghiệm PIDF mượt hơn để giảm trượt bánh Mecanum trên sân thi đấu.',
+    title: 'Tối ưu PIDF & Odometry cho 30 giây Autonomous',
+    body: 'Đội bạn nào đang tinh chỉnh đường chạy 30 giây đầu tiên có thể trao đổi ngay bên dưới. F3DN đang test bộ PIDF mới giúp giảm trượt bánh Mecanum cực rõ trên sân thi đấu.',
     author: 'F3DN Software',
-    authorHandle: 'f3dn_dev',
+    authorHandle: 'f3dn.software',
     tags: ['Autonomous', 'Robot'],
-    votes: 8,
+    votes: 28,
     comments: [],
     createdAt: new Date(Date.now() - 1000 * 60 * 420).toISOString(),
+  },
+  {
+    id: 'seed-3',
+    title: 'Bản thiết kế cơ cấu Intake mới bằng CAD Onshape',
+    body: 'Vừa hoàn thiện vòng lặp bản vẽ thứ 4 cho cụm Intake nhẹ hơn 18% so với khung cũ, dễ bảo trì giữa các lượt đấu vòng loại.',
+    author: 'F3DN Mechanical',
+    authorHandle: 'f3dn.mechanical',
+    tags: ['Mechanical', 'Robot'],
+    votes: 19,
+    comments: [],
+    createdAt: new Date(Date.now() - 1000 * 60 * 780).toISOString(),
   },
 ];
 
 const SEED_CHAT: ChatMessage[] = [
   {
-    id: 'm-1',
-    author: 'Team F3DN',
-    body: 'Chào mừng đến phòng chat cộng đồng F3DN #25152! Mọi người có thể trao đổi về FTC, robot hoặc nhắn gửi lời chúc tới đội nhé.',
-    createdAt: new Date(Date.now() - 1000 * 60 * 60).toISOString(),
+    id: 'chat-1',
+    author: 'F3DN Bot',
+    body: 'Chào mừng đến với phòng chat thời gian thực của F3DN #25152! Mở thêm một tab khác để thử tính năng đồng bộ tức thì.',
+    createdAt: new Date(Date.now() - 1000 * 60 * 30).toISOString(),
   },
 ];
+
+const SUGGESTED_ACCOUNTS = [
+  {
+    handle: 'f3dn.mechanical',
+    name: 'F3DN Mechanical',
+    bio: 'CAD Onshape · Cơ khí & Khung gầm FTC #25152',
+    followers: '128 người theo dõi',
+    followersEn: '128 followers',
+    color: '#0075af',
+  },
+  {
+    handle: 'f3dn.software',
+    name: 'F3DN Software',
+    bio: 'Java · RoadRunner · PIDF & Computer Vision',
+    followers: '154 người theo dõi',
+    followersEn: '154 followers',
+    color: '#6d5dfc',
+  },
+  {
+    handle: 'f3dn.outreach',
+    name: 'F3DN Outreach',
+    bio: 'STEM Workshop · Kết nối cộng đồng Robotics Đà Nẵng',
+    followers: '210 người theo dõi',
+    followersEn: '210 followers',
+    color: '#10b981',
+  },
+];
+
+type NavView = 'for-you' | 'following' | 'saved' | 'liked' | 'activity' | 'profile';
+
+function loadFromStorage<T>(key: string, fallback: T): T {
+  try {
+    const raw = window.localStorage.getItem(key);
+    if (!raw) return fallback;
+    const parsed = JSON.parse(raw) as T;
+    return parsed ?? fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+function formatRelativeTime(iso: string, isVi: boolean): string {
+  const diffMin = Math.max(1, Math.floor((Date.now() - Date.parse(iso)) / 60000));
+  if (diffMin < 60) return isVi ? `${diffMin} phút` : `${diffMin}m`;
+  const diffHr = Math.floor(diffMin / 60);
+  if (diffHr < 24) return isVi ? `${diffHr} giờ` : `${diffHr}h`;
+  const diffDay = Math.floor(diffHr / 24);
+  return isVi ? `${diffDay} ngày` : `${diffDay}d`;
+}
 
 export const CommunityPage: React.FC = () => {
   const { lang, user, setAuthModalOpen, pushToast } = useAppStore();
   const isVi = lang === 'Vietnamese';
 
-  const [tab, setTab] = useState<'feed' | 'chat'>('feed');
-  const [sortMode, setSortMode] = useState<'trending' | 'latest'>('trending');
+  const [posts, setPosts] = useState<CommunityPost[]>(() => loadFromStorage(POSTS_KEY, SEED_POSTS));
+  const [chat, setChat] = useState<ChatMessage[]>(() => loadFromStorage(CHAT_KEY, SEED_CHAT));
+  const [followed, setFollowed] = useState<string[]>(() =>
+    loadFromStorage(FOLLOW_KEY, ['f3dn.25152', 'f3dn.software'])
+  );
+
+  const [navView, setNavView] = useState<NavView>('for-you');
+  const [searchQuery, setSearchQuery] = useState('');
   const [activeTag, setActiveTag] = useState<string>('ALL');
-  const [feedLoading, setFeedLoading] = useState(true);
-  const loadTimerRef = useRef<number>(0);
+  const [sortMode, setSortMode] = useState<'hot' | 'latest'>('hot');
+  const [feedLoading, setFeedLoading] = useState(false);
+  const [spinTick, setSpinTick] = useState(0);
 
-  const triggerFeedShimmer = useCallback(() => {
-    window.clearTimeout(loadTimerRef.current);
-    setFeedLoading(true);
-    const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    loadTimerRef.current = window.setTimeout(() => setFeedLoading(false), reduced ? 180 : 650);
-  }, []);
-
-  useEffect(() => {
-    triggerFeedShimmer();
-    return () => window.clearTimeout(loadTimerRef.current);
-  }, [triggerFeedShimmer]);
-
-  const [posts, setPosts] = useState<CommunityPost[]>(() => {
-    try {
-      const saved = window.localStorage.getItem(POSTS_KEY);
-      return saved ? (JSON.parse(saved) as CommunityPost[]) : SEED_POSTS;
-    } catch {
-      return SEED_POSTS;
-    }
-  });
-
-  const [messages, setMessages] = useState<ChatMessage[]>(() => {
-    try {
-      const saved = window.localStorage.getItem(CHAT_KEY);
-      return saved ? (JSON.parse(saved) as ChatMessage[]) : SEED_CHAT;
-    } catch {
-      return SEED_CHAT;
-    }
-  });
-
+  // Threads New Post Modal state
+  const [composerOpen, setComposerOpen] = useState(false);
+  const [showTagEditor, setShowTagEditor] = useState(false);
   const [title, setTitle] = useState('');
   const [body, setBody] = useState('');
   const [selectedTags, setSelectedTags] = useState<string[]>(['FTC']);
+
+  // Post interactions
+  const [openReplyId, setOpenReplyId] = useState<string | null>(null);
+  const [repostedIds, setRepostedIds] = useState<Record<string, boolean>>({});
   const [commentDrafts, setCommentDrafts] = useState<Record<string, string>>({});
   const [chatInput, setChatInput] = useState('');
 
-  // Persist & BroadcastChannel cross-tab live sync (ported from f_forumv3)
+  const searchInputRef = useRef<HTMLInputElement>(null);
+
+  const triggerFeedRefresh = () => {
+    setSpinTick((n) => n + 1);
+    setFeedLoading(true);
+    window.setTimeout(() => setFeedLoading(false), 380);
+  };
+
+  // Persist & BroadcastChannel cross-tab live sync
   useEffect(() => {
     window.localStorage.setItem(POSTS_KEY, JSON.stringify(posts));
   }, [posts]);
 
   useEffect(() => {
-    window.localStorage.setItem(CHAT_KEY, JSON.stringify(messages));
-  }, [messages]);
+    window.localStorage.setItem(CHAT_KEY, JSON.stringify(chat));
+  }, [chat]);
+
+  useEffect(() => {
+    window.localStorage.setItem(FOLLOW_KEY, JSON.stringify(followed));
+  }, [followed]);
 
   useEffect(() => {
     if (typeof BroadcastChannel === 'undefined') return undefined;
     const ch = new BroadcastChannel(CHANNEL_NAME);
-    ch.onmessage = (ev: MessageEvent<{ type: string; payload: unknown }>) => {
-      if (ev.data?.type === 'posts' && Array.isArray(ev.data.payload)) {
-        setPosts(ev.data.payload as CommunityPost[]);
-      } else if (ev.data?.type === 'chat' && Array.isArray(ev.data.payload)) {
-        setMessages(ev.data.payload as ChatMessage[]);
+    ch.onmessage = (ev) => {
+      const msg = ev.data as { type?: string; payload?: unknown };
+      if (msg.type === 'posts' && Array.isArray(msg.payload)) {
+        setPosts(msg.payload as CommunityPost[]);
+      } else if (msg.type === 'chat' && Array.isArray(msg.payload)) {
+        setChat(msg.payload as ChatMessage[]);
       }
     };
     return () => ch.close();
@@ -128,9 +187,23 @@ export const CommunityPage: React.FC = () => {
     ch.close();
   };
 
-  const sortedPosts = useMemo(() => {
-    const filtered =
-      activeTag === 'ALL' ? posts : posts.filter((p) => p.tags.includes(activeTag));
+  const visiblePosts = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    const filtered = posts.filter((p) => {
+      if (navView === 'saved' && !p.bookmarked) return false;
+      if (navView === 'liked' && !p.voted) return false;
+      if (navView === 'following' && !followed.includes(p.authorHandle)) return false;
+      if (navView === 'profile' && user && p.authorHandle !== user.username) return false;
+      if (activeTag !== 'ALL' && !p.tags.some((t) => t.toLowerCase() === activeTag.toLowerCase())) {
+        return false;
+      }
+      if (q) {
+        const hay = `${p.title} ${p.body} ${p.author} ${p.authorHandle} ${p.tags.join(' ')}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+
     return [...filtered].sort((a, b) => {
       if (sortMode === 'latest') {
         return Date.parse(b.createdAt) - Date.parse(a.createdAt);
@@ -145,7 +218,7 @@ export const CommunityPage: React.FC = () => {
           authorHandle: a.authorHandle,
           tags: a.tags.map((t) => t.toLowerCase()),
         },
-        { followedHandles: ['f3dn25152'], interestTags: ['ftc', 'robot'] }
+        { followedHandles: followed, interestTags: ['ftc', 'robot'] }
       );
       const scoreB = computeFeedScore(
         {
@@ -157,69 +230,116 @@ export const CommunityPage: React.FC = () => {
           authorHandle: b.authorHandle,
           tags: b.tags.map((t) => t.toLowerCase()),
         },
-        { followedHandles: ['f3dn25152'], interestTags: ['ftc', 'robot'] }
+        { followedHandles: followed, interestTags: ['ftc', 'robot'] }
       );
       return scoreB - scoreA;
     });
-  }, [posts, activeTag, sortMode]);
+  }, [posts, navView, activeTag, searchQuery, sortMode, followed, user]);
 
   const handleCreatePost = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!title.trim() || !body.trim()) return;
-    const mod = moderateFields([title, body], 'post');
+    if (!body.trim() && !title.trim()) return;
+
+    const mod = moderateText(`${title}\n${body}`);
     if (!mod.ok) {
-      pushToast({ title: isVi ? 'Nội dung bị chặn' : 'Blocked by moderation', message: mod.message, type: 'warning' });
+      pushToast({
+        title: isVi ? 'Bài viết bị chặn bởi bộ lọc an toàn' : 'Post blocked by safety filter',
+        message: mod.message,
+        type: 'error',
+      });
       return;
     }
-    const next: CommunityPost = {
-      id: `p_${Date.now()}`,
+
+    const newPost: CommunityPost = {
+      id: `post-${Date.now()}`,
       title: title.trim(),
-      body: body.trim(),
-      author: user?.displayName ?? (isVi ? 'Khách F3DN' : 'F3DN Guest'),
-      authorHandle: user?.username ?? 'guest',
+      body: body.trim() || title.trim(),
+      author: user?.displayName ?? 'F3DN Member',
+      authorHandle: user?.username ?? 'f3dn.member',
       tags: selectedTags.length ? selectedTags : ['FTC'],
       votes: 1,
       voted: true,
       comments: [],
       createdAt: new Date().toISOString(),
     };
-    const updated = [next, ...posts];
-    setPosts(updated);
-    broadcast('posts', updated);
+
+    const next = [newPost, ...posts];
+    setPosts(next);
+    broadcast('posts', next);
     setTitle('');
     setBody('');
-    pushToast({ title: isVi ? 'Đã đăng bài viết!' : 'Post published!', type: 'success' });
+    setSelectedTags(['FTC']);
+    setShowTagEditor(false);
+    setComposerOpen(false);
+    setNavView('for-you');
+    pushToast({
+      title: isVi ? 'Đã đăng thread mới!' : 'New thread published!',
+      type: 'success',
+    });
   };
 
   const toggleVote = (id: string) => {
-    const updated = posts.map((p) =>
+    const next = posts.map((p) =>
       p.id === id ? { ...p, voted: !p.voted, votes: p.voted ? Math.max(0, p.votes - 1) : p.votes + 1 } : p
     );
-    setPosts(updated);
-    broadcast('posts', updated);
+    setPosts(next);
+    broadcast('posts', next);
   };
 
   const toggleBookmark = (id: string) => {
-    setPosts((prev) => prev.map((p) => (p.id === id ? { ...p, bookmarked: !p.bookmarked } : p)));
+    const next = posts.map((p) => (p.id === id ? { ...p, bookmarked: !p.bookmarked } : p));
+    setPosts(next);
+    broadcast('posts', next);
   };
 
-  const handleAddComment = (postId: string) => {
+  const toggleRepost = (id: string) => {
+    setRepostedIds((prev) => {
+      const nextVal = !prev[id];
+      pushToast({
+        title: nextVal
+          ? isVi
+            ? 'Đã đăng lại thread'
+            : 'Reposted thread'
+          : isVi
+            ? 'Đã huỷ đăng lại'
+            : 'Removed repost',
+        type: 'info',
+      });
+      return { ...prev, [id]: nextVal };
+    });
+  };
+
+  const handleSharePost = (p: CommunityPost) => {
+    const url = `${window.location.origin}/#/community`;
+    navigator.clipboard?.writeText(`${p.title || p.body.slice(0, 60)} — ${url}`).catch(() => {});
+    pushToast({
+      title: isVi ? 'Đã sao chép liên kết thread' : 'Copied thread link',
+      type: 'success',
+    });
+  };
+
+  const handleAddComment = (postId: string, e: React.FormEvent) => {
+    e.preventDefault();
     const text = (commentDrafts[postId] ?? '').trim();
     if (!text) return;
-    const mod = moderateFields([text], 'comment');
+    const mod = moderateText(text);
     if (!mod.ok) {
-      pushToast({ title: isVi ? 'Bình luận bị chặn' : 'Blocked by moderation', message: mod.message, type: 'warning' });
+      pushToast({
+        title: isVi ? 'Bình luận bị chặn bởi bộ lọc an toàn' : 'Comment blocked by safety filter',
+        message: mod.message,
+        type: 'error',
+      });
       return;
     }
-    const updated = posts.map((p) =>
+    const next = posts.map((p) =>
       p.id === postId
         ? {
             ...p,
             comments: [
               ...p.comments,
               {
-                id: `c_${Date.now()}`,
-                author: user?.displayName ?? (isVi ? 'Khách F3DN' : 'F3DN Guest'),
+                id: `c-${Date.now()}`,
+                author: user?.username ?? 'f3dn.member',
                 body: text,
                 createdAt: new Date().toISOString(),
               },
@@ -227,8 +347,8 @@ export const CommunityPage: React.FC = () => {
           }
         : p
     );
-    setPosts(updated);
-    broadcast('posts', updated);
+    setPosts(next);
+    broadcast('posts', next);
     setCommentDrafts((prev) => ({ ...prev, [postId]: '' }));
   };
 
@@ -236,370 +356,957 @@ export const CommunityPage: React.FC = () => {
     e.preventDefault();
     const text = chatInput.trim();
     if (!text) return;
-    const mod = moderateFields([text], 'chat');
+    const mod = moderateText(text);
     if (!mod.ok) {
-      pushToast({ title: isVi ? 'Tin nhắn bị chặn' : 'Blocked by moderation', message: mod.message, type: 'warning' });
+      pushToast({
+        title: isVi ? 'Tin nhắn bị chặn' : 'Message blocked',
+        message: mod.message,
+        type: 'error',
+      });
       return;
     }
-    const next: ChatMessage = {
-      id: `m_${Date.now()}`,
-      author: user?.displayName ?? (isVi ? 'Khách F3DN' : 'F3DN Guest'),
-      body: text,
-      createdAt: new Date().toISOString(),
-    };
-    const updated = [...messages, next];
-    setMessages(updated);
-    broadcast('chat', updated);
+    const next: ChatMessage[] = [
+      ...chat,
+      {
+        id: `chat-${Date.now()}`,
+        author: user?.displayName ?? 'F3DN Member',
+        body: text,
+        createdAt: new Date().toISOString(),
+      },
+    ];
+    setChat(next);
+    broadcast('chat', next);
     setChatInput('');
   };
 
+  const toggleFollow = (handle: string) => {
+    setFollowed((prev) =>
+      prev.includes(handle) ? prev.filter((h) => h !== handle) : [...prev, handle]
+    );
+  };
+
+  const feedTitleMap: Record<NavView, string> = {
+    'for-you': isVi ? 'Dành cho bạn' : 'For you',
+    following: isVi ? 'Đang theo dõi' : 'Following',
+    saved: isVi ? 'Đã lưu' : 'Saved',
+    liked: isVi ? 'Đã thích' : 'Liked',
+    activity: isVi ? 'Hoạt động & Chat trực tiếp' : 'Activity & Live Chat',
+    profile: isVi ? 'Trang cá nhân' : 'Profile',
+  };
+
+  const trendingTopics = [
+    {
+      tag: 'FTC',
+      title: isVi ? 'Mùa giải FIRST Tech Challenge #25152' : 'FIRST Tech Challenge #25152 Season',
+      desc: isVi
+        ? 'Cập nhật chiến thuật sân đấu, lịch thi đấu và kinh nghiệm kiểm tra robot.'
+        : 'Field strategy updates, match schedules, and robot inspection tips.',
+      count: isVi ? '12 bài viết' : '12 posts',
+    },
+    {
+      tag: 'Autonomous',
+      title: isVi ? 'Tối ưu PIDF & RoadRunner 30 giây tự hành' : 'PIDF & RoadRunner 30s Autonomous',
+      desc: isVi
+        ? 'Giảm độ trượt bánh Mecanum và nâng độ chính xác đường chạy tự hành.'
+        : 'Reducing Mecanum slip and improving autonomous trajectory precision.',
+      count: isVi ? '8 bài viết' : '8 posts',
+    },
+    {
+      tag: 'Mechanical',
+      title: isVi ? 'Thiết kế Intake & Cơ cấu nâng CAD Onshape' : 'Onshape CAD Intake & Lift Mechanisms',
+      desc: isVi
+        ? 'Thảo luận tối ưu trọng lượng khung nhôm và tốc độ nạp vật thể.'
+        : 'Optimizing chassis weight and rapid game-element intake speed.',
+      count: isVi ? '6 bài viết' : '6 posts',
+    },
+    {
+      tag: 'Outreach',
+      title: isVi ? 'Lan tỏa STEM Robotics tại Đà Nẵng' : 'STEM Robotics Outreach in Da Nang',
+      desc: isVi
+        ? 'Workshop giao lưu, chia sẻ kiến thức cùng học sinh THPT và các đội bạn.'
+        : 'Workshops and collaborations with local students and partner teams.',
+      count: isVi ? '5 bài viết' : '5 posts',
+    },
+  ];
+
+  const handleOpenComposer = () => {
+    setComposerOpen(true);
+  };
+
   return (
-    <section className="min-h-screen py-28 sm:py-32">
-      <div className="f3-container max-w-5xl space-y-8">
-        {/* Header */}
-        <Reveal className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
-          <div className="space-y-2">
-            <p className="f3-eyebrow m-0">{isVi ? 'Cộng đồng · F3DN Hub' : 'Community · F3DN Hub'}</p>
-            <h1 className="f3-display m-0" style={{ fontSize: 'var(--text-3xl)' }}>
-              {isVi ? 'Diễn đàn & Phòng chat F3DN' : 'F3DN Feed & Live Chat'}
-            </h1>
-            <p className="text-sm m-0" style={{ color: 'var(--fg-muted)' }}>
-              {isVi
-                ? 'Tích hợp xếp hạng thông minh, kiểm duyệt AI tự động và đồng bộ tức thì giữa các tab.'
-                : 'Powered by gravity feed ranking, AI moderation guard, and instant cross-tab sync.'}
-            </p>
-          </div>
-
-          <div className="flex items-center gap-2 shrink-0">
-            <div
-              className="inline-flex rounded-full p-1 border"
-              style={{ background: 'var(--bg-glass)', borderColor: 'var(--line)' }}
-            >
-              <button
-                type="button"
-                onClick={() => setTab('feed')}
-                className="px-4 py-1.5 rounded-full text-xs font-semibold border-0 cursor-pointer transition"
-                style={{
-                  background: tab === 'feed' ? 'var(--accent-fill)' : 'transparent',
-                  color: tab === 'feed' ? 'var(--on-accent)' : 'var(--fg-muted)',
-                }}
-              >
-                {isVi ? 'Bảng tin' : 'Feed'} ({posts.length})
-              </button>
-              <button
-                type="button"
-                onClick={() => setTab('chat')}
-                className="px-4 py-1.5 rounded-full text-xs font-semibold border-0 cursor-pointer transition"
-                style={{
-                  background: tab === 'chat' ? 'var(--accent-fill)' : 'transparent',
-                  color: tab === 'chat' ? 'var(--on-accent)' : 'var(--fg-muted)',
-                }}
-              >
-                {isVi ? 'Phòng chat' : 'Live Chat'} ({messages.length})
-              </button>
-            </div>
-
-            {!user && (
-              <button
-                type="button"
-                onClick={() => setAuthModalOpen(true)}
-                className="f3-btn f3-btn-line text-xs"
-              >
-                {isVi ? 'Đăng nhập' : 'Sign in'}
-              </button>
-            )}
-          </div>
-        </Reveal>
-
-        {tab === 'feed' ? (
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-            {/* Composer */}
-            <form onSubmit={handleCreatePost} className="lg:col-span-5 f3-surface rounded-3xl p-5 sm:p-6 space-y-4">
-              <div className="flex items-center justify-between">
-                <h2 className="f3-display text-2xl m-0">{isVi ? 'Tạo bài viết mới' : 'Create a Post'}</h2>
-                <span className="font-mono text-[11px]" style={{ color: 'var(--fg-faint)' }}>
-                  {user ? `@${user.username}` : isVi ? 'Khách' : 'Guest'}
+    <section className="min-h-screen pt-24 pb-32">
+      <div className="f3-container max-w-[1260px]">
+        {/* 3-Column Threads Shell */}
+        <div className="grid grid-cols-1 lg:grid-cols-[236px_minmax(0,620px)_300px] justify-center gap-6 items-start">
+          {/* LEFT SIDEBAR — Threads Navigation */}
+          <aside className="hidden lg:flex flex-col justify-between sticky top-24 min-h-[calc(100vh-140px)] f3-stage-pill !p-4">
+            <div className="space-y-5">
+              {/* Brand header */}
+              <div className="flex items-center justify-between px-2 pt-1">
+                <div className="flex items-center gap-2.5">
+                  <img
+                    src={`${ASSET_BASE}/F3DN%20logo.jpg`}
+                    alt="F3DN"
+                    className="w-7 h-7 rounded-full object-cover border"
+                    style={{ borderColor: 'var(--line-strong)' }}
+                  />
+                  <span className="font-bold text-base tracking-tight" style={{ color: 'var(--fg)' }}>
+                    F3DN Threads
+                  </span>
+                </div>
+                <span className="font-mono text-[10px] px-2 py-0.5 rounded-full" style={{ background: 'var(--accent-soft)', color: 'var(--accent)' }}>
+                  LIVE
                 </span>
               </div>
 
-              <input
-                type="text"
-                required
-                value={title}
-                onChange={(e) => setTitle(e.target.value)}
-                placeholder={isVi ? 'Tiêu đề bài viết...' : 'Post title...'}
-                className="w-full px-3.5 py-2.5 rounded-xl border text-sm outline-none"
-                style={{ background: 'var(--bg-raised)', borderColor: 'var(--line-strong)', color: 'var(--fg)' }}
-              />
-
-              <textarea
-                required
-                rows={4}
-                value={body}
-                onChange={(e) => setBody(e.target.value)}
-                placeholder={isVi ? 'Chia sẻ tiến độ robot, câu hỏi FTC hoặc ý tưởng...' : 'Share robot progress, FTC questions, or ideas...'}
-                className="w-full px-3.5 py-2.5 rounded-xl border text-sm outline-none resize-y"
-                style={{ background: 'var(--bg-raised)', borderColor: 'var(--line-strong)', color: 'var(--fg)' }}
-              />
-
-              {/* Lucian #029 Animated Tag Chips Input */}
-              <TagChipsInput
-                tags={selectedTags}
-                onChange={setSelectedTags}
-                suggestions={AVAILABLE_TAGS}
-                max={6}
-                isVi={isVi}
-              />
-
-              <button type="submit" className="f3-btn f3-btn-primary w-full">
-                {isVi ? 'Đăng lên bảng tin' : 'Publish Post'}
-              </button>
-            </form>
-
-            {/* Posts List with Lucian #439 Shimmer Skeleton Reveal */}
-            <div className={`lg:col-span-7 space-y-4 f3-u439 ${feedLoading ? 'is-loading' : ''}`}>
-              {/* Filters */}
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex flex-wrap gap-1.5">
-                  {['ALL', ...AVAILABLE_TAGS].map((tag) => (
+              {/* Primary nav */}
+              <nav className="space-y-1" aria-label="Threads navigation">
+                {[
+                  {
+                    id: 'for-you' as const,
+                    label: isVi ? 'Dành cho bạn' : 'For you',
+                    icon: (
+                      <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                        <path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5.5v-6h-5v6H4a1 1 0 0 1-1-1z" />
+                      </svg>
+                    ),
+                  },
+                  {
+                    id: 'search' as const,
+                    label: isVi ? 'Tìm kiếm' : 'Search',
+                    icon: (
+                      <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                        <circle cx="11" cy="11" r="7" />
+                        <path d="m20 20-3.5-3.5" />
+                      </svg>
+                    ),
+                  },
+                  {
+                    id: 'activity' as const,
+                    label: isVi ? 'Hoạt động & Chat' : 'Activity & Chat',
+                    dot: true,
+                    icon: (
+                      <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                        <path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z" />
+                      </svg>
+                    ),
+                  },
+                  {
+                    id: 'profile' as const,
+                    label: isVi ? 'Trang cá nhân' : 'Profile',
+                    icon: (
+                      <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                        <circle cx="12" cy="8" r="4" />
+                        <path d="M4 20c1.2-4 4.2-6 8-6s6.8 2 8 6" />
+                      </svg>
+                    ),
+                  },
+                ].map((item) => {
+                  const active = navView === item.id;
+                  return (
                     <button
-                      key={tag}
+                      key={item.id}
                       type="button"
                       onClick={() => {
-                        setActiveTag(tag);
-                        triggerFeedShimmer();
+                        if (item.id === 'search') {
+                          searchInputRef.current?.focus();
+                          return;
+                        }
+                        if (item.id === 'profile' && !user) {
+                          setAuthModalOpen(true);
+                          return;
+                        }
+                        setNavView(item.id);
                       }}
-                      className="px-3 py-1 rounded-full text-xs font-mono border cursor-pointer"
+                      className="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-semibold border-0 cursor-pointer transition text-left"
                       style={{
-                        background: activeTag === tag ? 'var(--accent-soft)' : 'transparent',
-                        borderColor: activeTag === tag ? 'var(--accent)' : 'var(--line)',
+                        background: active ? 'var(--accent-soft)' : 'transparent',
+                        color: active ? 'var(--fg)' : 'var(--fg-muted)',
+                      }}
+                    >
+                      <span className="relative">
+                        {item.icon}
+                        {item.dot && (
+                          <span
+                            className="absolute -top-0.5 -right-0.5 w-2 h-2 rounded-full"
+                            style={{ background: 'var(--green)' }}
+                          />
+                        )}
+                      </span>
+                      <span>{item.label}</span>
+                    </button>
+                  );
+                })}
+              </nav>
+
+              {/* Secondary feeds */}
+              <div className="pt-3 border-t space-y-1" style={{ borderColor: 'var(--line)' }}>
+                <div className="px-3 pb-1 text-[11px] font-semibold uppercase tracking-wider" style={{ color: 'var(--fg-faint)' }}>
+                  {isVi ? 'Bảng feed khác' : 'Other feeds'}
+                </div>
+                {[
+                  { id: 'following' as const, label: isVi ? 'Đang theo dõi' : 'Following' },
+                  { id: 'saved' as const, label: isVi ? 'Đã lưu' : 'Saved' },
+                  { id: 'liked' as const, label: isVi ? 'Đã thích' : 'Liked' },
+                ].map((sub) => {
+                  const active = navView === sub.id;
+                  return (
+                    <button
+                      key={sub.id}
+                      type="button"
+                      onClick={() => setNavView(sub.id)}
+                      className="w-full flex items-center justify-between px-3 py-2 rounded-xl text-sm font-medium border-0 cursor-pointer transition text-left"
+                      style={{
+                        background: active ? 'var(--accent-soft)' : 'transparent',
+                        color: active ? 'var(--fg)' : 'var(--fg-muted)',
+                      }}
+                    >
+                      <span>{sub.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Bottom "+ Thread mới" CTA button */}
+            <button
+              type="button"
+              onClick={handleOpenComposer}
+              className="mt-6 w-full h-11 rounded-full font-bold text-sm border-0 cursor-pointer transition hover:brightness-110 active:scale-[0.98] flex items-center justify-center gap-2"
+              style={{
+                background: 'var(--fg)',
+                color: 'var(--bg)',
+              }}
+            >
+              <span className="text-lg leading-none">+</span>
+              <span>{isVi ? 'Thread mới' : 'New thread'}</span>
+            </button>
+          </aside>
+
+          {/* CENTER COLUMN — Threads Main Stream */}
+          <div className="min-w-0 space-y-3">
+            {/* Mobile quick tabs */}
+            <div className="flex lg:hidden items-center gap-1.5 overflow-x-auto pb-1">
+              {(['for-you', 'following', 'activity', 'saved', 'liked'] as NavView[]).map((v) => (
+                <button
+                  key={v}
+                  type="button"
+                  onClick={() => setNavView(v)}
+                  className="px-3.5 py-1.5 rounded-full text-xs font-semibold border cursor-pointer shrink-0"
+                  style={{
+                    background: navView === v ? 'var(--fg)' : 'var(--bg-raised)',
+                    color: navView === v ? 'var(--bg)' : 'var(--fg-muted)',
+                    borderColor: 'var(--line-strong)',
+                  }}
+                >
+                  {feedTitleMap[v]}
+                </button>
+              ))}
+            </div>
+
+            {/* Top Centered Feed Title Bar */}
+            <div className="flex items-center justify-between px-2">
+              <div className="flex items-center gap-2">
+                <h1 className="m-0 text-base font-bold" style={{ color: 'var(--fg)' }}>
+                  {feedTitleMap[navView]}
+                </h1>
+                {activeTag !== 'ALL' && (
+                  <button
+                    type="button"
+                    onClick={() => setActiveTag('ALL')}
+                    className="px-2.5 py-0.5 rounded-full text-xs font-mono border cursor-pointer"
+                    style={{ background: 'var(--accent-soft)', borderColor: 'var(--accent)', color: 'var(--fg)' }}
+                  >
+                    #{activeTag} ×
+                  </button>
+                )}
+              </div>
+
+              <div className="flex items-center gap-1.5">
+                {navView !== 'activity' && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSortMode((prev) => (prev === 'hot' ? 'latest' : 'hot'));
+                        triggerFeedRefresh();
+                      }}
+                      className="px-3 py-1 rounded-full text-xs font-semibold border cursor-pointer"
+                      style={{
+                        background: 'var(--bg-raised)',
+                        borderColor: 'var(--line-strong)',
+                        color: 'var(--fg-muted)',
+                      }}
+                    >
+                      {sortMode === 'hot' ? (isVi ? 'Nổi bật' : 'Top') : isVi ? 'Mới nhất' : 'Latest'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={triggerFeedRefresh}
+                      className="f3-u439-re"
+                      aria-label={isVi ? 'Làm mới bảng tin' : 'Refresh feed'}
+                      style={{ height: 28, width: 28, padding: 0, justifyContent: 'center' }}
+                    >
+                      <svg
+                        key={spinTick}
+                        className={spinTick > 0 ? 'f3-u439-spin' : ''}
+                        viewBox="0 0 16 16"
+                        aria-hidden="true"
+                      >
+                        <path d="M13 8a5 5 0 1 1-1.3-3.4M13 2.5v2.7h-2.7" />
+                      </svg>
+                    </button>
+                  </>
+                )}
+              </div>
+            </div>
+
+            {/* Threads Rounded Column Container */}
+            <div className="f3-stage-panel !p-0 overflow-hidden">
+              {navView === 'activity' ? (
+                /* LIVE CHAT / ACTIVITY STREAM */
+                <div className="p-5 sm:p-6 space-y-4">
+                  <div className="flex items-center justify-between border-b pb-3" style={{ borderColor: 'var(--line)' }}>
+                    <div>
+                      <h2 className="m-0 text-base font-bold" style={{ color: 'var(--fg)' }}>
+                        {isVi ? 'Phòng chat trực tiếp F3DN' : 'F3DN Live Chat'}
+                      </h2>
+                      <p className="m-0 text-xs" style={{ color: 'var(--fg-faint)' }}>
+                        {isVi
+                          ? 'Đồng bộ tức thì giữa các tab · Kiểm duyệt AI an toàn'
+                          : 'Cross-tab live sync · AI safety moderation'}
+                      </p>
+                    </div>
+                    <span className="h-2.5 w-2.5 rounded-full" style={{ background: 'var(--green)' }} />
+                  </div>
+
+                  <div className="space-y-3 max-h-[460px] overflow-y-auto pr-1">
+                    {chat.map((msg) => (
+                      <div key={msg.id} className="flex items-start gap-3">
+                        <div
+                          className="w-8 h-8 rounded-full grid place-items-center text-xs font-bold shrink-0"
+                          style={{ background: 'var(--accent-soft)', color: 'var(--fg)' }}
+                        >
+                          {msg.author.slice(0, 1).toUpperCase()}
+                        </div>
+                        <div
+                          className="flex-1 rounded-2xl px-3.5 py-2.5 border"
+                          style={{ background: 'var(--bg-raised)', borderColor: 'var(--line)' }}
+                        >
+                          <div className="flex items-center justify-between gap-2 text-xs">
+                            <span className="font-bold" style={{ color: 'var(--fg)' }}>{msg.author}</span>
+                            <span className="font-mono text-[10px]" style={{ color: 'var(--fg-faint)' }}>
+                              {formatRelativeTime(msg.createdAt, isVi)}
+                            </span>
+                          </div>
+                          <p className="m-0 mt-1 text-sm" style={{ color: 'var(--fg-muted)' }}>
+                            {msg.body}
+                          </p>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+
+                  <form onSubmit={handleSendChat} className="flex gap-2 pt-2 border-t" style={{ borderColor: 'var(--line)' }}>
+                    <input
+                      type="text"
+                      value={chatInput}
+                      onChange={(e) => setChatInput(e.target.value)}
+                      placeholder={isVi ? 'Nhắn tin tới cộng đồng F3DN...' : 'Message the F3DN community...'}
+                      className="flex-1 px-4 py-2.5 rounded-full border text-sm outline-none"
+                      style={{ background: 'var(--bg-raised)', borderColor: 'var(--line-strong)', color: 'var(--fg)' }}
+                    />
+                    <button
+                      type="submit"
+                      className="px-5 py-2.5 rounded-full text-sm font-bold border-0 cursor-pointer"
+                      style={{ background: 'var(--fg)', color: 'var(--bg)' }}
+                    >
+                      {isVi ? 'Gửi' : 'Send'}
+                    </button>
+                  </form>
+                </div>
+              ) : (
+                <>
+                  {/* Inline Quick Composer Row ("Có gì mới?" + "Đăng") */}
+                  <div
+                    className="flex items-center gap-3 px-5 py-4 border-b cursor-text"
+                    style={{ borderColor: 'var(--line)' }}
+                    onClick={handleOpenComposer}
+                  >
+                    <div
+                      className="w-9 h-9 rounded-full grid place-items-center text-xs font-bold shrink-0 border"
+                      style={{ background: 'var(--accent-soft)', borderColor: 'var(--line-strong)', color: 'var(--fg)' }}
+                    >
+                      {(user?.displayName ?? 'F').slice(0, 1).toUpperCase()}
+                    </div>
+                    <span className="flex-1 text-sm" style={{ color: 'var(--fg-faint)' }}>
+                      {isVi ? 'Có gì mới?' : "What's new?"}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handleOpenComposer();
+                      }}
+                      className="px-4 py-1.5 rounded-full text-xs font-semibold border cursor-pointer transition hover:brightness-110"
+                      style={{
+                        background: 'transparent',
+                        borderColor: 'var(--line-strong)',
                         color: 'var(--fg)',
                       }}
                     >
-                      {tag === 'ALL' ? (isVi ? 'Tất cả' : 'All') : `#${tag}`}
+                      {isVi ? 'Đăng' : 'Post'}
                     </button>
-                  ))}
-                </div>
+                  </div>
 
-                <div className="flex items-center gap-1.5 text-xs">
-                  {(['trending', 'latest'] as const).map((m) => (
-                    <button
-                      key={m}
-                      type="button"
-                      onClick={() => {
-                        setSortMode(m);
-                        triggerFeedShimmer();
-                      }}
-                      className="px-2.5 py-1 rounded-full border cursor-pointer"
+                  {/* Threads Stream with Lucian #439 Shimmer Crossfade */}
+                  <div className={`f3-u439 ${feedLoading ? 'is-loading' : ''}`}>
+                    {visiblePosts.length === 0 ? (
+                      <div className="p-12 text-center space-y-2">
+                        <p className="m-0 text-sm font-semibold" style={{ color: 'var(--fg)' }}>
+                          {isVi ? 'Chưa có bài viết nào ở mục này' : 'No threads here yet'}
+                        </p>
+                        <button
+                          type="button"
+                          onClick={handleOpenComposer}
+                          className="px-4 py-2 rounded-full text-xs font-bold border-0 cursor-pointer mt-2"
+                          style={{ background: 'var(--fg)', color: 'var(--bg)' }}
+                        >
+                          + {isVi ? 'Tạo Thread mới' : 'Create new thread'}
+                        </button>
+                      </div>
+                    ) : (
+                      visiblePosts.map((post) => {
+                        const isReplyOpen = openReplyId === post.id;
+                        const isReposted = !!repostedIds[post.id];
+                        return (
+                          <article
+                            key={post.id}
+                            className="px-5 py-4 border-b last:border-b-0 transition-colors"
+                            style={{ borderColor: 'var(--line)' }}
+                          >
+                            <div className="f3-u439-c">
+                              {/* Shimmer skeleton */}
+                              <div className="f3-u439-sk space-y-2.5" aria-hidden="true">
+                                <div className="flex items-center gap-3">
+                                  <span className="f3-u439-b f3-u439-av" />
+                                  <span className="f3-u439-b f3-u439-l" style={{ width: '38%' }} />
+                                </div>
+                                <span className="f3-u439-b f3-u439-l" style={{ width: '92%' }} />
+                                <span className="f3-u439-b f3-u439-l" style={{ width: '74%' }} />
+                              </div>
+
+                              {/* Real Thread Row */}
+                              <div className="f3-u439-real flex gap-3">
+                                {/* Left Avatar + vertical thread line */}
+                                <div className="flex flex-col items-center shrink-0">
+                                  <div
+                                    className="w-9 h-9 rounded-full grid place-items-center text-xs font-bold border relative"
+                                    style={{
+                                      background: 'var(--accent-soft)',
+                                      borderColor: 'var(--line-strong)',
+                                      color: 'var(--fg)',
+                                    }}
+                                  >
+                                    {post.author.slice(0, 1).toUpperCase()}
+                                  </div>
+                                  {(post.comments.length > 0 || isReplyOpen) && (
+                                    <div
+                                      className="w-0.5 flex-1 my-2 rounded-full"
+                                      style={{ background: 'var(--line-strong)' }}
+                                    />
+                                  )}
+                                </div>
+
+                                {/* Right Content */}
+                                <div className="flex-1 min-w-0 space-y-1.5">
+                                  {/* Handle + Time + Topic + Bookmark */}
+                                  <div className="flex items-center justify-between gap-2">
+                                    <div className="flex items-center flex-wrap gap-1.5 text-sm min-w-0">
+                                      <span className="font-bold truncate" style={{ color: 'var(--fg)' }}>
+                                        {post.authorHandle}
+                                      </span>
+                                      {post.tags[0] && (
+                                        <button
+                                          type="button"
+                                          onClick={() => setActiveTag(post.tags[0])}
+                                          className="border-0 bg-transparent p-0 text-xs font-medium cursor-pointer hover:underline"
+                                          style={{ color: 'var(--accent)' }}
+                                        >
+                                          › {post.tags[0]}
+                                        </button>
+                                      )}
+                                      <span className="text-xs" style={{ color: 'var(--fg-faint)' }}>
+                                        {formatRelativeTime(post.createdAt, isVi)}
+                                      </span>
+                                    </div>
+
+                                    <button
+                                      type="button"
+                                      onClick={() => toggleBookmark(post.id)}
+                                      className="border-0 bg-transparent p-1 cursor-pointer transition hover:scale-110"
+                                      style={{ color: post.bookmarked ? 'var(--accent)' : 'var(--fg-faint)' }}
+                                      aria-label={isVi ? 'Lưu bài viết' : 'Save thread'}
+                                      title={isVi ? 'Lưu bài viết' : 'Save thread'}
+                                    >
+                                      <svg width="16" height="16" viewBox="0 0 24 24" fill={post.bookmarked ? 'currentColor' : 'none'} stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                                        <path d="m19 21-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z" />
+                                      </svg>
+                                    </button>
+                                  </div>
+
+                                  {/* Title & Body */}
+                                  {post.title && (
+                                    <p className="m-0 text-[15px] font-semibold leading-snug" style={{ color: 'var(--fg)' }}>
+                                      {post.title}
+                                    </p>
+                                  )}
+                                  <p className="m-0 text-sm leading-relaxed whitespace-pre-line" style={{ color: 'var(--fg-muted)' }}>
+                                    {post.body}
+                                  </p>
+
+                                  {/* Tags */}
+                                  {post.tags.length > 0 && (
+                                    <div className="flex flex-wrap gap-1.5 pt-0.5">
+                                      {post.tags.map((t) => (
+                                        <button
+                                          key={t}
+                                          type="button"
+                                          onClick={() => setActiveTag(t)}
+                                          className="border-0 bg-transparent p-0 font-mono text-xs cursor-pointer hover:underline"
+                                          style={{ color: 'var(--accent)' }}
+                                        >
+                                          #{t}
+                                        </button>
+                                      ))}
+                                    </div>
+                                  )}
+
+                                  {/* Threads 4-Icon Action Bar (Heart, Comment, Repost, Share) */}
+                                  <div className="flex items-center gap-4 pt-1.5">
+                                    <button
+                                      type="button"
+                                      onClick={() => toggleVote(post.id)}
+                                      className="inline-flex items-center gap-1.5 border-0 bg-transparent p-0 text-xs font-medium cursor-pointer transition active:scale-90"
+                                      style={{ color: post.voted ? '#f43f5e' : 'var(--fg-muted)' }}
+                                    >
+                                      <svg width="17" height="17" viewBox="0 0 24 24" fill={post.voted ? 'currentColor' : 'none'} stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+                                        <path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z" />
+                                      </svg>
+                                      <span>{post.votes}</span>
+                                    </button>
+
+                                    <button
+                                      type="button"
+                                      onClick={() => setOpenReplyId(isReplyOpen ? null : post.id)}
+                                      className="inline-flex items-center gap-1.5 border-0 bg-transparent p-0 text-xs font-medium cursor-pointer transition hover:opacity-80"
+                                      style={{ color: isReplyOpen ? 'var(--fg)' : 'var(--fg-muted)' }}
+                                    >
+                                      <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+                                        <path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z" />
+                                      </svg>
+                                      <span>{post.comments.length}</span>
+                                    </button>
+
+                                    <button
+                                      type="button"
+                                      onClick={() => toggleRepost(post.id)}
+                                      className="inline-flex items-center gap-1.5 border-0 bg-transparent p-0 text-xs font-medium cursor-pointer transition active:scale-90"
+                                      style={{ color: isReposted ? 'var(--green)' : 'var(--fg-muted)' }}
+                                    >
+                                      <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+                                        <path d="m17 2 4 4-4 4" />
+                                        <path d="M3 11v-1a4 4 0 0 1 4-4h14" />
+                                        <path d="m7 22-4-4 4-4" />
+                                        <path d="M21 13v1a4 4 0 0 1-4 4H3" />
+                                      </svg>
+                                      <span>{isReposted ? 1 : 0}</span>
+                                    </button>
+
+                                    <button
+                                      type="button"
+                                      onClick={() => handleSharePost(post)}
+                                      className="inline-flex items-center gap-1.5 border-0 bg-transparent p-0 text-xs font-medium cursor-pointer transition hover:opacity-80"
+                                      style={{ color: 'var(--fg-muted)' }}
+                                      aria-label={isVi ? 'Chia sẻ' : 'Share'}
+                                    >
+                                      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+                                        <path d="m22 2-7 20-4-9-9-4Z" />
+                                        <path d="M22 2 11 13" />
+                                      </svg>
+                                    </button>
+                                  </div>
+
+                                  {/* Inline Thread Replies */}
+                                  {(post.comments.length > 0 || isReplyOpen) && (
+                                    <div className="pt-2 space-y-2">
+                                      {post.comments.map((c) => (
+                                        <div
+                                          key={c.id}
+                                          className="rounded-2xl px-3 py-2 text-xs border"
+                                          style={{ background: 'var(--bg-raised)', borderColor: 'var(--line)' }}
+                                        >
+                                          <span className="font-bold mr-1.5" style={{ color: 'var(--fg)' }}>
+                                            {c.author}
+                                          </span>
+                                          <span style={{ color: 'var(--fg-muted)' }}>{c.body}</span>
+                                        </div>
+                                      ))}
+
+                                      {isReplyOpen && (
+                                        <form onSubmit={(e) => handleAddComment(post.id, e)} className="flex gap-2 pt-1">
+                                          <input
+                                            type="text"
+                                            value={commentDrafts[post.id] ?? ''}
+                                            onChange={(e) =>
+                                              setCommentDrafts((prev) => ({ ...prev, [post.id]: e.target.value }))
+                                            }
+                                            placeholder={
+                                              isVi
+                                                ? `Trả lời @${post.authorHandle}...`
+                                                : `Reply to @${post.authorHandle}...`
+                                            }
+                                            className="flex-1 px-3.5 py-2 rounded-full border text-xs outline-none"
+                                            style={{
+                                              background: 'var(--bg-raised)',
+                                              borderColor: 'var(--line-strong)',
+                                              color: 'var(--fg)',
+                                            }}
+                                          />
+                                          <button
+                                            type="submit"
+                                            className="px-4 py-1.5 rounded-full text-xs font-bold border-0 cursor-pointer"
+                                            style={{ background: 'var(--fg)', color: 'var(--bg)' }}
+                                          >
+                                            {isVi ? 'Trả lời' : 'Reply'}
+                                          </button>
+                                        </form>
+                                      )}
+                                    </div>
+                                  )}
+                                </div>
+                              </div>
+                            </div>
+                          </article>
+                        );
+                      })
+                    )}
+                  </div>
+                </>
+              )}
+            </div>
+          </div>
+
+          {/* RIGHT SIDEBAR — Search, Trending ("Đang thịnh hành"), Suggested Follows ("Gợi ý theo dõi") */}
+          <aside className="hidden lg:block sticky top-24 space-y-4">
+            {/* Search pill */}
+            <div
+              className="flex items-center gap-2.5 px-4 h-11 rounded-full border"
+              style={{
+                background: 'var(--bg-raised)',
+                borderColor: 'var(--line-strong)',
+              }}
+            >
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" style={{ color: 'var(--fg-faint)' }}>
+                <circle cx="11" cy="11" r="7" />
+                <path d="m20 20-3.5-3.5" />
+              </svg>
+              <input
+                ref={searchInputRef}
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder={isVi ? 'Tìm kiếm' : 'Search'}
+                className="flex-1 border-0 bg-transparent text-sm outline-none"
+                style={{ color: 'var(--fg)' }}
+              />
+              {searchQuery && (
+                <button
+                  type="button"
+                  onClick={() => setSearchQuery('')}
+                  className="border-0 bg-transparent text-xs cursor-pointer"
+                  style={{ color: 'var(--fg-faint)' }}
+                >
+                  ×
+                </button>
+              )}
+            </div>
+
+            {/* Trending Card ("Đang thịnh hành") */}
+            <div className="f3-stage-pill !p-5 space-y-4">
+              <div>
+                <h2 className="m-0 text-sm font-bold inline-block px-1.5 py-0.5 rounded" style={{ background: 'rgba(234, 179, 8, 0.24)', color: 'var(--fg)' }}>
+                  {isVi ? 'Đang thịnh hành' : 'Trending now'}
+                </h2>
+                <p className="m-0 mt-1 text-xs" style={{ color: 'var(--fg-faint)' }}>
+                  {isVi
+                    ? 'Những gì cộng đồng F3DN đang bàn luận'
+                    : 'What the F3DN robotics community is discussing'}
+                </p>
+              </div>
+
+              <div className="space-y-3.5">
+                {trendingTopics.map((topic) => (
+                  <button
+                    key={topic.tag}
+                    type="button"
+                    onClick={() => {
+                      setNavView('for-you');
+                      setActiveTag(topic.tag);
+                    }}
+                    className="w-full text-left border-0 bg-transparent p-0 cursor-pointer group space-y-1"
+                  >
+                    <div className="text-sm font-bold leading-snug group-hover:underline" style={{ color: 'var(--fg)' }}>
+                      {topic.title}
+                    </div>
+                    <p className="m-0 text-xs line-clamp-2" style={{ color: 'var(--fg-muted)' }}>
+                      {topic.desc}
+                    </p>
+                    <span
+                      className="inline-block px-2 py-0.5 rounded-full text-[11px] font-medium"
+                      style={{ background: 'var(--accent-soft)', color: 'var(--fg-muted)' }}
+                    >
+                      {topic.count}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Suggested Follows ("Gợi ý theo dõi") */}
+            <div className="f3-stage-pill !p-5 space-y-4">
+              <h2 className="m-0 text-sm font-bold" style={{ color: 'var(--fg)' }}>
+                {isVi ? 'Gợi ý theo dõi' : 'Suggested for you'}
+              </h2>
+
+              <div className="space-y-3.5">
+                {SUGGESTED_ACCOUNTS.map((acc) => {
+                  const isFollowing = followed.includes(acc.handle);
+                  return (
+                    <div key={acc.handle} className="flex items-start gap-2.5">
+                      <div
+                        className="w-9 h-9 rounded-full grid place-items-center text-xs font-bold text-white shrink-0"
+                        style={{ background: acc.color }}
+                      >
+                        {acc.name.slice(0, 2).toUpperCase()}
+                      </div>
+                      <div className="flex-1 min-w-0">
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="min-w-0">
+                            <div className="text-xs font-bold truncate" style={{ color: 'var(--fg)' }}>
+                              {acc.handle}
+                            </div>
+                            <div className="text-[11px] truncate" style={{ color: 'var(--fg-faint)' }}>
+                              {acc.name}
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => toggleFollow(acc.handle)}
+                            className="px-3 py-1 rounded-lg text-xs font-semibold border cursor-pointer shrink-0 transition"
+                            style={{
+                              background: isFollowing ? 'transparent' : 'var(--fg)',
+                              color: isFollowing ? 'var(--fg-muted)' : 'var(--bg)',
+                              borderColor: 'var(--line-strong)',
+                            }}
+                          >
+                            {isFollowing
+                              ? isVi
+                                ? 'Đang theo dõi'
+                                : 'Following'
+                              : isVi
+                                ? 'Theo dõi'
+                                : 'Follow'}
+                          </button>
+                        </div>
+                        <p className="m-0 mt-1 text-[11px] line-clamp-1" style={{ color: 'var(--fg-muted)' }}>
+                          {acc.bio}
+                        </p>
+                        <div className="text-[10.5px] mt-0.5" style={{ color: 'var(--fg-faint)' }}>
+                          {isVi ? acc.followers : acc.followersEn}
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          </aside>
+        </div>
+      </div>
+
+      {/* THREADS COMPOSER MODAL ("Thread mới" — Image 2) */}
+      <AnimatePresence>
+        {composerOpen && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            onClick={() => setComposerOpen(false)}
+            className="fixed inset-0 z-[90] grid place-items-center p-4"
+            style={{ background: 'rgba(2, 12, 30, 0.72)' }}
+          >
+            <motion.form
+              initial={{ opacity: 0, scale: 0.94, y: 12 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.94, y: 12 }}
+              transition={{ duration: 0.22 }}
+              onClick={(e) => e.stopPropagation()}
+              onSubmit={handleCreatePost}
+              className="w-full max-w-[580px] rounded-3xl border overflow-hidden"
+              style={{
+                background: 'var(--bg-raised)',
+                borderColor: 'var(--line-strong)',
+                boxShadow: '0 28px 64px -20px rgba(0, 0, 0, 0.75)',
+              }}
+            >
+              {/* Modal Top Bar: Hủy | Thread mới | ••• */}
+              <div
+                className="flex items-center justify-between px-5 py-3.5 border-b"
+                style={{ borderColor: 'var(--line)' }}
+              >
+                <button
+                  type="button"
+                  onClick={() => setComposerOpen(false)}
+                  className="border-0 bg-transparent p-0 text-sm font-medium cursor-pointer"
+                  style={{ color: 'var(--fg-muted)' }}
+                >
+                  {isVi ? 'Hủy' : 'Cancel'}
+                </button>
+                <span className="text-sm font-bold" style={{ color: 'var(--fg)' }}>
+                  {isVi ? 'Thread mới' : 'New thread'}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setShowTagEditor((v) => !v)}
+                  className="border-0 bg-transparent p-0 text-xs font-mono cursor-pointer"
+                  style={{ color: 'var(--accent)' }}
+                >
+                  #{selectedTags.length}
+                </button>
+              </div>
+
+              {/* Modal Body */}
+              <div className="p-5 space-y-4">
+                <div className="flex gap-3">
+                  <div className="flex flex-col items-center shrink-0">
+                    <div
+                      className="w-9 h-9 rounded-full grid place-items-center text-xs font-bold border"
                       style={{
-                        background: sortMode === m ? 'var(--accent-fill)' : 'transparent',
-                        color: sortMode === m ? 'var(--on-accent)' : 'var(--fg-muted)',
-                        borderColor: 'var(--line)',
+                        background: 'var(--accent-soft)',
+                        borderColor: 'var(--line-strong)',
+                        color: 'var(--fg)',
                       }}
                     >
-                      {m === 'trending' ? (isVi ? 'Nổi bật' : 'Trending') : isVi ? 'Mới nhất' : 'Latest'}
-                    </button>
-                  ))}
+                      {(user?.displayName ?? 'F').slice(0, 1).toUpperCase()}
+                    </div>
+                    <div className="w-0.5 flex-1 my-2 rounded-full" style={{ background: 'var(--line-strong)' }} />
+                    <div
+                      className="w-5 h-5 rounded-full grid place-items-center text-[9px] font-bold opacity-55"
+                      style={{ background: 'var(--accent-soft)', color: 'var(--fg)' }}
+                    >
+                      {(user?.displayName ?? 'F').slice(0, 1).toUpperCase()}
+                    </div>
+                  </div>
 
-                  <button
-                    type="button"
-                    className="f3-u439-rl"
-                    onClick={triggerFeedShimmer}
-                    aria-label={isVi ? 'Làm mới bảng tin' : 'Reload feed'}
-                    title={isVi ? 'Làm mới' : 'Reload'}
-                  >
-                    <svg viewBox="0 0 24 24" aria-hidden="true">
-                      <path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3L19.5 9" />
-                      <path d="M19.5 4.5V9H15" />
-                    </svg>
-                  </button>
+                  <div className="flex-1 min-w-0 space-y-2">
+                    <div className="flex items-center gap-1.5 text-sm">
+                      <span className="font-bold" style={{ color: 'var(--fg)' }}>
+                        {user?.username ?? 'f3dn.member'}
+                      </span>
+                      <span style={{ color: 'var(--fg-faint)' }}>›</span>
+                      <button
+                        type="button"
+                        onClick={() => setShowTagEditor((v) => !v)}
+                        className="border-0 bg-transparent p-0 text-xs cursor-pointer hover:underline"
+                        style={{ color: 'var(--fg-faint)' }}
+                      >
+                        {selectedTags.length > 0
+                          ? selectedTags.map((t) => `#${t}`).join(' ')
+                          : isVi
+                            ? 'Thêm chủ đề'
+                            : 'Add topic'}
+                      </button>
+                    </div>
+
+                    <input
+                      type="text"
+                      value={title}
+                      onChange={(e) => setTitle(e.target.value)}
+                      placeholder={isVi ? 'Tiêu đề ngắn (tuỳ chọn)...' : 'Short title (optional)...'}
+                      className="w-full border-0 bg-transparent text-sm font-semibold outline-none p-0"
+                      style={{ color: 'var(--fg)' }}
+                    />
+
+                    <textarea
+                      required
+                      rows={3}
+                      value={body}
+                      onChange={(e) => setBody(e.target.value)}
+                      placeholder={isVi ? 'Có gì mới?' : "What's new?"}
+                      className="w-full border-0 bg-transparent text-sm outline-none resize-none p-0 leading-relaxed"
+                      style={{ color: 'var(--fg)' }}
+                    />
+
+                    {/* Threads Toolbar Icons */}
+                    <div className="flex items-center gap-3 pt-1" style={{ color: 'var(--fg-faint)' }}>
+                      <button
+                        type="button"
+                        onClick={() => setShowTagEditor((v) => !v)}
+                        className="inline-flex items-center gap-1 border-0 bg-transparent p-0 text-xs cursor-pointer hover:opacity-100"
+                        style={{ color: showTagEditor ? 'var(--accent)' : 'var(--fg-faint)' }}
+                        title={isVi ? 'Chọn thẻ chủ đề' : 'Choose topic tags'}
+                      >
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                          <path d="M4 9h16M4 15h16M10 3 8 21M16 3l-2 18" />
+                        </svg>
+                        <span>{isVi ? 'Thẻ' : 'Tags'}</span>
+                      </button>
+                    </div>
+
+                    {showTagEditor && (
+                      <div className="pt-2">
+                        <TagChipsInput
+                          tags={selectedTags}
+                          onChange={setSelectedTags}
+                          suggestions={AVAILABLE_TAGS}
+                          max={6}
+                          isVi={isVi}
+                        />
+                      </div>
+                    )}
+
+                    <div className="text-xs pt-1" style={{ color: 'var(--fg-faint)' }}>
+                      {isVi ? 'Thêm vào thread' : 'Add to thread'}
+                    </div>
+                  </div>
                 </div>
               </div>
 
-              {sortedPosts.map((post) => (
-                <article
-                  key={post.id}
-                  aria-busy={feedLoading}
-                  className="f3-surface f3-u439-c rounded-3xl p-5 sm:p-6"
+              {/* Modal Bottom Bar */}
+              <div
+                className="flex items-center justify-between px-5 py-3.5 border-t"
+                style={{ borderColor: 'var(--line)' }}
+              >
+                <span className="text-xs" style={{ color: 'var(--fg-faint)' }}>
+                  {isVi ? 'Bất kỳ ai trong cộng đồng F3DN đều có thể trả lời' : 'Anyone in F3DN community can reply'}
+                </span>
+                <button
+                  type="submit"
+                  disabled={!body.trim() && !title.trim()}
+                  className="px-5 py-2 rounded-full text-xs font-bold border-0 cursor-pointer transition disabled:opacity-40"
+                  style={{
+                    background: 'var(--fg)',
+                    color: 'var(--bg)',
+                  }}
                 >
-                  {/* Real content layer */}
-                  <div className="f3-u439-real space-y-3.5">
-                    <div
-                      className="flex items-center justify-between gap-2 text-xs"
-                      style={{ '--d': '0s', color: 'var(--fg-faint)' } as React.CSSProperties}
-                    >
-                      <span className="font-semibold" style={{ color: 'var(--fg)' }}>
-                        {post.author}{' '}
-                        <span className="font-mono font-normal" style={{ color: 'var(--fg-faint)' }}>
-                          @{post.authorHandle}
-                        </span>
-                      </span>
-                      <span className="font-mono">{new Date(post.createdAt).toLocaleDateString()}</span>
-                    </div>
-
-                    <h3 className="f3-display text-2xl m-0" style={{ '--d': '0.08s' } as React.CSSProperties}>
-                      {post.title}
-                    </h3>
-                    <p
-                      className="text-sm m-0 leading-relaxed whitespace-pre-line"
-                      style={{ '--d': '0.14s', color: 'var(--fg-muted)' } as React.CSSProperties}
-                    >
-                      {post.body}
-                    </p>
-
-                    <div
-                      className="flex flex-wrap items-center justify-between gap-3 pt-1"
-                      style={{ '--d': '0.18s' } as React.CSSProperties}
-                    >
-                      <div className="flex flex-wrap gap-1.5">
-                        {post.tags.map((t) => (
-                          <span
-                            key={t}
-                            className="px-2.5 py-0.5 rounded-full font-mono text-[11px] border"
-                            style={{ borderColor: 'var(--line)', color: 'var(--fg-faint)' }}
-                          >
-                            #{t}
-                          </span>
-                        ))}
-                      </div>
-
-                      <div className="flex items-center gap-2">
-                        <button
-                          type="button"
-                          onClick={() => toggleVote(post.id)}
-                          className="px-3 py-1 rounded-full text-xs font-mono border cursor-pointer"
-                          style={{
-                            background: post.voted ? 'var(--accent-soft)' : 'transparent',
-                            borderColor: post.voted ? 'var(--accent)' : 'var(--line)',
-                            color: 'var(--fg)',
-                          }}
-                        >
-                          ▲ {post.votes}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => toggleBookmark(post.id)}
-                          className="px-3 py-1 rounded-full text-xs border cursor-pointer"
-                          style={{
-                            background: post.bookmarked ? 'var(--accent-soft)' : 'transparent',
-                            borderColor: 'var(--line)',
-                            color: 'var(--fg)',
-                          }}
-                        >
-                          {post.bookmarked ? '★' : '☆'}
-                        </button>
-                      </div>
-                    </div>
-
-                    {/* Comments */}
-                    <div
-                      className="pt-3 border-t space-y-2.5"
-                      style={{ '--d': '0.22s', borderColor: 'var(--line)' } as React.CSSProperties}
-                    >
-                      {post.comments.map((c) => (
-                        <div
-                          key={c.id}
-                          className="rounded-xl px-3.5 py-2 text-xs space-y-0.5"
-                          style={{ background: 'var(--bg-raised)' }}
-                        >
-                          <span className="font-semibold">{c.author}</span>
-                          <p className="m-0" style={{ color: 'var(--fg-muted)' }}>
-                            {c.body}
-                          </p>
-                        </div>
-                      ))}
-                      <div className="flex gap-2">
-                        <input
-                          type="text"
-                          value={commentDrafts[post.id] ?? ''}
-                          onChange={(e) =>
-                            setCommentDrafts((prev) => ({ ...prev, [post.id]: e.target.value }))
-                          }
-                          onKeyDown={(e) => {
-                            if (e.key === 'Enter') {
-                              e.preventDefault();
-                              handleAddComment(post.id);
-                            }
-                          }}
-                          placeholder={isVi ? 'Viết bình luận...' : 'Write a comment...'}
-                          className="flex-1 px-3 py-2 rounded-xl border text-xs outline-none"
-                          style={{
-                            background: 'var(--bg-raised)',
-                            borderColor: 'var(--line)',
-                            color: 'var(--fg)',
-                          }}
-                        />
-                        <button
-                          type="button"
-                          onClick={() => handleAddComment(post.id)}
-                          className="f3-btn f3-btn-line text-xs px-3.5 py-1.5"
-                        >
-                          {isVi ? 'Gửi' : 'Send'}
-                        </button>
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Shimmer skeleton overlay */}
-                  <div className="f3-u439-sk" aria-hidden="true">
-                    <div className="flex items-center justify-between" style={{ '--d': '0s' } as React.CSSProperties}>
-                      <span className="f3-u439-bar h-3.5 w-32" />
-                      <span className="f3-u439-bar h-3 w-20" />
-                    </div>
-                    <span className="f3-u439-bar h-7 w-4/5" style={{ '--d': '0.08s' } as React.CSSProperties} />
-                    <div className="space-y-2" style={{ '--d': '0.14s' } as React.CSSProperties}>
-                      <span className="f3-u439-bar h-3.5 w-full" />
-                      <span className="f3-u439-bar h-3.5 w-11/12" />
-                      <span className="f3-u439-bar h-3.5 w-2/3" />
-                    </div>
-                    <div className="flex gap-2 pt-2" style={{ '--d': '0.2s' } as React.CSSProperties}>
-                      <span className="f3-u439-bar h-6 w-16 rounded-full" />
-                      <span className="f3-u439-bar h-6 w-20 rounded-full" />
-                    </div>
-                  </div>
-                </article>
-              ))}
-            </div>
-          </div>
-        ) : (
-          /* Live Chat Room */
-          <div className="f3-surface rounded-3xl p-5 sm:p-6 max-w-3xl mx-auto space-y-4">
-            <div className="space-y-3 max-h-[420px] overflow-y-auto pr-1">
-              {messages.map((m) => (
-                <div
-                  key={m.id}
-                  className="rounded-2xl px-4 py-3 space-y-1 border"
-                  style={{ background: 'var(--bg-raised)', borderColor: 'var(--line)' }}
-                >
-                  <div className="flex items-center justify-between text-xs">
-                    <span className="font-bold">{m.author}</span>
-                    <span className="font-mono" style={{ color: 'var(--fg-faint)' }}>
-                      {new Date(m.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-                    </span>
-                  </div>
-                  <p className="m-0 text-sm" style={{ color: 'var(--fg-muted)' }}>
-                    {m.body}
-                  </p>
-                </div>
-              ))}
-            </div>
-
-            <form onSubmit={handleSendChat} className="flex gap-2 pt-2 border-t" style={{ borderColor: 'var(--line)' }}>
-              <input
-                type="text"
-                value={chatInput}
-                onChange={(e) => setChatInput(e.target.value)}
-                placeholder={isVi ? 'Nhập tin nhắn gửi phòng chat F3DN...' : 'Type a message to F3DN room...'}
-                className="flex-1 px-4 py-2.5 rounded-full border text-sm outline-none"
-                style={{ background: 'var(--bg-raised)', borderColor: 'var(--line-strong)', color: 'var(--fg)' }}
-              />
-              <button type="submit" className="f3-btn f3-btn-primary">
-                {isVi ? 'Gửi' : 'Send'}
-              </button>
-            </form>
-          </div>
+                  {isVi ? 'Đăng' : 'Post'}
+                </button>
+              </div>
+            </motion.form>
+          </motion.div>
         )}
-      </div>
+      </AnimatePresence>
     </section>
   );
 };

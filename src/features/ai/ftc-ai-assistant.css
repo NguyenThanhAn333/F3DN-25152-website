@@ -1541,3 +1541,13 @@
     grid-template-columns: 1fr;
   }
 }
+
+/* Lucian #005 paper plane inside AI composer */
+.f3-u452-plane { margin-left: auto; display: inline-flex; opacity: 0.45; transition: opacity 200ms; }
+.f3-u452-plane[data-ready='true'] { opacity: 1; }
+.f3-u452-bar .f3-u005-btn { width: 36px; height: 36px; }
+.f3-u452-bar .f3-u005-btn:disabled { cursor: default; }
+.f3-u452-bar .f3-u005-rg { inset: -4px; width: 44px; height: 44px; }
+.f3-u452-bar .f3-u005-pl { width: 21px; height: 19px; }
+.f3-u452-send[hidden] { display: none; }
+.f3-u452-send { margin-left: auto; }

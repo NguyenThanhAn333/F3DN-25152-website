@@ -1,4 +1,9 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  PaperPlaneSendButton,
+  PaperPlaneSky,
+  usePaperPlaneFlight,
+} from './PaperPlaneFlight';
 
 export interface ComposerModelOption {
   modelId: string;
@@ -88,6 +93,14 @@ export const AiPromptComposer: React.FC<AiPromptComposerProps> = ({
   const mvRef = useRef<HTMLSpanElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const dragDepthRef = useRef(0);
+  const flight = usePaperPlaneFlight();
+  const setRootRef = useCallback(
+    (el: HTMLDivElement | null) => {
+      rootRef.current = el;
+      (flight.stageRef as React.MutableRefObject<HTMLDivElement | null>).current = el;
+    },
+    [flight.stageRef]
+  );
 
   const prevReadyRef = useRef(false);
   const prevGenRef = useRef(isGenerating);
@@ -345,6 +358,7 @@ export const AiPromptComposer: React.FC<AiPromptComposerProps> = ({
     if (trimmed) {
       fly(trimmed);
     }
+    void flight.launch();
     setAttachedFiles([]);
     onChange('');
     bump(0.82);
@@ -353,9 +367,10 @@ export const AiPromptComposer: React.FC<AiPromptComposerProps> = ({
 
   return (
     <div
-      ref={rootRef}
+      ref={setRootRef}
       className={`f3-u452${isGenerating ? ' is-gen' : ''}${isDragOver ? ' is-drag' : ''}`}
     >
+      <PaperPlaneSky controller={flight} />
       <div
         ref={boxRef}
         className="f3-u452-box"
@@ -482,9 +497,21 @@ export const AiPromptComposer: React.FC<AiPromptComposerProps> = ({
             </svg>
           </button>
 
+          {!isGenerating && (
+            <span className="f3-u452-plane" data-ready={canSend ? 'true' : 'false'}>
+              <PaperPlaneSendButton
+                controller={flight}
+                type="button"
+                disabled={!canSend}
+                ariaLabel={isVi ? 'Gửi câu hỏi' : 'Send'}
+                onClick={handleTriggerSubmit}
+              />
+            </span>
+          )}
           <button
             ref={sendRef}
             type="button"
+            hidden={!isGenerating}
             className="f3-u452-send"
             aria-label={
               isGenerating

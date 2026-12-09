@@ -92,6 +92,7 @@ export interface AiMessageMeta {
   fallbackNotice?: string;
   sources?: AiMessageSource[];
   latencyMs?: number;
+  thoughts?: string[];
 }
 
 export interface AiChatMessage {

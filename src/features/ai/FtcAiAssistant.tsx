@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useAppStore } from '../../store/appStore';
-import { buildKnowledgeCorpus } from './knowledgeBase';
+import { buildKnowledgeCorpus, retrieveRelevantDocs } from './knowledgeBase';
+import { ThinkingTrace } from '../../ui/ThinkingTrace';
 import {
   askFtcAi,
   getPresetsForProvider,
@@ -288,6 +289,7 @@ export const FtcAiAssistant: React.FC = () => {
   const [messages, setMessages] = useState<AiChatMessage[]>(() => loadInitialMessages());
 
   const [input, setInput] = useState('');
+  const [activePrompt, setActivePrompt] = useState('');
   const [loading, setLoading] = useState(false);
   const abortRef = useRef<AbortController | null>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
@@ -431,6 +433,7 @@ export const FtcAiAssistant: React.FC = () => {
     const nextHistory = [...messages, userMsg];
     setMessages(nextHistory);
     if (!overridePrompt) setInput('');
+    setActivePrompt(prompt);
     setLoading(true);
 
     const controller = new AbortController();
@@ -477,6 +480,7 @@ export const FtcAiAssistant: React.FC = () => {
       }
     } finally {
       abortRef.current = null;
+      setActivePrompt('');
       setLoading(false);
     }
   };
@@ -698,6 +702,28 @@ export const FtcAiAssistant: React.FC = () => {
     return config.customModelId.trim() || config.modelId;
   }, [config, isVi]);
 
+  const liveThinkingSteps = useMemo(() => {
+    if (!loading) return [];
+    const activeTrained = config.useTrainedContext ? trainingEntries : [];
+    const corpus = buildKnowledgeCorpus(lang, activeTrained);
+    const matches = activePrompt ? retrieveRelevantDocs(activePrompt, corpus, 2) : [];
+    const step1 = isVi
+      ? `Quét ${corpus.length} tài liệu FTC${activeTrained.length > 0 ? ` (ưu tiên ${activeTrained.length} mục Tự Train)` : ''}`
+      : `Scanning ${corpus.length} FTC docs${activeTrained.length > 0 ? ` (prioritizing ${activeTrained.length} Self-Trained)` : ''}`;
+    const step2 =
+      matches.length > 0
+        ? isVi
+          ? `Đối chiếu ngữ cảnh: ${matches.map((m) => (m.doc.origin === 'trained' ? `[Tự Train] ${m.doc.title}` : m.doc.title)).join(' · ')}`
+          : `Matching context: ${matches.map((m) => (m.doc.origin === 'trained' ? `[Trained] ${m.doc.title}` : m.doc.title)).join(' · ')}`
+        : isVi
+          ? 'Phân tích câu hỏi bằng kiến thức nền FIRST Tech Challenge'
+          : 'Analyzing query with FIRST Tech Challenge domain knowledge';
+    const step3 = isVi
+      ? `Đang tổng hợp phản hồi qua ${activeBadgeText}…`
+      : `Synthesizing answer via ${activeBadgeText}…`;
+    return [step1, step2, step3];
+  }, [loading, activePrompt, config.useTrainedContext, trainingEntries, lang, isVi, activeBadgeText]);
+
   return (
     <>
       {!open && (
@@ -855,8 +881,38 @@ export const FtcAiAssistant: React.FC = () => {
                     </div>
                   )}
 
-                  {messages.map((msg, idx) => (
+                  {messages.map((msg, idx) => {
+                    const fallbackSteps =
+                      msg.role === 'assistant' && msg.meta
+                        ? [
+                            ...(msg.meta.sources && msg.meta.sources.length > 0
+                              ? [
+                                  isVi
+                                    ? `Đối chiếu ngữ cảnh: ${msg.meta.sources.map((s) => (s.origin === 'trained' ? `[Tự Train] ${s.title}` : s.title)).join(' · ')}`
+                                    : `Matched context: ${msg.meta.sources.map((s) => (s.origin === 'trained' ? `[Trained] ${s.title}` : s.title)).join(' · ')}`,
+                                ]
+                              : []),
+                            isVi
+                              ? `Tổng hợp câu trả lời qua ${msg.meta.provider} · ${msg.meta.model}`
+                              : `Synthesized response via ${msg.meta.provider} · ${msg.meta.model}`,
+                          ]
+                        : [];
+                    const traceSteps =
+                      msg.meta?.thoughts && msg.meta.thoughts.length > 0
+                        ? msg.meta.thoughts
+                        : fallbackSteps;
+
+                    return (
                     <div key={msg.id} className="ftc-ai-msg" data-role={msg.role}>
+                      {msg.role === 'assistant' && msg.meta && !msg.id.endsWith('_err') && traceSteps.length > 0 && (
+                        <ThinkingTrace
+                          status="done"
+                          steps={traceSteps}
+                          durationMs={msg.meta.latencyMs}
+                          isVi={isVi}
+                          defaultExpanded={false}
+                        />
+                      )}
                       <div className="ftc-ai-bubble">
                         {msg.role === 'assistant' ? (
                           <MarkdownContent
@@ -912,17 +968,17 @@ export const FtcAiAssistant: React.FC = () => {
                         </div>
                       )}
                     </div>
-                  ))}
+                    );
+                  })}
 
                   {loading && (
                     <div className="ftc-ai-msg" data-role="assistant">
-                      <div className="ftc-ai-bubble">
-                        <div className="ftc-ai-typing" aria-label="Thinking">
-                          <span />
-                          <span />
-                          <span />
-                        </div>
-                      </div>
+                      <ThinkingTrace
+                        status="thinking"
+                        steps={liveThinkingSteps}
+                        isVi={isVi}
+                        defaultExpanded
+                      />
                     </div>
                   )}
 

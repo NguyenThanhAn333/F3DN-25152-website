@@ -12,6 +12,7 @@ import type {
   AiModelPreset,
   AiProviderConfig,
   AiProviderId,
+  RagMatch,
 } from './types';
 
 export const AI_CONFIG_STORAGE_KEY = 'f3dn_ftc_ai_config_v1';
@@ -516,10 +517,85 @@ function resolveCustomEndpoint(baseUrl: string): string {
   return `${clean}/chat/completions`;
 }
 
+function extractThinkingAndCleanContent(raw: string): {
+  cleanContent: string;
+  modelThoughts: string[];
+} {
+  const modelThoughts: string[] = [];
+  const thinkPattern = /<think>([\s\S]*?)<\/think>/gi;
+  let match: RegExpExecArray | null = thinkPattern.exec(raw);
+
+  while (match) {
+    const inner = match[1] ?? '';
+    const lines = inner
+      .split(/\n+/)
+      .map((line) => line.replace(/^[-*•\d.)\s]+/, '').trim())
+      .filter((line) => line.length >= 6);
+    for (const line of lines) {
+      if (modelThoughts.length >= 4) break;
+      modelThoughts.push(line.length > 140 ? `${line.slice(0, 137).trim()}…` : line);
+    }
+    match = thinkPattern.exec(raw);
+  }
+
+  const stripped = raw.replace(/<think>[\s\S]*?<\/think>/gi, '').trim();
+  return {
+    cleanContent: stripped || raw.trim(),
+    modelThoughts,
+  };
+}
+
+function buildReasoningTrace(params: {
+  lang: Language;
+  corpusSize: number;
+  trainedCount: number;
+  matches: RagMatch[];
+  providerLabel: string;
+  modelLabel: string;
+  fallbackNotice?: string;
+  modelThoughts?: string[];
+}): string[] {
+  const isVi = params.lang === 'Vietnamese';
+  const steps: string[] = [];
+
+  steps.push(
+    isVi
+      ? `Quét ${params.corpusSize} tài liệu FTC${params.trainedCount > 0 ? ` (ưu tiên ${params.trainedCount} mục Tự Train)` : ''}`
+      : `Scanned ${params.corpusSize} FTC docs${params.trainedCount > 0 ? ` (prioritizing ${params.trainedCount} Self-Trained entries)` : ''}`
+  );
+
+  if (params.matches.length > 0) {
+    const topTitles = params.matches
+      .slice(0, 2)
+      .map((m) => (m.doc.origin === 'trained' ? `${isVi ? '[Tự Train]' : '[Trained]'} ${m.doc.title}` : m.doc.title))
+      .join(' · ');
+    steps.push(isVi ? `Đối chiếu ngữ cảnh: ${topTitles}` : `Matched context: ${topTitles}`);
+  } else {
+    steps.push(
+      isVi
+        ? 'Phân tích câu hỏi bằng kiến thức nền FIRST Tech Challenge'
+        : 'Analyzing query with FIRST Tech Challenge domain knowledge'
+    );
+  }
+
+  if (params.modelThoughts && params.modelThoughts.length > 0) {
+    steps.push(...params.modelThoughts);
+  }
+
+  steps.push(
+    isVi
+      ? `Tổng hợp câu trả lời qua ${params.providerLabel} · ${params.modelLabel}${params.fallbackNotice ? ' (dự phòng tự động)' : ''}`
+      : `Synthesized response via ${params.providerLabel} · ${params.modelLabel}${params.fallbackNotice ? ' (auto-fallback)' : ''}`
+  );
+
+  return steps;
+}
+
 export async function askFtcAi(req: AiChatRequest): Promise<AiChatResponse> {
   const startedAt = performance.now();
   const { prompt, history, lang, config, trainingEntries, signal } = req;
 
+  const activeTrainedCount = config.useTrainedContext ? trainingEntries.length : 0;
   const corpus = buildKnowledgeCorpus(lang, config.useTrainedContext ? trainingEntries : []);
   const matches = retrieveRelevantDocs(prompt, corpus, 5);
   const ragContext = config.useTrainedContext ? formatRagContextForPrompt(matches, lang) : '';
@@ -529,6 +605,37 @@ export async function askFtcAi(req: AiChatRequest): Promise<AiChatResponse> {
     title: m.doc.title,
     origin: m.doc.origin,
   }));
+
+  const finalizeResponse = (
+    rawText: string,
+    providerLabel: string,
+    modelLabel: string,
+    isOffline: boolean,
+    fallbackNotice?: string
+  ): AiChatResponse => {
+    const { cleanContent, modelThoughts } = extractThinkingAndCleanContent(rawText);
+    return {
+      content: cleanContent,
+      meta: {
+        provider: providerLabel,
+        model: modelLabel,
+        isOffline,
+        fallbackNotice,
+        sources,
+        latencyMs: Math.round(performance.now() - startedAt),
+        thoughts: buildReasoningTrace({
+          lang,
+          corpusSize: corpus.length,
+          trainedCount: activeTrainedCount,
+          matches,
+          providerLabel,
+          modelLabel,
+          fallbackNotice,
+          modelThoughts,
+        }),
+      },
+    };
+  };
 
   const recentHistory = history
     .slice(-6)
@@ -543,16 +650,7 @@ export async function askFtcAi(req: AiChatRequest): Promise<AiChatResponse> {
   // Direct Offline Mode
   if (config.provider === 'offline') {
     const text = generateOfflineFtcAnswer(prompt, matches, lang);
-    return {
-      content: text,
-      meta: {
-        provider: 'Offline RAG',
-        model: 'f3dn-ftc-rag-v1',
-        isOffline: true,
-        sources,
-        latencyMs: Math.round(performance.now() - startedAt),
-      },
-    };
+    return finalizeResponse(text, 'Offline RAG', 'f3dn-ftc-rag-v1', true);
   }
 
   const activeModel = config.customModelId.trim() || config.modelId;
@@ -570,16 +668,7 @@ export async function askFtcAi(req: AiChatRequest): Promise<AiChatResponse> {
             signal,
             timeoutMs: 18000,
           });
-          return {
-            content: text,
-            meta: {
-              provider: 'Pollinations (Free)',
-              model,
-              isOffline: false,
-              sources,
-              latencyMs: Math.round(performance.now() - startedAt),
-            },
-          };
+          return finalizeResponse(text, 'Pollinations (Free)', model, false);
         } catch (err) {
           if (err instanceof DOMException && err.name === 'AbortError') throw err;
           lastError = err instanceof Error ? err.message : String(err);
@@ -605,8 +694,9 @@ export async function askFtcAi(req: AiChatRequest): Promise<AiChatResponse> {
       const result = await tryPollinationsChain(config.autoFallback ? chain : [preferred]);
       if (result) return result;
     } else if (config.provider === 'gemini') {
+      const targetModel = activeModel || 'gemini-2.5-flash';
       const text = await callGeminiApi(
-        activeModel || 'gemini-2.5-flash',
+        targetModel,
         config.apiKeys.gemini,
         systemPrompt,
         recentHistory,
@@ -614,23 +704,15 @@ export async function askFtcAi(req: AiChatRequest): Promise<AiChatResponse> {
         config.temperature,
         signal
       );
-      return {
-        content: text,
-        meta: {
-          provider: 'Google Gemini',
-          model: activeModel || 'gemini-2.5-flash',
-          isOffline: false,
-          sources,
-          latencyMs: Math.round(performance.now() - startedAt),
-        },
-      };
+      return finalizeResponse(text, 'Google Gemini', targetModel, false);
     } else if (config.provider === 'openrouter') {
       if (!config.apiKeys.openrouter.trim()) {
         throw new Error('Missing OpenRouter API key');
       }
+      const targetModel = activeModel || 'google/gemini-2.0-flash-exp:free';
       const text = await callOpenAiCompatible(
         'https://openrouter.ai/api/v1/chat/completions',
-        activeModel || 'google/gemini-2.0-flash-exp:free',
+        targetModel,
         turns,
         {
           apiKey: config.apiKeys.openrouter,
@@ -642,23 +724,15 @@ export async function askFtcAi(req: AiChatRequest): Promise<AiChatResponse> {
           signal,
         }
       );
-      return {
-        content: text,
-        meta: {
-          provider: 'OpenRouter',
-          model: activeModel || 'google/gemini-2.0-flash-exp:free',
-          isOffline: false,
-          sources,
-          latencyMs: Math.round(performance.now() - startedAt),
-        },
-      };
+      return finalizeResponse(text, 'OpenRouter', targetModel, false);
     } else if (config.provider === 'groq') {
       if (!config.apiKeys.groq.trim()) {
         throw new Error('Missing Groq API key');
       }
+      const targetModel = activeModel || 'llama-3.3-70b-versatile';
       const text = await callOpenAiCompatible(
         'https://api.groq.com/openai/v1/chat/completions',
-        activeModel || 'llama-3.3-70b-versatile',
+        targetModel,
         turns,
         {
           apiKey: config.apiKeys.groq,
@@ -666,16 +740,7 @@ export async function askFtcAi(req: AiChatRequest): Promise<AiChatResponse> {
           signal,
         }
       );
-      return {
-        content: text,
-        meta: {
-          provider: 'Groq',
-          model: activeModel || 'llama-3.3-70b-versatile',
-          isOffline: false,
-          sources,
-          latencyMs: Math.round(performance.now() - startedAt),
-        },
-      };
+      return finalizeResponse(text, 'Groq', targetModel, false);
     } else if (config.provider === 'custom') {
       const endpoint = resolveCustomEndpoint(config.customBaseUrl);
       const model = activeModel || 'gpt-4o-mini';
@@ -684,16 +749,7 @@ export async function askFtcAi(req: AiChatRequest): Promise<AiChatResponse> {
         temperature: config.temperature,
         signal,
       });
-      return {
-        content: text,
-        meta: {
-          provider: 'Custom API',
-          model,
-          isOffline: false,
-          sources,
-          latencyMs: Math.round(performance.now() - startedAt),
-        },
-      };
+      return finalizeResponse(text, 'Custom API', model, false);
     }
   } catch (err) {
     if (err instanceof DOMException && err.name === 'AbortError') throw err;
@@ -703,7 +759,17 @@ export async function askFtcAi(req: AiChatRequest): Promise<AiChatResponse> {
     if (config.autoFallback && config.provider !== 'auto-free' && config.provider !== 'pollinations') {
       const fallbackFree = await tryPollinationsChain(['openai-fast', 'mistral']);
       if (fallbackFree) {
-        fallbackFree.meta.fallbackNotice = `Fallback from ${config.provider} (${lastError})`;
+        const notice = `Fallback from ${config.provider} (${lastError})`;
+        fallbackFree.meta.fallbackNotice = notice;
+        fallbackFree.meta.thoughts = buildReasoningTrace({
+          lang,
+          corpusSize: corpus.length,
+          trainedCount: activeTrainedCount,
+          matches,
+          providerLabel: fallbackFree.meta.provider,
+          modelLabel: fallbackFree.meta.model,
+          fallbackNotice: notice,
+        });
         return fallbackFree;
       }
     }
@@ -715,17 +781,13 @@ export async function askFtcAi(req: AiChatRequest): Promise<AiChatResponse> {
 
   // Final rock-solid guarantee: Offline FTC RAG Engine
   const offlineText = generateOfflineFtcAnswer(prompt, matches, lang, lastError || 'Offline mode');
-  return {
-    content: offlineText,
-    meta: {
-      provider: 'Offline RAG (Fallback)',
-      model: 'f3dn-ftc-rag-v1',
-      isOffline: true,
-      fallbackNotice: lastError || 'Offline fallback',
-      sources,
-      latencyMs: Math.round(performance.now() - startedAt),
-    },
-  };
+  return finalizeResponse(
+    offlineText,
+    'Offline RAG (Fallback)',
+    'f3dn-ftc-rag-v1',
+    true,
+    lastError || 'Offline fallback'
+  );
 }
 
 export async function testAiConnection(

@@ -1,14 +1,9 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { motion } from 'motion/react';
+import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { ASSET_BASE } from '../data/content';
 import { useAppStore } from '../store/appStore';
 import { Reveal } from '../ui/Reveal';
 import { GhostTextarea } from '../ui/GhostTextarea';
-import {
-  PaperPlaneSendButton,
-  PaperPlaneSky,
-  usePaperPlaneFlight,
-} from '../ui/PaperPlaneFlight';
+import './contact-envelope.css';
 
 export const ContactSection: React.FC = () => {
   const { content, lang, pushToast, user } = useAppStore();
@@ -44,15 +39,34 @@ export const ContactSection: React.FC = () => {
   const timerRef = useRef<number>(0);
   const cmdRef = useRef<HTMLSpanElement>(null);
 
-  // Direct Contact Form State
+  // Direct Contact Form State (Lucian #428 3D Envelope Folding)
+  const formUid = useId();
   const [senderName, setSenderName] = useState('');
   const [senderEmail, setSenderEmail] = useState('');
   const [message, setMessage] = useState('');
-  const [sending, setSending] = useState(false);
-  const [sentDone, setSentDone] = useState(false);
   const [formErr, setFormErr] = useState('');
-  const [shakeSubmit, setShakeSubmit] = useState(false);
-  const contactFlight = usePaperPlaneFlight();
+  const [invalidFields, setInvalidFields] = useState<{
+    name?: boolean;
+    email?: boolean;
+    message?: boolean;
+  }>({});
+  const [badShake, setBadShake] = useState(false);
+  const [envPhase, setEnvPhase] = useState<'form' | 'busy' | 'fold' | 'fly' | 'sent'>('form');
+
+  const stageRef = useRef<HTMLDivElement>(null);
+  const cardRef = useRef<HTMLDivElement>(null);
+  const nameInputRef = useRef<HTMLInputElement>(null);
+  const emailInputRef = useRef<HTMLInputElement>(null);
+  const againBtnRef = useRef<HTMLButtonElement>(null);
+  const envTimersRef = useRef<number[]>([]);
+
+  useEffect(
+    () => () => {
+      envTimersRef.current.forEach((t) => window.clearTimeout(t));
+      envTimersRef.current = [];
+    },
+    []
+  );
 
   useEffect(() => {
     if (user) {
@@ -102,83 +116,126 @@ export const ContactSection: React.FC = () => {
     return `https://mail.google.com/mail/?view=cm&fs=1&to=${encodeURIComponent(c.email)}&su=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
   };
 
-  const triggerShake = () => {
-    setShakeSubmit(false);
-    window.requestAnimationFrame(() => setShakeSubmit(true));
-  };
-
-  const handleSubmitForm = async (e: React.FormEvent) => {
+  const handleSubmitForm = (e: React.FormEvent) => {
     e.preventDefault();
-    setFormErr('');
+    if (envPhase !== 'form') return;
 
     const cleanName = senderName.trim();
     const cleanEmail = senderEmail.trim();
     const cleanMsg = message.trim();
 
-    if (cleanName.length < 2) {
-      setFormErr(isVi ? 'Vui lòng nhập họ và tên của bạn.' : 'Please enter your name.');
-      triggerShake();
-      return;
-    }
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(cleanEmail)) {
-      setFormErr(isVi ? 'Vui lòng nhập địa chỉ email hợp lệ.' : 'Please enter a valid email address.');
-      triggerShake();
-      return;
-    }
-    if (cleanMsg.length < 6) {
-      setFormErr(isVi ? 'Vui lòng nhập nội dung tin nhắn (ít nhất 6 ký tự).' : 'Please enter a message (at least 6 characters).');
-      triggerShake();
+    const nextInvalid: { name?: boolean; email?: boolean; message?: boolean } = {};
+    if (cleanName.length < 2) nextInvalid.name = true;
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(cleanEmail)) nextInvalid.email = true;
+    if (cleanMsg.length < 2) nextInvalid.message = true;
+
+    setInvalidFields(nextInvalid);
+
+    if (nextInvalid.name || nextInvalid.email || nextInvalid.message) {
+      setFormErr(
+        isVi
+          ? 'Vui lòng kiểm tra các trường còn trống và định dạng email.'
+          : 'Check the empty fields and email format.'
+      );
+      setBadShake(false);
+      window.requestAnimationFrame(() => setBadShake(true));
+      if (nextInvalid.name) nameInputRef.current?.focus({ preventScroll: true });
+      else if (nextInvalid.email) emailInputRef.current?.focus({ preventScroll: true });
       return;
     }
 
-    setSending(true);
-    const flightPromise = contactFlight.launch();
+    setFormErr('');
+    setEnvPhase('busy');
 
-    try {
-      const mailPromise = fetch(`https://formsubmit.co/ajax/${encodeURIComponent(c.email)}`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Accept: 'application/json',
-        },
-        body: JSON.stringify({
-          name: cleanName,
-          email: cleanEmail,
-          _replyto: cleanEmail,
-          _subject: `[F3DN Website] Liên hệ mới từ ${cleanName}`,
-          _template: 'table',
-          message: cleanMsg,
-        }),
-      }).then((res) => {
+    // Dispatch actual email via FormSubmit in background with Gmail fallback on failure
+    void fetch(`https://formsubmit.co/ajax/${encodeURIComponent(c.email)}`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+      },
+      body: JSON.stringify({
+        name: cleanName,
+        email: cleanEmail,
+        _replyto: cleanEmail,
+        _subject: `[F3DN Website] Liên hệ mới từ ${cleanName}`,
+        _template: 'table',
+        message: cleanMsg,
+      }),
+    })
+      .then((res) => {
         if (!res.ok) throw new Error('FormSubmit failed');
-        return res;
+        pushToast({
+          type: 'success',
+          title: isVi ? 'Đã gửi tin nhắn tới F3DN!' : 'Message sent to F3DN!',
+          message: isVi
+            ? `Nội dung của bạn đã được chuyển tới ${c.email}.`
+            : `Your message has been sent to ${c.email}.`,
+        });
+      })
+      .catch(() => {
+        window.open(buildGmailComposeUrl(), '_blank', 'noopener,noreferrer');
+        pushToast({
+          type: 'info',
+          title: isVi ? 'Đã mở sẵn hộp thư Gmail' : 'Opened pre-filled Gmail',
+          message: isVi
+            ? 'Thông tin của bạn đã được điền sẵn — chỉ cần bấm Gửi!'
+            : 'Your details are pre-filled — just hit Send!',
+        });
       });
 
-      await Promise.all([flightPromise, mailPromise]);
+    const rm =
+      typeof window !== 'undefined' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const later = (fn: () => void, ms: number) => {
+      const id = window.setTimeout(fn, rm ? 0 : ms);
+      envTimersRef.current.push(id);
+    };
 
-      setSentDone(true);
+    later(() => {
+      const cd = cardRef.current;
+      const stage = stageRef.current;
+      if (cd && stage) {
+        const w = cd.offsetWidth;
+        const h = cd.offsetHeight;
+        stage.style.minHeight = `${h}px`;
+        cd.style.width = `${w}px`;
+        cd.style.height = `${h}px`;
+        void cd.offsetWidth;
+      }
+      setEnvPhase('fold');
+    }, 450);
+
+    later(() => {
+      setEnvPhase('fly');
+    }, 1900);
+
+    later(() => {
+      setEnvPhase('sent');
       setMessage('');
-      pushToast({
-        type: 'success',
-        title: isVi ? 'Đã gửi tin nhắn tới F3DN!' : 'Message sent to F3DN!',
-        message: isVi
-          ? `Nội dung của bạn đã được chuyển tới ${c.email}.`
-          : `Your message has been sent to ${c.email}.`,
+      window.requestAnimationFrame(() => {
+        againBtnRef.current?.focus({ preventScroll: true });
       });
-    } catch {
-      await flightPromise;
-      // Fallback: open pre-filled Gmail compose window so the user never loses their message
-      window.open(buildGmailComposeUrl(), '_blank', 'noopener,noreferrer');
-      pushToast({
-        type: 'info',
-        title: isVi ? 'Đã mở sẵn hộp thư Gmail' : 'Opened pre-filled Gmail',
-        message: isVi
-          ? 'Thông tin của bạn đã được điền sẵn — chỉ cần bấm Gửi!'
-          : 'Your details are pre-filled — just hit Send!',
-      });
-    } finally {
-      setSending(false);
+    }, 2550);
+  };
+
+  const handleWriteAnother = () => {
+    envTimersRef.current.forEach((t) => window.clearTimeout(t));
+    envTimersRef.current = [];
+    if (cardRef.current) {
+      cardRef.current.style.width = '';
+      cardRef.current.style.height = '';
     }
+    if (stageRef.current) {
+      stageRef.current.style.minHeight = '';
+    }
+    setInvalidFields({});
+    setFormErr('');
+    setBadShake(false);
+    setEnvPhase('form');
+    window.requestAnimationFrame(() => {
+      nameInputRef.current?.focus({ preventScroll: true });
+    });
   };
 
   const socials = [
@@ -210,62 +267,30 @@ export const ContactSection: React.FC = () => {
 
           {/* 2-Column Layout: Left Direct Contact Form + Right Quick Copy & Address */}
           <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,0.85fr)] gap-6 lg:gap-8 items-start">
-            {/* Direct Mail Form (Google-Form Style Card + Lucian #005 Paper Plane Flight) */}
+            {/* Direct Mail Form (Lucian #428 — 3D Folding Wax-Seal Envelope) */}
             <Reveal delay={0.04}>
               <div
-                ref={contactFlight.stageRef}
-                className="rounded-3xl p-6 sm:p-7 border relative overflow-visible"
-                style={{
-                  background: 'var(--bg-raised)',
-                  borderColor: 'var(--line-strong)',
-                  boxShadow: 'var(--shadow-2)',
-                }}
+                ref={stageRef}
+                className={`f3-u428${envPhase === 'sent' ? ' is-sent' : ''}`}
               >
-                <PaperPlaneSky controller={contactFlight} />
-                {/* Top accent bar */}
                 <div
-                  aria-hidden="true"
-                  className="absolute inset-x-0 top-0 h-1 rounded-t-3xl overflow-hidden"
-                  style={{ background: 'linear-gradient(90deg, #7b61ff, #3b82f6 55%, #1fb89a)' }}
-                />
+                  ref={cardRef}
+                  className={`f3-u428-cd${badShake ? ' is-bad' : ''}${
+                    envPhase === 'fold' || envPhase === 'fly' || envPhase === 'sent'
+                      ? ' is-fold'
+                      : ''
+                  }${envPhase === 'fly' || envPhase === 'sent' ? ' is-fly' : ''}`}
+                  onAnimationEnd={(e) => {
+                    if (e.animationName === 'f3u428-shake') setBadShake(false);
+                  }}
+                >
+                  <div aria-hidden="true" className="f3-u428-accent" />
 
-                {sentDone ? (
-                  <motion.div
-                    initial={{ opacity: 0, scale: 0.96 }}
-                    animate={{ opacity: 1, scale: 1 }}
-                    className="py-10 text-center space-y-4"
-                  >
+                  <form onSubmit={handleSubmitForm} className="f3-u428-fm" noValidate>
                     <div
-                      className="w-14 h-14 mx-auto rounded-full border grid place-items-center text-2xl"
-                      style={{
-                        background: 'rgba(125, 211, 176, 0.16)',
-                        borderColor: 'var(--green)',
-                        color: 'var(--green)',
-                      }}
+                      className="flex items-center justify-between gap-2 pb-2 border-b"
+                      style={{ borderColor: 'var(--line)' }}
                     >
-                      ✓
-                    </div>
-                    <div className="space-y-1.5">
-                      <h3 className="f3-display text-3xl m-0" style={{ color: 'var(--fg)' }}>
-                        {isVi ? 'Gửi thành công!' : 'Message Sent!'}
-                      </h3>
-                      <p className="text-sm m-0 max-w-md mx-auto" style={{ color: 'var(--fg-muted)' }}>
-                        {isVi
-                          ? `Cảm ơn ${senderName || 'bạn'}! Tin nhắn đã được chuyển tới ${c.email}. Đội F3DN sẽ phản hồi sớm nhất.`
-                          : `Thank you ${senderName || ''}! Your message was delivered to ${c.email}. Team F3DN will reply soon.`}
-                      </p>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => setSentDone(false)}
-                      className="f3-btn f3-btn-line text-xs px-5 py-2.5"
-                    >
-                      {isVi ? 'Gửi thêm tin nhắn khác' : 'Send another message'}
-                    </button>
-                  </motion.div>
-                ) : (
-                  <form onSubmit={handleSubmitForm} className="space-y-4" noValidate>
-                    <div className="flex items-center justify-between gap-2 pb-2 border-b" style={{ borderColor: 'var(--line)' }}>
                       <div>
                         <p className="f3-eyebrow m-0 text-[10px]">
                           {isVi ? 'BIỂU MẪU GỬI MAIL TRỰC TIẾP' : 'DIRECT MESSAGE FORM'}
@@ -276,61 +301,83 @@ export const ContactSection: React.FC = () => {
                       </div>
                       <span
                         className="px-2.5 py-1 rounded-full font-mono text-[10px] border hidden sm:inline-block"
-                        style={{ background: 'var(--accent-soft)', borderColor: 'var(--line)', color: 'var(--fg-muted)' }}
+                        style={{
+                          background: 'var(--accent-soft)',
+                          borderColor: 'var(--line)',
+                          color: 'var(--fg-muted)',
+                        }}
                       >
                         → {c.email}
                       </span>
                     </div>
 
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                      <label className="block space-y-1.5">
-                        <span className="text-xs font-semibold block" style={{ color: 'var(--fg)' }}>
+                    <div className="f3-u428-r2">
+                      <div className="f3-u428-f">
+                        <label htmlFor={`${formUid}-nm`}>
                           {isVi ? 'Họ và tên *' : 'Your Name *'}
-                        </span>
+                        </label>
                         <input
+                          ref={nameInputRef}
+                          id={`${formUid}-nm`}
                           type="text"
+                          autoComplete="name"
                           required
+                          aria-invalid={invalidFields.name ? 'true' : undefined}
                           value={senderName}
-                          onChange={(e) => setSenderName(e.target.value)}
+                          onChange={(e) => {
+                            setSenderName(e.target.value);
+                            if (invalidFields.name) {
+                              setInvalidFields((prev) => ({ ...prev, name: false }));
+                              setFormErr('');
+                            }
+                          }}
                           placeholder={isVi ? 'Nguyễn Văn A' : 'Jane Doe'}
-                          className="w-full px-4 py-2.5 rounded-xl border text-sm outline-none transition focus:border-[var(--accent)]"
-                          style={{
-                            background: 'var(--bg-high)',
-                            borderColor: 'var(--line-strong)',
-                            color: 'var(--fg)',
-                          }}
+                          className="f3-u428-in"
                         />
-                      </label>
+                      </div>
 
-                      <label className="block space-y-1.5">
-                        <span className="text-xs font-semibold block" style={{ color: 'var(--fg)' }}>
+                      <div className="f3-u428-f">
+                        <label htmlFor={`${formUid}-em`}>
                           {isVi ? 'Email của bạn *' : 'Your Email *'}
-                        </span>
+                        </label>
                         <input
+                          ref={emailInputRef}
+                          id={`${formUid}-em`}
                           type="email"
+                          inputMode="email"
+                          autoComplete="email"
                           required
+                          aria-invalid={invalidFields.email ? 'true' : undefined}
                           value={senderEmail}
-                          onChange={(e) => setSenderEmail(e.target.value)}
-                          placeholder="you@example.com"
-                          className="w-full px-4 py-2.5 rounded-xl border text-sm outline-none transition focus:border-[var(--accent)]"
-                          style={{
-                            background: 'var(--bg-high)',
-                            borderColor: 'var(--line-strong)',
-                            color: 'var(--fg)',
+                          onChange={(e) => {
+                            setSenderEmail(e.target.value);
+                            if (invalidFields.email) {
+                              setInvalidFields((prev) => ({ ...prev, email: false }));
+                              setFormErr('');
+                            }
                           }}
+                          placeholder="you@example.com"
+                          className="f3-u428-in"
                         />
-                      </label>
+                      </div>
                     </div>
 
-                    <label className="block space-y-1.5">
-                      <span className="text-xs font-semibold block" style={{ color: 'var(--fg)' }}>
-                        {isVi ? 'Nội dung tin nhắn *' : 'Message *'}
-                      </span>
+                    <div
+                      className="f3-u428-f f3-u428-msg-wrap"
+                      data-invalid={invalidFields.message ? 'true' : undefined}
+                    >
+                      <label>{isVi ? 'Nội dung tin nhắn *' : 'Message *'}</label>
                       <GhostTextarea
                         required
                         rows={4}
                         value={message}
-                        onChange={setMessage}
+                        onChange={(val) => {
+                          setMessage(val);
+                          if (invalidFields.message) {
+                            setInvalidFields((prev) => ({ ...prev, message: false }));
+                            setFormErr('');
+                          }
+                        }}
                         ariaLabel={isVi ? 'Nội dung tin nhắn' : 'Message'}
                         placeholder={
                           isVi
@@ -351,39 +398,25 @@ export const ContactSection: React.FC = () => {
                               ]
                         }
                       />
-                    </label>
-
-                    {formErr && (
-                      <p className="m-0 text-xs font-medium" style={{ color: 'var(--danger)' }}>
-                        {formErr}
-                      </p>
-                    )}
+                    </div>
 
                     <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-                      <div
-                        className={`f3-u005-submit-wrap${shakeSubmit ? ' f3-u005-shake' : ''}`}
-                        onAnimationEnd={() => setShakeSubmit(false)}
-                      >
-                        <button
-                          type="submit"
-                          disabled={sending}
-                          className="f3-u005-submit-label"
-                        >
-                          {sending
+                      <button
+                        type="submit"
+                        className="f3-u428-go"
+                        aria-busy={envPhase !== 'form' ? 'true' : undefined}
+                        aria-label={
+                          envPhase !== 'form'
                             ? isVi
-                              ? 'Đang gửi tới F3DN…'
+                              ? 'Đang gửi…'
                               : 'Sending…'
                             : isVi
                               ? 'Gửi tới mail F3DN'
-                              : 'Send to F3DN Mail'}
-                        </button>
-                        <PaperPlaneSendButton
-                          controller={contactFlight}
-                          type="submit"
-                          disabled={sending}
-                          ariaLabel={isVi ? 'Gửi tin nhắn tới F3DN' : 'Send message to F3DN'}
-                        />
-                      </div>
+                              : 'Send to F3DN Mail'
+                        }
+                      >
+                        {isVi ? 'Gửi tới mail F3DN' : 'Send to F3DN Mail'}
+                      </button>
 
                       <a
                         href={buildGmailComposeUrl()}
@@ -395,8 +428,68 @@ export const ContactSection: React.FC = () => {
                         {isVi ? 'Hoặc mở sẵn bằng Gmail ↗' : 'Or open pre-filled in Gmail ↗'}
                       </a>
                     </div>
+
+                    <p className="f3-u428-er" role="alert">
+                      {formErr}
+                    </p>
                   </form>
-                )}
+
+                  {/* 3D Folding Wax-Sealed Envelope Overlay */}
+                  <div className="f3-u428-env" aria-hidden="true">
+                    <svg className="f3-u428-bk" viewBox="0 0 132 90" preserveAspectRatio="none">
+                      <path d="M0 0 60 48 0 90z" fill="#F7E6C8" />
+                      <path d="M132 0 72 48 132 90z" fill="#F7E6C8" />
+                      <path d="M0 90 66 42 132 90z" fill="#FBEDD5" />
+                      <path
+                        d="M0 90 66 42 132 90"
+                        fill="none"
+                        stroke="#E2C595"
+                        strokeWidth="1"
+                      />
+                    </svg>
+                    <div className="f3-u428-flap">
+                      <svg viewBox="0 0 132 56" preserveAspectRatio="none">
+                        <path d="M0 0 66 54 132 0z" fill="#F1D9AE" />
+                        <path
+                          d="M0 0 66 54 132 0"
+                          fill="none"
+                          stroke="#DDBB84"
+                          strokeWidth="1"
+                        />
+                      </svg>
+                    </div>
+                    <svg className="f3-u428-seal" viewBox="0 0 20 20">
+                      <circle cx="10" cy="10" r="9" fill="#E5484D" />
+                      <path
+                        d="M10 14.2c-2.7-1.7-4-3-4-4.5 0-1 .8-1.8 1.8-1.8.9 0 1.7.5 2.2 1.3.5-.8 1.3-1.3 2.2-1.3 1 0 1.8.8 1.8 1.8 0 1.5-1.3 2.8-4 4.5z"
+                        fill="#fff"
+                      />
+                    </svg>
+                  </div>
+                </div>
+
+                {/* Animated Mint Checkmark Sent Overlay */}
+                <div className="f3-u428-ok" role="status">
+                  <svg className="f3-u428-ck" viewBox="0 0 52 52" aria-hidden="true">
+                    <circle cx="26" cy="26" r="24" />
+                    <path d="m16.5 26.5 6.5 6.5 12.5-14" />
+                  </svg>
+                  <b>{isVi ? 'Đã gửi thư!' : 'Sent'}</b>
+                  <p>
+                    {isVi
+                      ? `Tin nhắn đã chuyển tới ${c.email}. Đội F3DN sẽ phản hồi sớm nhất!`
+                      : `Delivered to ${c.email}. We usually reply within one business day.`}
+                  </p>
+                  <button
+                    ref={againBtnRef}
+                    type="button"
+                    className="f3-u428-again"
+                    tabIndex={envPhase === 'sent' ? 0 : -1}
+                    onClick={handleWriteAnother}
+                  >
+                    {isVi ? 'Viết thư khác' : 'Write another'}
+                  </button>
+                </div>
               </div>
             </Reveal>
 

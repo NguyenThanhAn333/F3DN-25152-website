@@ -1,0 +1,414 @@
+/* Lucian UX/UI #428 — 3D Folding Wax-Seal Envelope Contact Form (Moonlight & Oxford) */
+
+.f3-u428 {
+  position: relative;
+  width: 100%;
+  display: grid;
+  place-items: center;
+  color: var(--fg);
+}
+
+.f3-u428-cd {
+  position: relative;
+  width: 100%;
+  border-radius: 24px;
+  background: var(--bg-raised);
+  box-shadow:
+    0 0 0 1px var(--line-strong),
+    var(--shadow-2);
+  overflow: hidden;
+  transition:
+    width 0.55s cubic-bezier(0.3, 1.25, 0.45, 1),
+    height 0.55s cubic-bezier(0.3, 1.25, 0.45, 1),
+    border-radius 0.45s var(--ease-ux),
+    background-color 0.35s var(--ease-ux),
+    box-shadow 0.35s var(--ease-ux);
+}
+
+.f3-u428-cd.is-bad {
+  animation: f3u428-shake 0.42s cubic-bezier(0.36, 0.07, 0.19, 0.97);
+}
+
+@keyframes f3u428-shake {
+  15%,
+  55% {
+    transform: translateX(-5px);
+  }
+  35%,
+  75% {
+    transform: translateX(5px);
+  }
+}
+
+.f3-u428-accent {
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 4px;
+  background: linear-gradient(90deg, #7b61ff, #3b82f6 55%, #1fb89a);
+  transition: opacity 0.2s var(--ease-ux);
+}
+
+.f3-u428-cd.is-fold .f3-u428-accent {
+  opacity: 0;
+}
+
+.f3-u428-fm {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 24px 24px 22px;
+  transition: opacity 0.2s var(--ease-ux);
+}
+
+@media (max-width: 640px) {
+  .f3-u428-fm {
+    padding: 20px 18px 18px;
+  }
+}
+
+.f3-u428-r2 {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+
+@media (max-width: 520px) {
+  .f3-u428-r2 {
+    grid-template-columns: 1fr;
+  }
+}
+
+.f3-u428-f {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.f3-u428-f label {
+  font-size: 0.76rem;
+  font-weight: 650;
+  color: var(--fg);
+}
+
+.f3-u428-in {
+  width: 100%;
+  height: 42px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 12px;
+  background: var(--bg-high);
+  box-shadow: inset 0 0 0 1px var(--line-strong);
+  font-family: var(--font-ui);
+  font-size: 0.86rem;
+  color: var(--fg);
+  outline: none;
+  transition: box-shadow 0.2s var(--ease-ux), background-color 0.2s var(--ease-ux);
+}
+
+.f3-u428-in::placeholder {
+  color: var(--fg-faint);
+}
+
+.f3-u428-in:focus {
+  box-shadow:
+    inset 0 0 0 1px var(--accent),
+    0 0 0 3px var(--accent-soft);
+}
+
+.f3-u428-in[aria-invalid='true'] {
+  box-shadow:
+    inset 0 0 0 1.5px var(--danger),
+    0 0 0 3px rgba(217, 58, 85, 0.16);
+}
+
+.f3-u428-msg-wrap[data-invalid='true'] .f3-u456-box {
+  box-shadow:
+    0 0 0 1.5px var(--danger),
+    0 0 0 4px rgba(217, 58, 85, 0.16);
+}
+
+.f3-u428-go {
+  position: relative;
+  height: 44px;
+  padding: 0 22px;
+  border: 0;
+  border-radius: 12px;
+  background: var(--fg);
+  color: var(--bg);
+  font-family: var(--font-ui);
+  font-size: 0.88rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: transform 0.35s var(--ease-spring), opacity 0.15s var(--ease-ux);
+}
+
+.f3-u428-go:hover:not([aria-busy='true']) {
+  opacity: 0.9;
+}
+
+.f3-u428-go:active:not([aria-busy='true']) {
+  transform: scale(0.97);
+}
+
+.f3-u428-go[aria-busy='true'] {
+  color: transparent;
+  cursor: default;
+}
+
+.f3-u428-go[aria-busy='true']::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 16px;
+  height: 16px;
+  margin: -8px 0 0 -8px;
+  border-radius: 50%;
+  border: 2px solid var(--bg);
+  border-right-color: transparent;
+  animation: f3u428-spin 0.7s linear infinite;
+}
+
+@keyframes f3u428-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.f3-u428-go:focus-visible,
+.f3-u428-again:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.f3-u428-er {
+  margin: 0;
+  font-size: 0.76rem;
+  font-weight: 600;
+  color: var(--danger);
+}
+
+.f3-u428-er:empty {
+  display: none;
+}
+
+/* Fold into 3D wax-sealed envelope */
+.f3-u428-cd.is-fold {
+  width: 152px !important;
+  height: 104px !important;
+  border-radius: 10px;
+  background: #fff4e2;
+  box-shadow:
+    0 0 0 1px rgba(160, 120, 60, 0.3),
+    0 20px 36px -14px rgba(20, 14, 4, 0.55);
+}
+
+.f3-u428-cd.is-fold .f3-u428-fm {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.f3-u428-env {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  transition: opacity 0.25s 0.25s var(--ease-ux);
+  pointer-events: none;
+  perspective: 340px;
+}
+
+.f3-u428-cd.is-fold .f3-u428-env {
+  opacity: 1;
+}
+
+.f3-u428-env .f3-u428-bk {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.f3-u428-flap {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: 62%;
+  transform-origin: 50% 0;
+  transform: rotateX(178deg);
+  transition: transform 0.55s cubic-bezier(0.3, 1.3, 0.5, 1) 0.55s;
+}
+
+.f3-u428-cd.is-fold .f3-u428-flap {
+  transform: rotateX(0deg);
+}
+
+.f3-u428-flap svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.f3-u428-seal {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 24px;
+  height: 24px;
+  margin: -8px 0 0 -12px;
+  transform: scale(0) rotate(-30deg);
+  transition: transform 0.45s cubic-bezier(0.3, 2, 0.5, 1) 1s;
+}
+
+.f3-u428-cd.is-fold .f3-u428-seal {
+  transform: none;
+}
+
+.f3-u428-cd.is-fly {
+  animation: f3u428-fly 0.8s cubic-bezier(0.45, -0.15, 0.7, 0.5) forwards;
+}
+
+@keyframes f3u428-fly {
+  0% {
+    transform: none;
+    opacity: 1;
+  }
+  18% {
+    transform: translateY(6px) scale(0.97);
+    opacity: 1;
+  }
+  100% {
+    transform: translate(165px, -200px) rotate(-18deg) scale(0.55);
+    opacity: 0;
+  }
+}
+
+/* Sent confirmation state */
+.f3-u428-ok {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 28px 24px;
+  border-radius: 24px;
+  background: var(--bg-raised);
+  box-shadow:
+    0 0 0 1px var(--line-strong),
+    var(--shadow-2);
+  text-align: center;
+  opacity: 0;
+  visibility: hidden;
+  transform: translateY(8px);
+  pointer-events: none;
+  transition:
+    opacity 0.35s var(--ease-ux),
+    transform 0.55s cubic-bezier(0.3, 1.4, 0.5, 1),
+    visibility 0s 0.5s;
+}
+
+.f3-u428.is-sent .f3-u428-ok {
+  opacity: 1;
+  visibility: visible;
+  transform: none;
+  pointer-events: auto;
+  transition:
+    opacity 0.4s var(--ease-ux),
+    transform 0.6s cubic-bezier(0.3, 1.4, 0.5, 1),
+    visibility 0s;
+}
+
+.f3-u428-ck {
+  width: 56px;
+  height: 56px;
+  margin-bottom: 4px;
+}
+
+.f3-u428-ck circle {
+  fill: rgba(125, 211, 176, 0.14);
+  stroke: var(--green);
+  stroke-width: 2.2;
+  stroke-dasharray: 151;
+  stroke-dashoffset: 151;
+  transform: rotate(-90deg);
+  transform-origin: center;
+  transition: stroke-dashoffset 0.6s var(--ease-ux) 0.1s;
+}
+
+.f3-u428-ck path {
+  fill: none;
+  stroke: var(--green);
+  stroke-width: 2.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-dasharray: 30;
+  stroke-dashoffset: 30;
+  transition: stroke-dashoffset 0.35s var(--ease-ux) 0.55s;
+}
+
+.f3-u428.is-sent .f3-u428-ck circle,
+.f3-u428.is-sent .f3-u428-ck path {
+  stroke-dashoffset: 0;
+}
+
+.f3-u428-ok b {
+  font-family: var(--font-display);
+  font-size: 1.55rem;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: var(--fg);
+}
+
+.f3-u428-ok p {
+  margin: 0;
+  max-width: 340px;
+  font-size: 0.84rem;
+  line-height: 1.5;
+  color: var(--fg-muted);
+}
+
+.f3-u428-again {
+  margin-top: 10px;
+  height: 36px;
+  padding: 0 18px;
+  border: 0;
+  border-radius: 10px;
+  background: var(--bg-high);
+  box-shadow: inset 0 0 0 1px var(--line-strong);
+  font-family: var(--font-ui);
+  font-size: 0.78rem;
+  font-weight: 650;
+  color: var(--fg);
+  cursor: pointer;
+  transition: background-color 0.2s var(--ease-ux), transform 0.3s var(--ease-spring);
+}
+
+.f3-u428-again:hover {
+  background: var(--accent-soft);
+}
+
+.f3-u428-again:active {
+  transform: scale(0.95);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .f3-u428-cd,
+  .f3-u428-flap,
+  .f3-u428-seal,
+  .f3-u428-env,
+  .f3-u428-ok,
+  .f3-u428-ck * {
+    transition: none !important;
+  }
+  .f3-u428-cd.is-fly,
+  .f3-u428-cd.is-bad {
+    animation: none !important;
+  }
+  .f3-u428-cd.is-fly {
+    opacity: 0;
+  }
+}

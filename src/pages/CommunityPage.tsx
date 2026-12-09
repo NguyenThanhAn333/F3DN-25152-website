@@ -248,7 +248,9 @@ export const CommunityPage: React.FC = () => {
 
   // Post interactions & Threads sub-views
   const [openReplyId, setOpenReplyId] = useState<string | null>(null);
-  const [repostedIds, setRepostedIds] = useState<Record<string, boolean>>({});
+  const [repostedIds, setRepostedIds] = useState<Record<string, boolean>>(() =>
+    loadFromStorage<Record<string, boolean>>('f3dn_community_reposts_v1', {})
+  );
   const [commentDrafts, setCommentDrafts] = useState<Record<string, string>>({});
   const [chatInput, setChatInput] = useState('');
   const [chatFiles, setChatFiles] = useState<UploadedFileItem[]>([]);
@@ -285,8 +287,13 @@ export const CommunityPage: React.FC = () => {
           if (p.reactions && Object.keys(p.reactions).length > 0) rxMap[p.id] = p.reactions;
           if (p.reposted) rpMap[p.id] = true;
         }
-        if (Object.keys(rxMap).length > 0) setPostReactions((prev) => ({ ...prev, ...rxMap }));
-        if (Object.keys(rpMap).length > 0) setRepostedIds((prev) => ({ ...prev, ...rpMap }));
+        setPostReactions((prev) => ({ ...prev, ...rxMap }));
+        setRepostedIds(rpMap);
+        try {
+          window.localStorage.setItem('f3dn_community_reposts_v1', JSON.stringify(rpMap));
+        } catch {
+          // ignore
+        }
       }
       if (Array.isArray(chatRes.messages) && chatRes.messages.length > 0) {
         setChat(chatRes.messages);
@@ -313,6 +320,20 @@ export const CommunityPage: React.FC = () => {
     }, 8000);
     return () => window.clearInterval(poll);
   }, [user?.id]);
+
+  useEffect(() => {
+    try {
+      if (window.sessionStorage.getItem('f3dn_community_open_profile') === '1') {
+        window.sessionStorage.removeItem('f3dn_community_open_profile');
+        setNavView('profile');
+      }
+    } catch {
+      // ignore
+    }
+    const onOpenProfile = () => setNavView('profile');
+    window.addEventListener('f3dn:open-profile', onOpenProfile);
+    return () => window.removeEventListener('f3dn:open-profile', onOpenProfile);
+  }, []);
 
   useEffect(() => {
     if (user?.bio) {

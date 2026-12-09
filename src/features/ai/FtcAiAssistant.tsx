@@ -221,9 +221,39 @@ export const FtcAiAssistant: React.FC = () => {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [open]);
 
-  // Programmatic open trigger (from Ctrl+K Command Palette)
+  // Programmatic open trigger (from Ctrl+K Command Palette or FAQ Quick AI Card)
   useEffect(() => {
-    const onOpenAi = () => setOpen(true);
+    const onOpenAi = (e: Event) => {
+      const detail = (e as CustomEvent<{
+        seedPair?: {
+          question: string;
+          answer: string;
+          latencyMs?: number;
+          thoughts?: string[];
+        };
+      }>).detail;
+      if (detail?.seedPair) {
+        const { question, answer, latencyMs, thoughts } = detail.seedPair;
+        const now = new Date().toISOString();
+        const stamp = Date.now();
+        setMessages((prev) => {
+          const last = prev[prev.length - 1];
+          if (last?.role === 'assistant' && last.content === answer) return prev;
+          return [
+            ...prev,
+            { id: `msg_${stamp}_u`, role: 'user', content: question, createdAt: now },
+            {
+              id: `msg_${stamp}_a`,
+              role: 'assistant',
+              content: answer,
+              createdAt: now,
+              meta: { model: 'openai-fast', latencyMs, thoughts },
+            },
+          ];
+        });
+      }
+      setOpen(true);
+    };
     window.addEventListener('f3dn:open-ai', onOpenAi);
     return () => window.removeEventListener('f3dn:open-ai', onOpenAi);
   }, []);

@@ -1,6 +1,7 @@
 import React, { useRef, useState } from 'react';
 import { useAppStore } from '../store/appStore';
 import { Reveal } from '../ui/Reveal';
+import { QuickAiPromptCard } from '../ui/QuickAiPromptCard';
 
 export const FaqPage: React.FC = () => {
   const { content, lang, navigate } = useAppStore();
@@ -86,8 +87,9 @@ export const FaqPage: React.FC = () => {
             </ul>
           </Reveal>
 
-          {/* Right: Elevated Side Community CTA Card */}
-          <Reveal delay={0.12} className="lg:sticky lg:top-28">
+          {/* Right: Inline Lucian #233 Quick FTC AI Card + Community CTA */}
+          <Reveal delay={0.12} className="lg:sticky lg:top-24 space-y-5">
+            <QuickAiPromptCard />
             <aside className="f3-faq-card space-y-5">
               <h2
                 className="f3-display m-0"

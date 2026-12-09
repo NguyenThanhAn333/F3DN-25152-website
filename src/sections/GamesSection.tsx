@@ -110,8 +110,8 @@ export const GamesSection: React.FC = () => {
       className="py-24 sm:py-28 border-t scroll-mt-20"
       style={{ borderColor: 'var(--line)' }}
     >
-      <div className="f3-container max-w-6xl">
-        <div className="f3-stage-panel space-y-10">
+      <div className="w-full max-w-[1520px] mx-auto px-3 sm:px-5 lg:px-8">
+        <div className="f3-stage-panel !p-4 sm:!p-6 lg:!p-8 space-y-8">
           {/* Section Header + Purpose Introduction */}
           <Reveal className="space-y-6">
             <div
@@ -172,10 +172,10 @@ export const GamesSection: React.FC = () => {
 
           {/* Full-Width F3Sim 1.0 Embedded 3D Simulator */}
           <div
-            className="rounded-3xl p-4 sm:p-5 border space-y-4"
+            className="rounded-3xl p-2.5 sm:p-3.5 border space-y-3"
             style={{ background: 'var(--bg-raised)', borderColor: 'var(--line-strong)', boxShadow: 'var(--shadow-2)' }}
           >
-            <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center justify-between gap-3 px-1.5">
               <div className="flex items-center gap-2 font-mono text-xs" style={{ color: 'var(--fg-muted)' }}>
                 <span className="w-2 h-2 rounded-full" style={{ background: 'var(--green)' }} />
                 <span>F3Sim 1.0 · sim.25152.vn</span>
@@ -214,8 +214,8 @@ export const GamesSection: React.FC = () => {
                   : isMobilePortrait
                     ? 'relative w-full min-h-[420px] rounded-2xl overflow-hidden border bg-[#02122f] flex flex-col'
                     : isMobileLandscape
-                      ? 'relative w-full h-[84dvh] min-h-[320px] rounded-2xl overflow-hidden border bg-[#02122f] flex flex-col'
-                      : 'relative w-full h-[580px] sm:h-[650px] lg:h-[720px] xl:h-[760px] rounded-2xl overflow-hidden border bg-[#02122f] flex flex-col'
+                      ? 'relative w-full h-[86dvh] min-h-[320px] rounded-2xl overflow-hidden border bg-[#02122f] flex flex-col'
+                      : 'relative w-full h-[560px] sm:h-[650px] lg:h-[740px] xl:h-[800px] rounded-2xl overflow-hidden border bg-[#02122f] flex flex-col'
               }
               style={{ borderColor: 'var(--line-strong)' }}
             >

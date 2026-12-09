@@ -31,10 +31,18 @@ export interface CommunityPost {
   createdAt: string;
 }
 
+export interface ChatAttachment {
+  name: string;
+  size: number;
+  ext: string;
+  previewUrl?: string;
+}
+
 export interface ChatMessage {
   id: string;
   author: string;
   body: string;
+  attachments?: ChatAttachment[];
   createdAt: string;
 }
 

@@ -19,8 +19,54 @@ export interface AiPromptComposerProps {
   autoFocusOpen?: boolean;
 }
 
+interface AttachedChatFile {
+  id: string;
+  name: string;
+  size: number;
+  ext: string;
+  textContent?: string;
+  previewUrl?: string;
+}
+
 const LINE_HEIGHT = 22;
 const MAX_HEIGHT = LINE_HEIGHT * 4;
+const MAX_FILES = 4;
+const MAX_TEXT_CHARS = 8000;
+
+const TEXT_EXTENSIONS = new Set([
+  'java',
+  'kt',
+  'kts',
+  'py',
+  'c',
+  'cpp',
+  'cc',
+  'h',
+  'hpp',
+  'ts',
+  'tsx',
+  'js',
+  'jsx',
+  'txt',
+  'md',
+  'json',
+  'csv',
+  'xml',
+  'gradle',
+  'yml',
+  'yaml',
+  'log',
+  'html',
+  'css',
+  'properties',
+  'toml',
+]);
+
+function formatFileSize(bytes: number): string {
+  return bytes >= 1048576
+    ? `${(bytes / 1048576).toFixed(1)} MB`
+    : `${Math.max(1, Math.round(bytes / 1024))} KB`;
+}
 
 export const AiPromptComposer: React.FC<AiPromptComposerProps> = ({
   value,
@@ -40,11 +86,15 @@ export const AiPromptComposer: React.FC<AiPromptComposerProps> = ({
   const taRef = useRef<HTMLTextAreaElement | null>(null);
   const sendRef = useRef<HTMLButtonElement | null>(null);
   const mvRef = useRef<HTMLSpanElement | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const dragDepthRef = useRef(0);
 
   const prevReadyRef = useRef(false);
   const prevGenRef = useRef(isGenerating);
   const prevLabelRef = useRef<string>('');
 
+  const [attachedFiles, setAttachedFiles] = useState<AttachedChatFile[]>([]);
+  const [isDragOver, setIsDragOver] = useState(false);
   const [liveText, setLiveText] = useState('');
 
   const activeIdx = models.findIndex((m) => m.modelId === activeModelId);
@@ -131,7 +181,7 @@ export const AiPromptComposer: React.FC<AiPromptComposerProps> = ({
     return () => window.clearTimeout(timer);
   }, [autoFocusOpen]);
 
-  const canSend = Boolean(value.trim());
+  const canSend = Boolean(value.trim() || attachedFiles.length > 0);
 
   useEffect(() => {
     if (canSend && !prevReadyRef.current && !isGenerating) {
@@ -199,6 +249,62 @@ export const AiPromptComposer: React.FC<AiPromptComposerProps> = ({
     }
   }, [resolvedLabel, fitModelWidth]);
 
+  const ingestFiles = useCallback(
+    async (fileList: FileList | null) => {
+      if (!fileList || fileList.length === 0) return;
+      const incoming = Array.from(fileList).slice(0, MAX_FILES);
+      const parsed: AttachedChatFile[] = await Promise.all(
+        incoming.map(async (file) => {
+          const id = `af-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+          const ext = (file.name.split('.').pop() || 'file').toLowerCase();
+          const isTextLike =
+            TEXT_EXTENSIONS.has(ext) ||
+            file.type.startsWith('text/') ||
+            file.type === 'application/json' ||
+            file.type === 'application/xml';
+
+          let textContent: string | undefined;
+          let previewUrl: string | undefined;
+
+          if (isTextLike && file.size <= 512 * 1024) {
+            try {
+              const txt = await file.text();
+              textContent = txt.slice(0, MAX_TEXT_CHARS);
+            } catch {
+              textContent = undefined;
+            }
+          } else if (file.type.startsWith('image/') && file.size <= 4 * 1024 * 1024) {
+            previewUrl = await new Promise<string | undefined>((resolve) => {
+              const reader = new FileReader();
+              reader.onload = () =>
+                resolve(typeof reader.result === 'string' ? reader.result : undefined);
+              reader.onerror = () => resolve(undefined);
+              reader.readAsDataURL(file);
+            });
+          }
+
+          return {
+            id,
+            name: file.name,
+            size: file.size || 1024,
+            ext,
+            textContent,
+            previewUrl,
+          };
+        })
+      );
+
+      setAttachedFiles((prev) => [...prev, ...parsed].slice(-MAX_FILES));
+      setLiveText(
+        isVi
+          ? `Đã tải lên ${parsed.length} tệp`
+          : `Uploaded ${parsed.length} file${parsed.length > 1 ? 's' : ''}`
+      );
+      taRef.current?.focus({ preventScroll: true });
+    },
+    [isVi]
+  );
+
   const handleModelPillClick = () => {
     if (models.length <= 1) return;
     const nextIdx = (activeIdx >= 0 ? activeIdx + 1 : 0) % models.length;
@@ -215,16 +321,41 @@ export const AiPromptComposer: React.FC<AiPromptComposerProps> = ({
       return;
     }
     const trimmed = value.trim();
-    if (!trimmed) return;
+    if (!trimmed && attachedFiles.length === 0) return;
 
-    fly(trimmed);
+    let finalPrompt = trimmed;
+    if (attachedFiles.length > 0) {
+      const lead =
+        trimmed ||
+        (isVi
+          ? `Hãy phân tích ${attachedFiles.length} tệp mình vừa tải lên:`
+          : `Please analyze the ${attachedFiles.length} uploaded file(s):`);
+
+      const blocks = attachedFiles.map((f) => {
+        if (f.textContent !== undefined) {
+          const langTag = TEXT_EXTENSIONS.has(f.ext) ? f.ext : '';
+          return `\`\`\`${langTag}\n// File: ${f.name} (${formatFileSize(f.size)})\n${f.textContent}\n\`\`\``;
+        }
+        return `- **${f.name}** (${f.ext.toUpperCase()} · ${formatFileSize(f.size)})`;
+      });
+
+      finalPrompt = `${lead}\n\n${blocks.join('\n\n')}`;
+    }
+
+    if (trimmed) {
+      fly(trimmed);
+    }
+    setAttachedFiles([]);
     onChange('');
     bump(0.82);
-    onSubmit(trimmed);
+    onSubmit(finalPrompt);
   };
 
   return (
-    <div ref={rootRef} className={`f3-u452${isGenerating ? ' is-gen' : ''}`}>
+    <div
+      ref={rootRef}
+      className={`f3-u452${isGenerating ? ' is-gen' : ''}${isDragOver ? ' is-drag' : ''}`}
+    >
       <div
         ref={boxRef}
         className="f3-u452-box"
@@ -234,8 +365,63 @@ export const AiPromptComposer: React.FC<AiPromptComposerProps> = ({
             taRef.current?.focus({ preventScroll: true });
           }
         }}
+        onDragEnter={(e) => {
+          e.preventDefault();
+          dragDepthRef.current += 1;
+          setIsDragOver(true);
+        }}
+        onDragOver={(e) => e.preventDefault()}
+        onDragLeave={() => {
+          dragDepthRef.current -= 1;
+          if (dragDepthRef.current <= 0) {
+            dragDepthRef.current = 0;
+            setIsDragOver(false);
+          }
+        }}
+        onDrop={(e) => {
+          e.preventDefault();
+          dragDepthRef.current = 0;
+          setIsDragOver(false);
+          void ingestFiles(e.dataTransfer.files);
+        }}
       >
         <i className="f3-u452-glow" aria-hidden="true" />
+
+        {attachedFiles.length > 0 && (
+          <div className="f3-u452-files" aria-label={isVi ? 'Tệp đính kèm' : 'Attached files'}>
+            {attachedFiles.map((file) => (
+              <div key={file.id} className="f3-u452-file">
+                {file.previewUrl ? (
+                  <img
+                    src={file.previewUrl}
+                    alt={file.name}
+                    className="f3-u452-file__thumb"
+                  />
+                ) : (
+                  <span className="f3-u452-file__ext" aria-hidden="true">
+                    {file.ext.slice(0, 4).toUpperCase()}
+                  </span>
+                )}
+                <span className="f3-u452-file__meta">
+                  <span className="f3-u452-file__name" title={file.name}>
+                    {file.name}
+                  </span>
+                  <small>{formatFileSize(file.size)}</small>
+                </span>
+                <button
+                  type="button"
+                  className="f3-u452-file__rm"
+                  aria-label={isVi ? `Bỏ tệp ${file.name}` : `Remove ${file.name}`}
+                  onClick={() =>
+                    setAttachedFiles((prev) => prev.filter((item) => item.id !== file.id))
+                  }
+                >
+                  ×
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
 
         <textarea
           ref={taRef}
@@ -258,7 +444,31 @@ export const AiPromptComposer: React.FC<AiPromptComposerProps> = ({
           }}
         />
 
+        <input
+          ref={fileInputRef}
+          type="file"
+          multiple
+          hidden
+          aria-hidden="true"
+          onChange={(e) => {
+            void ingestFiles(e.target.files);
+            e.target.value = '';
+          }}
+        />
+
         <div className="f3-u452-bar">
+          <button
+            type="button"
+            className="f3-u452-add"
+            aria-label={isVi ? 'Tải tệp lên' : 'Upload files'}
+            title={isVi ? 'Tải tệp lên (.java, .kt, .txt, .pdf, ảnh...)' : 'Upload files (.java, .kt, .txt, .pdf, images...)'}
+            onClick={() => fileInputRef.current?.click()}
+          >
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M12 5v14M5 12h14" />
+            </svg>
+          </button>
+
           <button
             type="button"
             className="f3-u452-md"

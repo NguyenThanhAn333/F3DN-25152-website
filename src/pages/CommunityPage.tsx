@@ -195,11 +195,13 @@ export const CommunityPage: React.FC = () => {
   const [repostedIds, setRepostedIds] = useState<Record<string, boolean>>({});
   const [commentDrafts, setCommentDrafts] = useState<Record<string, string>>({});
   const [chatInput, setChatInput] = useState('');
+  const [chatFiles, setChatFiles] = useState<UploadedFileItem[]>([]);
   const [chatShake, setChatShake] = useState(false);
   const [lastSentChatId, setLastSentChatId] = useState<string | null>(null);
   const [chatDelivery, setChatDelivery] = useState<'sending' | 'sent'>('sent');
   const chatFlight = usePaperPlaneFlight();
   const chatInputRef = useRef<HTMLInputElement>(null);
+  const chatFileInputRef = useRef<HTMLInputElement>(null);
   const [profileTab, setProfileTab] = useState<ProfileTab>('threads');
   const [activityTab, setActivityTab] = useState<ActivityTab>('all');
   const [editingBio, setEditingBio] = useState(false);
@@ -418,37 +420,79 @@ export const CommunityPage: React.FC = () => {
     setCommentDrafts((prev) => ({ ...prev, [postId]: '' }));
   };
 
+  const handleChatFilePick = (fileList: FileList | null) => {
+    if (!fileList || fileList.length === 0) return;
+    Array.from(fileList)
+      .slice(0, 4)
+      .forEach((file) => {
+        const id = `cf-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+        const ext = (file.name.split('.').pop() || 'file').toLowerCase();
+        const pushEntry = (previewUrl?: string) => {
+          const item: UploadedFileItem = {
+            id,
+            name: file.name,
+            size: file.size || 1024,
+            ext,
+            progress: 1,
+            status: 'done',
+            previewUrl,
+          };
+          setChatFiles((prev) => [...prev, item].slice(-4));
+        };
+        if (file.type.startsWith('image/') && file.size < 4 * 1024 * 1024) {
+          const reader = new FileReader();
+          reader.onload = () =>
+            pushEntry(typeof reader.result === 'string' ? reader.result : undefined);
+          reader.onerror = () => pushEntry(undefined);
+          reader.readAsDataURL(file);
+        } else {
+          pushEntry(undefined);
+        }
+      });
+    chatInputRef.current?.focus();
+  };
+
   const handleSendChat = async (e: React.FormEvent) => {
     e.preventDefault();
     const text = chatInput.trim();
-    if (!text) {
+    if (!text && chatFiles.length === 0) {
       setChatShake(false);
       window.requestAnimationFrame(() => setChatShake(true));
       chatInputRef.current?.focus();
       return;
     }
-    const mod = moderateText(text);
-    if (!mod.ok) {
-      pushToast({
-        title: isVi ? 'Tin nhắn bị chặn' : 'Message blocked',
-        message: mod.message,
-        type: 'error',
-      });
-      return;
+    if (text) {
+      const mod = moderateText(text);
+      if (!mod.ok) {
+        pushToast({
+          title: isVi ? 'Tin nhắn bị chặn' : 'Message blocked',
+          message: mod.message,
+          type: 'error',
+        });
+        return;
+      }
     }
     const msgId = `chat-${Date.now()}`;
+    const attachments = chatFiles.map((f) => ({
+      name: f.name,
+      size: f.size,
+      ext: f.ext,
+      previewUrl: f.previewUrl,
+    }));
     const next: ChatMessage[] = [
       ...chat,
       {
         id: msgId,
         author: user?.displayName ?? 'F3DN Member',
         body: text,
+        attachments: attachments.length > 0 ? attachments : undefined,
         createdAt: new Date().toISOString(),
       },
     ];
     setChat(next);
     broadcast('chat', next);
     setChatInput('');
+    setChatFiles([]);
     setLastSentChatId(msgId);
     setChatDelivery('sending');
     await chatFlight.launch();
@@ -993,7 +1037,23 @@ export const CommunityPage: React.FC = () => {
                                   </span>
                                 )}
                                 <div className={`f3-u005-bb ${isMine ? 'out pop' : 'in'}`}>
-                                  {msg.body}
+                                  {msg.body && <span>{msg.body}</span>}
+                                  {msg.attachments && msg.attachments.length > 0 && (
+                                    <div className="f3-u005-atts">
+                                      {msg.attachments.map((att, ai) => (
+                                        <div key={`${att.name}-${ai}`} className="f3-u005-att">
+                                          {att.previewUrl ? (
+                                            <img src={att.previewUrl} alt={att.name} />
+                                          ) : (
+                                            <span className="f3-u005-att__ext">
+                                              {att.ext.slice(0, 4).toUpperCase()}
+                                            </span>
+                                          )}
+                                          <span className="f3-u005-att__nm">{att.name}</span>
+                                        </div>
+                                      ))}
+                                    </div>
+                                  )}
                                 </div>
                                 {showReceipt && (
                                   <div
@@ -1018,11 +1078,57 @@ export const CommunityPage: React.FC = () => {
                           })}
                         </div>
 
+                        {chatFiles.length > 0 && (
+                          <div className="f3-u005-pending" aria-label={isVi ? 'Tệp chuẩn bị gửi' : 'Files to upload'}>
+                            {chatFiles.map((f) => (
+                              <span key={f.id} className="f3-u005-pchip">
+                                {f.previewUrl ? (
+                                  <img src={f.previewUrl} alt={f.name} />
+                                ) : (
+                                  <span className="f3-u005-pchip__ext">{f.ext.slice(0, 4).toUpperCase()}</span>
+                                )}
+                                <span className="f3-u005-pchip__nm">{f.name}</span>
+                                <button
+                                  type="button"
+                                  aria-label={isVi ? `Bỏ ${f.name}` : `Remove ${f.name}`}
+                                  onClick={() =>
+                                    setChatFiles((prev) => prev.filter((item) => item.id !== f.id))
+                                  }
+                                >
+                                  ×
+                                </button>
+                              </span>
+                            ))}
+                          </div>
+                        )}
+
                         <form
                           onSubmit={(e) => void handleSendChat(e)}
                           className={`f3-u005-cp${chatShake ? ' f3-u005-shake' : ''}`}
                           onAnimationEnd={() => setChatShake(false)}
                         >
+                          <input
+                            ref={chatFileInputRef}
+                            type="file"
+                            multiple
+                            hidden
+                            aria-hidden="true"
+                            onChange={(e) => {
+                              handleChatFilePick(e.target.files);
+                              e.target.value = '';
+                            }}
+                          />
+                          <button
+                            type="button"
+                            className="f3-u005-plus"
+                            aria-label={isVi ? 'Tải tệp lên' : 'Upload files'}
+                            title={isVi ? 'Tải tệp lên' : 'Upload files'}
+                            onClick={() => chatFileInputRef.current?.click()}
+                          >
+                            <svg viewBox="0 0 24 24" aria-hidden="true">
+                              <path d="M12 5v14M5 12h14" />
+                            </svg>
+                          </button>
                           <input
                             ref={chatInputRef}
                             type="text"

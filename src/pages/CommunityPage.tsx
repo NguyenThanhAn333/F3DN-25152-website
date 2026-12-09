@@ -383,7 +383,99 @@ export const CommunityPage: React.FC = () => {
     ch.close();
   };
 
-  const getPostSection = (p: CommunityPost): ThreadSection => p.section || 'general';
+  const getPostSection = (p: CommunityPost): ThreadSection => {
+    if (p.section === 'qa' || p.section === 'general' || p.section === 'admin-share') {
+      return p.section;
+    }
+    if (p.id === 'seed-1' || p.id === 'seed-4' || p.authorHandle === 'f3dn.25152') {
+      return 'admin-share';
+    }
+    if (p.id === 'seed-2') return 'qa';
+    return 'general';
+  };
+
+  const renderSectionIcon = (id: ThreadSectionFilter, size = 14) => {
+    const common = {
+      width: size,
+      height: size,
+      viewBox: '0 0 24 24',
+      fill: 'none',
+      stroke: 'currentColor',
+      strokeWidth: 2,
+      strokeLinecap: 'round' as const,
+      strokeLinejoin: 'round' as const,
+      'aria-hidden': true as const,
+    };
+    if (id === 'qa') {
+      return (
+        <svg {...common}>
+          <circle cx="12" cy="12" r="9" />
+          <path d="M9.5 9.2a2.6 2.6 0 0 1 5 1c0 1.6-2.5 2-2.5 3.3" />
+          <path d="M12 17h.01" />
+        </svg>
+      );
+    }
+    if (id === 'general') {
+      return (
+        <svg {...common}>
+          <path d="M21 11.5a8.4 8.4 0 0 1-8.5 8.5 8.6 8.6 0 0 1-3.8-.9L3 21l1.9-5.7a8.4 8.4 0 1 1 16.1-3.8Z" />
+        </svg>
+      );
+    }
+    if (id === 'admin-share') {
+      return (
+        <svg {...common}>
+          <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z" />
+          <path d="m9 12 2 2 4-4" />
+        </svg>
+      );
+    }
+    return (
+      <svg {...common}>
+        <rect x="3" y="3" width="7" height="7" rx="1.5" />
+        <rect x="14" y="3" width="7" height="7" rx="1.5" />
+        <rect x="3" y="14" width="7" height="7" rx="1.5" />
+        <rect x="14" y="14" width="7" height="7" rx="1.5" />
+      </svg>
+    );
+  };
+
+  const renderActivityIcon = (type: 'photo' | 'code' | 'activity', size = 13) => {
+    const common = {
+      width: size,
+      height: size,
+      viewBox: '0 0 24 24',
+      fill: 'none',
+      stroke: 'currentColor',
+      strokeWidth: 2,
+      strokeLinecap: 'round' as const,
+      strokeLinejoin: 'round' as const,
+      'aria-hidden': true as const,
+    };
+    if (type === 'photo') {
+      return (
+        <svg {...common}>
+          <rect x="3" y="3" width="18" height="18" rx="3" />
+          <circle cx="8.5" cy="8.5" r="1.5" />
+          <path d="m21 15-5-5L5 21" />
+        </svg>
+      );
+    }
+    if (type === 'code') {
+      return (
+        <svg {...common}>
+          <polyline points="16 18 22 12 16 6" />
+          <polyline points="8 6 2 12 8 18" />
+        </svg>
+      );
+    }
+    return (
+      <svg {...common}>
+        <path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z" />
+        <line x1="4" y1="22" x2="4" y2="15" />
+      </svg>
+    );
+  };
 
   const sectionCounts = useMemo(() => {
     let qa = 0;
@@ -1546,25 +1638,21 @@ export const CommunityPage: React.FC = () => {
                           [
                             {
                               id: 'all' as const,
-                              icon: '✦',
                               label: isVi ? 'Tất cả' : 'All',
                               count: sectionCounts.all,
                             },
                             {
                               id: 'qa' as const,
-                              icon: '❓',
                               label: isVi ? 'Hỏi đáp' : 'Q&A',
                               count: sectionCounts.qa,
                             },
                             {
                               id: 'general' as const,
-                              icon: '💬',
                               label: isVi ? 'Trò chuyện' : 'General',
                               count: sectionCounts.general,
                             },
                             {
                               id: 'admin-share' as const,
-                              icon: '🛡️',
                               label: isVi ? 'Admin F3DN' : 'F3DN Admin',
                               count: sectionCounts['admin-share'],
                             },
@@ -1585,7 +1673,7 @@ export const CommunityPage: React.FC = () => {
                                 borderColor: active ? 'var(--fg)' : 'var(--line-strong)',
                               }}
                             >
-                              <span aria-hidden="true">{sec.icon}</span>
+                              {renderSectionIcon(sec.id, 14)}
                               <span>{sec.label}</span>
                               <span
                                 className="font-mono text-[10px] px-1.5 py-0.5 rounded-full"
@@ -1612,18 +1700,21 @@ export const CommunityPage: React.FC = () => {
                                 : 'transparent',
                           }}
                         >
-                          <span style={{ color: 'var(--fg-muted)' }}>
-                            {threadSection === 'qa'
-                              ? isVi
-                                ? '❓ Mục Hỏi đáp — Đặt câu hỏi về FTC, cơ khí, lập trình Autonomous & luật thi đấu.'
-                                : '❓ Q&A — Ask about FTC robotics, mechanical builds, autonomous code & rules.'
-                              : threadSection === 'general'
+                          <span className="inline-flex items-center gap-2" style={{ color: 'var(--fg-muted)' }}>
+                            {renderSectionIcon(threadSection, 14)}
+                            <span>
+                              {threadSection === 'qa'
                                 ? isVi
-                                  ? '💬 Mục Trò chuyện — Giao lưu tự do, chia sẻ tiến độ và kết nối giữa các thành viên.'
-                                  : '💬 General — Casual community chats, team updates, and open discussion.'
-                                : isVi
-                                  ? '🛡️ Không gian chính thức của Admin F3DN — Hình ảnh, mã nguồn & hoạt động đội #25152.'
-                                  : '🛡️ Official F3DN Admin Space — Team photos, open-source code & #25152 activities.'}
+                                  ? 'Mục Hỏi đáp — Đặt câu hỏi về FTC, cơ khí, lập trình Autonomous & luật thi đấu.'
+                                  : 'Q&A — Ask about FTC robotics, mechanical builds, autonomous code & rules.'
+                                : threadSection === 'general'
+                                  ? isVi
+                                    ? 'Mục Trò chuyện — Giao lưu tự do, chia sẻ tiến độ và kết nối giữa các thành viên.'
+                                    : 'General — Casual community chats, team updates, and open discussion.'
+                                  : isVi
+                                    ? 'Không gian chính thức của Admin F3DN — Hình ảnh, mã nguồn & hoạt động đội #25152.'
+                                    : 'Official F3DN Admin Space — Team photos, open-source code & #25152 activities.'}
+                            </span>
                           </span>
                           {threadSection === 'admin-share' && !isAdminUser && (
                             <span
@@ -1754,18 +1845,18 @@ export const CommunityPage: React.FC = () => {
                                         const badgeMeta =
                                           sec === 'admin-share'
                                             ? {
-                                                text: isVi ? '🛡️ Admin F3DN' : '🛡️ F3DN Admin',
+                                                text: isVi ? 'Admin F3DN' : 'F3DN Admin',
                                                 bg: 'var(--accent-soft)',
                                                 color: 'var(--fg)',
                                               }
                                             : sec === 'qa'
                                               ? {
-                                                  text: isVi ? '❓ Hỏi đáp' : '❓ Q&A',
+                                                  text: isVi ? 'Hỏi đáp' : 'Q&A',
                                                   bg: 'rgba(139, 163, 197, 0.16)',
                                                   color: 'var(--accent)',
                                                 }
                                               : {
-                                                  text: isVi ? '💬 Trò chuyện' : '💬 General',
+                                                  text: isVi ? 'Trò chuyện' : 'General',
                                                   bg: 'transparent',
                                                   color: 'var(--fg-faint)',
                                                 };
@@ -1776,31 +1867,35 @@ export const CommunityPage: React.FC = () => {
                                               setNavView('for-you');
                                               setThreadSection(sec);
                                             }}
-                                            className="px-2 py-0.5 rounded-full text-[10px] font-semibold border cursor-pointer transition hover:brightness-110"
+                                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold border cursor-pointer transition hover:brightness-110"
                                             style={{
                                               background: badgeMeta.bg,
                                               color: badgeMeta.color,
                                               borderColor: 'var(--line-strong)',
                                             }}
                                           >
-                                            {badgeMeta.text}
+                                            {renderSectionIcon(sec, 11)}
+                                            <span>{badgeMeta.text}</span>
                                           </button>
                                         );
                                       })()}
                                       {post.activityType && (
                                         <span
-                                          className="font-mono text-[10px] px-1.5 py-0.5 rounded-md border"
+                                          className="inline-flex items-center gap-1 font-mono text-[10px] px-1.5 py-0.5 rounded-md border"
                                           style={{ borderColor: 'var(--line)', color: 'var(--fg-faint)' }}
                                         >
-                                          {post.activityType === 'photo'
-                                            ? isVi
-                                              ? '📸 Hình ảnh'
-                                              : '📸 Photo'
-                                            : post.activityType === 'code'
-                                              ? '💻 Code'
-                                              : isVi
-                                                ? '🚀 Hoạt động'
-                                                : '🚀 Activity'}
+                                          {renderActivityIcon(post.activityType, 11)}
+                                          <span>
+                                            {post.activityType === 'photo'
+                                              ? isVi
+                                                ? 'Hình ảnh'
+                                                : 'Photo'
+                                              : post.activityType === 'code'
+                                                ? 'Code'
+                                                : isVi
+                                                  ? 'Hoạt động'
+                                                  : 'Activity'}
+                                          </span>
                                         </span>
                                       )}
                                       {post.tags[0] && (
@@ -1887,7 +1982,9 @@ export const CommunityPage: React.FC = () => {
                                                   color: 'var(--fg-muted)',
                                                 }}
                                               >
-                                                <span>📎</span>
+                                                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                                                  <path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48" />
+                                                </svg>
                                                 <span className="truncate max-w-[180px]">{att.name}</span>
                                               </span>
                                             ))}
@@ -2418,9 +2515,9 @@ export const CommunityPage: React.FC = () => {
                       <div className="flex flex-wrap items-center gap-1.5">
                         {(
                           [
-                            { id: 'qa' as const, label: isVi ? '❓ Hỏi đáp' : '❓ Q&A' },
-                            { id: 'general' as const, label: isVi ? '💬 Trò chuyện' : '💬 General' },
-                            { id: 'admin-share' as const, label: isVi ? '🛡️ Admin F3DN' : '🛡️ Admin F3DN' },
+                            { id: 'qa' as const, label: isVi ? 'Hỏi đáp' : 'Q&A' },
+                            { id: 'general' as const, label: isVi ? 'Trò chuyện' : 'General' },
+                            { id: 'admin-share' as const, label: 'Admin F3DN' },
                           ] as const
                         ).map((opt) => {
                           const active = composerSection === opt.id;
@@ -2429,14 +2526,15 @@ export const CommunityPage: React.FC = () => {
                               key={opt.id}
                               type="button"
                               onClick={() => setComposerSection(opt.id)}
-                              className="px-3 py-1 rounded-full text-xs font-semibold border cursor-pointer transition"
+                              className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold border cursor-pointer transition"
                               style={{
                                 background: active ? 'var(--fg)' : 'transparent',
                                 color: active ? 'var(--bg)' : 'var(--fg-muted)',
                                 borderColor: active ? 'var(--fg)' : 'var(--line-strong)',
                               }}
                             >
-                              {opt.label}
+                              {renderSectionIcon(opt.id, 13)}
+                              <span>{opt.label}</span>
                             </button>
                           );
                         })}
@@ -2456,9 +2554,9 @@ export const CommunityPage: React.FC = () => {
                             </span>
                             {(
                               [
-                                { id: 'photo' as const, label: isVi ? '📸 Hình ảnh' : '📸 Photo' },
-                                { id: 'code' as const, label: '💻 Code' },
-                                { id: 'activity' as const, label: isVi ? '🚀 Hoạt động F3DN' : '🚀 Activity' },
+                                { id: 'photo' as const, label: isVi ? 'Hình ảnh' : 'Photo' },
+                                { id: 'code' as const, label: 'Code' },
+                                { id: 'activity' as const, label: isVi ? 'Hoạt động F3DN' : 'Activity' },
                               ] as const
                             ).map((t) => {
                               const active = composerActivityType === t.id;
@@ -2471,14 +2569,15 @@ export const CommunityPage: React.FC = () => {
                                     if (t.id === 'code') setShowCodeEditor(true);
                                     if (t.id === 'photo') setShowFileUploader(true);
                                   }}
-                                  className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold border cursor-pointer"
+                                  className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold border cursor-pointer"
                                   style={{
                                     background: active ? 'var(--fg)' : 'transparent',
                                     color: active ? 'var(--bg)' : 'var(--fg)',
                                     borderColor: 'var(--line-strong)',
                                   }}
                                 >
-                                  {t.label}
+                                  {renderActivityIcon(t.id, 12)}
+                                  <span>{t.label}</span>
                                 </button>
                               );
                             })}

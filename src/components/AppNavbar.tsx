@@ -525,28 +525,37 @@ export const AppNavbar: React.FC = () => {
                   role="tab"
                   aria-selected={helpTab === 'security'}
                   onClick={() => setHelpTab('security')}
-                  className="py-2 px-3 rounded-xl text-xs font-semibold border cursor-pointer transition"
+                  className="inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl text-xs font-semibold border cursor-pointer transition"
                   style={{
                     background: helpTab === 'security' ? 'var(--fg)' : 'transparent',
                     color: helpTab === 'security' ? 'var(--bg)' : 'var(--fg-muted)',
                     borderColor: helpTab === 'security' ? 'var(--fg)' : 'var(--line-strong)',
                   }}
                 >
-                  🔐 {isVi ? 'Bảo mật & Đổi mật khẩu' : 'Security & Password'}
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <rect x="3" y="11" width="18" height="11" rx="2" />
+                    <path d="M7 11V7a5 5 0 0 1 10 0v4" />
+                  </svg>
+                  <span>{isVi ? 'Bảo mật & Đổi mật khẩu' : 'Security & Password'}</span>
                 </button>
                 <button
                   type="button"
                   role="tab"
                   aria-selected={helpTab === 'guide'}
                   onClick={() => setHelpTab('guide')}
-                  className="py-2 px-3 rounded-xl text-xs font-semibold border cursor-pointer transition"
+                  className="inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl text-xs font-semibold border cursor-pointer transition"
                   style={{
                     background: helpTab === 'guide' ? 'var(--fg)' : 'transparent',
                     color: helpTab === 'guide' ? 'var(--bg)' : 'var(--fg-muted)',
                     borderColor: helpTab === 'guide' ? 'var(--fg)' : 'var(--line-strong)',
                   }}
                 >
-                  🛟 {isVi ? 'Hướng dẫn & Hỗ trợ' : 'Guides & Support'}
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <circle cx="12" cy="12" r="10" />
+                    <path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3" />
+                    <path d="M12 17h.01" />
+                  </svg>
+                  <span>{isVi ? 'Hướng dẫn & Hỗ trợ' : 'Guides & Support'}</span>
                 </button>
               </div>
 
@@ -871,13 +880,21 @@ export const AppNavbar: React.FC = () => {
                         }}
                         className="f3-btn f3-btn-line text-xs py-2 px-3.5"
                       >
-                        ⚙️ {isVi ? 'Mở Cài đặt hồ sơ' : 'Open Settings'}
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                          <circle cx="12" cy="12" r="3" />
+                          <path d="M12 2v3M12 19v3M4.93 4.93l2.12 2.12M16.95 16.95l2.12 2.12M2 12h3M19 12h3M4.93 19.07l2.12-2.12M16.95 7.05l2.12-2.12" />
+                        </svg>
+                        <span>{isVi ? 'Mở Cài đặt hồ sơ' : 'Open Settings'}</span>
                       </button>
                       <a
                         href="mailto:f3dn43.25152@gmail.com?subject=%5BF3DN%20Account%20Help%5D%20H%E1%BB%97%20tr%E1%BB%A3%20t%C3%A0i%20kho%E1%BA%A3n"
                         className="f3-btn f3-btn-primary text-xs py-2 px-3.5"
                       >
-                        ✉ {isVi ? 'Liên hệ Admin F3DN' : 'Email F3DN Admin'}
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                          <rect x="2" y="4" width="20" height="16" rx="2" />
+                          <path d="m22 7-10 6L2 7" />
+                        </svg>
+                        <span>{isVi ? 'Liên hệ Admin F3DN' : 'Email F3DN Admin'}</span>
                       </a>
                     </div>
                   </div>
@@ -1024,20 +1041,29 @@ export const AppNavbar: React.FC = () => {
                     <button
                       type="button"
                       onClick={(e) => toggleTheme({ x: e.clientX, y: e.clientY })}
-                      className="px-3.5 py-1.5 rounded-full text-xs font-semibold border cursor-pointer transition hover:brightness-110"
+                      className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-semibold border cursor-pointer transition hover:brightness-110"
                       style={{
                         background: 'var(--accent-soft)',
                         borderColor: 'var(--line-strong)',
                         color: 'var(--fg)',
                       }}
                     >
-                      {theme === 'dark'
-                        ? isVi
-                          ? '☀️ Chuyển sáng'
-                          : '☀️ Light'
-                        : isVi
-                          ? '🌙 Chuyển tối'
-                          : '🌙 Dark'}
+                      {theme === 'dark' ? (
+                        <>
+                          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                            <circle cx="12" cy="12" r="4" />
+                            <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41" />
+                          </svg>
+                          <span>{isVi ? 'Chuyển sáng' : 'Light'}</span>
+                        </>
+                      ) : (
+                        <>
+                          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                            <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" />
+                          </svg>
+                          <span>{isVi ? 'Chuyển tối' : 'Dark'}</span>
+                        </>
+                      )}
                     </button>
                   </div>
 

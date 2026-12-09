@@ -238,8 +238,13 @@ export const GamesSection: React.FC = () => {
                   className="flex items-center justify-between gap-3 px-4 py-2.5 border-b shrink-0"
                   style={{ background: 'var(--bg-raised)', borderColor: 'var(--line)' }}
                 >
-                  <span className="font-mono text-xs font-semibold" style={{ color: 'var(--fg)' }}>
-                    🤖 F3Sim 1.0 · sim.25152.vn
+                  <span className="inline-flex items-center gap-2 font-mono text-xs font-semibold" style={{ color: 'var(--fg)' }}>
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                      <path d="M12 2 2 7l10 5 10-5-10-5Z" />
+                      <path d="m2 17 10 5 10-5" />
+                      <path d="m2 12 10 5 10-5" />
+                    </svg>
+                    <span>F3Sim 1.0 · sim.25152.vn</span>
                   </span>
                   <div className="flex items-center gap-2">
                     <a

@@ -1,5 +1,6 @@
 import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { ASSET_BASE } from '../../data/content';
+import { apiClient } from '../../services/apiClient';
 import { useAppStore } from '../../store/appStore';
 import { buildKnowledgeCorpus, retrieveRelevantDocs } from './knowledgeBase';
 import { askFtcAi, FREE_AI_MODELS } from './providers';
@@ -263,9 +264,11 @@ const MarkdownContent: React.FC<{
 };
 
 export const FtcAiAssistant: React.FC = () => {
-  const { lang, pushToast } = useAppStore();
+  const { lang, pushToast, user } = useAppStore();
   const isVi = lang === 'Vietnamese';
   const panelId = useId();
+  const hydratedRef = useRef(false);
+  const skipNextRemoteSaveRef = useRef(false);
 
   const [open, setOpen] = useState(false);
   const [wide, setWide] = useState(false);
@@ -299,13 +302,57 @@ export const FtcAiAssistant: React.FC = () => {
     });
   };
 
+  // Hydrate AI bot conversation history from backend (merged with local cache)
+  useEffect(() => {
+    let active = true;
+    hydratedRef.current = false;
+    apiClient
+      .getAiHistory()
+      .then((res) => {
+        if (!active) return;
+        const remote = Array.isArray(res.messages) ? res.messages : [];
+        if (remote.length > 0) {
+          skipNextRemoteSaveRef.current = true;
+          setMessages((prev) => {
+            const seen = new Set<string>();
+            const merged: AiChatMessage[] = [];
+            for (const m of [...remote, ...prev]) {
+              if (!seen.has(m.id)) {
+                seen.add(m.id);
+                merged.push(m);
+              }
+            }
+            merged.sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt));
+            return merged.slice(-60);
+          });
+        }
+        hydratedRef.current = true;
+      })
+      .catch(() => {
+        hydratedRef.current = true;
+      });
+    return () => {
+      active = false;
+    };
+  }, [user?.id]);
+
   useEffect(() => {
     if (typeof window === 'undefined') return;
+    const recent = messages.slice(-60);
     try {
-      window.localStorage.setItem(CHAT_STORAGE_KEY, JSON.stringify(messages.slice(-30)));
+      window.localStorage.setItem(CHAT_STORAGE_KEY, JSON.stringify(recent));
     } catch {
       // noop
     }
+    if (!hydratedRef.current) return;
+    if (skipNextRemoteSaveRef.current) {
+      skipNextRemoteSaveRef.current = false;
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      void apiClient.saveAiHistory(recent).catch(() => {});
+    }, 350);
+    return () => window.clearTimeout(timer);
   }, [messages]);
 
   useEffect(
@@ -626,6 +673,7 @@ export const FtcAiAssistant: React.FC = () => {
                     setStreamState(null);
                     setLoading(false);
                     setMessages([]);
+                    void apiClient.clearAiHistory().catch(() => {});
                   }}
                   title={isVi ? 'Xoá đoạn chat' : 'Clear chat'}
                   aria-label={isVi ? 'Xoá đoạn chat' : 'Clear chat'}

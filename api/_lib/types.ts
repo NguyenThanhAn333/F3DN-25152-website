@@ -3,6 +3,8 @@ export interface DbUser {
   username: string;
   email: string;
   displayName: string;
+  avatarUrl?: string;
+  googleSub?: string;
   role: 'member' | 'admin';
   bio: string;
   passwordHash: string;
@@ -21,6 +23,7 @@ export interface PublicUser {
   username: string;
   email?: string;
   displayName: string;
+  avatarUrl?: string;
   role: 'member' | 'guest' | 'admin';
   bio?: string;
 }

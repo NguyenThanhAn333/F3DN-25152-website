@@ -8,6 +8,7 @@ export interface CommunityUser {
   username: string;
   email?: string;
   displayName: string;
+  avatarUrl?: string;
   role: 'member' | 'guest' | 'admin';
   bio?: string;
 }

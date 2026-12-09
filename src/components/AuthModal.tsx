@@ -1,5 +1,6 @@
 import React, { useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
+import { apiClient } from '../services/apiClient';
 import { useAppStore } from '../store/appStore';
 
 type FieldKey = 'username' | 'email' | 'password' | 'terms';
@@ -591,24 +592,30 @@ export const AuthModal: React.FC = () => {
                   className={`f3-u401-b ${googleState === 'busy' ? 'is-busy' : ''} ${
                     googleState === 'ok' ? 'is-ok' : ''
                   }`}
-                  onClick={() => {
+                  onClick={async () => {
                     if (googleState !== 'idle' || submitState !== 'idle') return;
                     setGoogleState('busy');
-                    window.setTimeout(() => {
-                      setGoogleState('ok');
-                      window.setTimeout(async () => {
-                        const res = await signIn('google@f3dn.local', 'F3dn#25152', 'F3DN Google Member');
-                        if (!res.ok) {
-                          await signUp('f3dn_google', 'google@f3dn.local', 'F3dn#25152');
-                        }
-                        pushToast({
-                          title: isVi ? 'Đăng nhập Google thành công' : 'Signed in with Google',
-                          type: 'success',
-                        });
-                        setGoogleState('idle');
-                        setAuthModalOpen(false);
-                      }, 850);
-                    }, 1150);
+                    try {
+                      const providers = await apiClient.getAuthProviders();
+                      if (providers.google) {
+                        window.location.href = '/api/auth/google';
+                        return;
+                      }
+                      setGoogleState('idle');
+                      pushToast({
+                        title: isVi ? 'Google OAuth chưa được cấu hình' : 'Google OAuth is not configured yet',
+                        message: isVi
+                          ? 'Admin cần thêm GOOGLE_CLIENT_ID và GOOGLE_CLIENT_SECRET trên Vercel.'
+                          : 'Admin needs to set GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET on Vercel.',
+                        type: 'warning',
+                      });
+                    } catch {
+                      setGoogleState('idle');
+                      pushToast({
+                        title: isVi ? 'Không thể kết nối máy chủ Google OAuth' : 'Could not reach Google OAuth server',
+                        type: 'error',
+                      });
+                    }
                   }}
                 >
                   <span className="f3-u401-ic" aria-hidden="true">

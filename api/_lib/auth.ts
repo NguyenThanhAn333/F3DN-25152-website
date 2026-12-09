@@ -89,6 +89,7 @@ export function toPublicUser(user: DbUser): PublicUser {
     username: user.username,
     email: user.email,
     displayName: user.displayName,
+    avatarUrl: user.avatarUrl,
     role: user.role,
     bio: user.bio,
   };

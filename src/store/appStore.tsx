@@ -18,7 +18,7 @@ const STORAGE_USER = 'f3dn_user_v1';
 
 function parseRouteFromHash(): { route: AppRoute; section: HomeSectionId | null } {
   if (typeof window === 'undefined') return { route: 'home', section: null };
-  const raw = window.location.hash.replace(/^#/, '').trim();
+  const raw = window.location.hash.replace(/^#/, '').split('?')[0].trim();
   if (!raw || raw === '/' || raw === 'home') return { route: 'home', section: 'home' };
   if (raw === 'about' || raw === 'achievements' || raw === 'contact') {
     return { route: 'home', section: raw };
@@ -222,9 +222,29 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         if (data?.user) {
           setUser(data.user);
           window.localStorage.setItem(STORAGE_USER, JSON.stringify(data.user));
+          if (typeof window !== 'undefined' && window.location.hash.includes('google_auth=ok')) {
+            pushToast({
+              title: lang === 'Vietnamese' ? 'Đăng nhập Google thành công!' : 'Signed in with Google!',
+              message: `@${data.user.username}`,
+              type: 'success',
+            });
+            window.history.replaceState(null, '', window.location.hash.split('?')[0]);
+          }
         }
       })
       .catch(() => {});
+
+    if (typeof window !== 'undefined' && window.location.hash.includes('auth_error=')) {
+      pushToast({
+        title: lang === 'Vietnamese' ? 'Đăng nhập Google chưa thành công' : 'Google sign-in failed',
+        message:
+          lang === 'Vietnamese'
+            ? 'Vui lòng thử lại hoặc kiểm tra cấu hình Google OAuth.'
+            : 'Please try again or check Google OAuth configuration.',
+        type: 'error',
+      });
+      window.history.replaceState(null, '', window.location.hash.split('?')[0]);
+    }
   }, []);
 
   const signIn = useCallback(

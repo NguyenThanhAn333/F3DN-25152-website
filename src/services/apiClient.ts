@@ -82,6 +82,7 @@ export const apiClient = {
     requestJson<{ visitors: number; postsCount: number; membersCount: number; chatCount: number }>('/api/metrics'),
 
   // Auth & Profile
+  getAuthProviders: () => requestJson<{ google: boolean }>('/api/auth/providers'),
   getMe: () => requestJson<{ user: CommunityUser | null; followedHandles?: string[] }>('/api/auth/me'),
   register: (payload: { username: string; email: string; password: string; displayName?: string }) =>
     requestJson<{ user: CommunityUser; followedHandles: string[] }>('/api/auth/register', {

@@ -1,5 +1,5 @@
 import http from 'node:http';
-import handler from './index.ts';
+import handler from './index.js';
 
 const PORT = Number(process.env.API_PORT || 3001);
 

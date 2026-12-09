@@ -1,6 +1,6 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import type { ClientCommunityPost, DatabaseState, StoredCommunityPost } from './types.ts';
+import type { ClientCommunityPost, DatabaseState, StoredCommunityPost } from './types.js';
 
 const KV_URL = process.env.UPSTASH_REDIS_REST_URL || process.env.KV_REST_API_URL || '';
 const KV_TOKEN = process.env.UPSTASH_REDIS_REST_TOKEN || process.env.KV_REST_API_TOKEN || '';

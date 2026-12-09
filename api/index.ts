@@ -8,7 +8,7 @@ import {
   hashPassword,
   toPublicUser,
   verifyPassword,
-} from './_lib/auth.ts';
+} from './_lib/auth.js';
 import {
   checkRateLimit,
   getClientIp,
@@ -16,14 +16,14 @@ import {
   readJsonBody,
   sanitizeString,
   sendJson,
-} from './_lib/http.ts';
-import { moderateTextServer } from './_lib/moderation.ts';
+} from './_lib/http.js';
+import { moderateTextServer } from './_lib/moderation.js';
 import {
   getStorageMode,
   mutateDb,
   readDb,
   serializePostForActor,
-} from './_lib/store.ts';
+} from './_lib/store.js';
 import type {
   ActivityEvent,
   ChatAttachment,
@@ -37,7 +37,7 @@ import type {
   StoredChatMessage,
   StoredCommunityPost,
   ThreadSection,
-} from './_lib/types.ts';
+} from './_lib/types.js';
 
 const STARTED_AT = Date.now();
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;

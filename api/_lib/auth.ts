@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import type { IncomingMessage } from 'node:http';
-import { parseCookies } from './http.ts';
-import type { DbUser, PublicUser } from './types.ts';
+import { parseCookies } from './http.js';
+import type { DbUser, PublicUser } from './types.js';
 
 export const SESSION_COOKIE = 'f3dn_session';
 const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000; // 30 days

@@ -1,4 +1,5 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { ASSET_BASE } from '../../data/content';
 import { useAppStore } from '../../store/appStore';
 import { buildKnowledgeCorpus, retrieveRelevantDocs } from './knowledgeBase';
 import { askFtcAi, FREE_AI_MODELS } from './providers';
@@ -8,6 +9,7 @@ import type { AiChatMessage, AiMessageMeta, FreeModelId } from './types';
 import './ftc-ai-assistant.css';
 
 const CHAT_STORAGE_KEY = 'f3dn_ftc_ai_chat_v2';
+const F3DN_LOGO_URL = `${ASSET_BASE}/F3DN%20logo.jpg`;
 
 const QUICK_PROMPTS = {
   Vietnamese: [
@@ -263,6 +265,7 @@ const MarkdownContent: React.FC<{
 export const FtcAiAssistant: React.FC = () => {
   const { lang, pushToast } = useAppStore();
   const isVi = lang === 'Vietnamese';
+  const panelId = useId();
 
   const [open, setOpen] = useState(false);
   const [wide, setWide] = useState(false);
@@ -274,11 +277,27 @@ export const FtcAiAssistant: React.FC = () => {
   const [loading, setLoading] = useState(false);
   const [streamState, setStreamState] = useState<StreamState | null>(null);
 
+  const openBtnRef = useRef<HTMLButtonElement | null>(null);
   const abortRef = useRef<AbortController | null>(null);
   const streamTimerRef = useRef<number>(0);
   const messagesEndRef = useRef<HTMLDivElement>(null);
 
   const isBusy = loading || streamState !== null;
+
+  // Sync open state to documentElement so Lucian #450 paired BackToTop ring hides smoothly
+  useEffect(() => {
+    document.documentElement.dataset.aiOpen = open ? 'true' : 'false';
+    return () => {
+      document.documentElement.dataset.aiOpen = 'false';
+    };
+  }, [open]);
+
+  const handleClose = () => {
+    setOpen(false);
+    window.requestAnimationFrame(() => {
+      openBtnRef.current?.focus({ preventScroll: true });
+    });
+  };
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -556,58 +575,41 @@ export const FtcAiAssistant: React.FC = () => {
   }, [messages]);
 
   return (
-    <>
-      {!open && (
+    <div
+      className={`f3-u450${open ? ' is-open' : ''}`}
+      data-wide={wide ? 'true' : 'false'}
+    >
+      <div className="f3-u450-fab">
         <button
+          ref={openBtnRef}
           type="button"
-          className="ftc-ai-fab"
+          className="f3-u450-open"
+          aria-expanded={open ? 'true' : 'false'}
+          aria-controls={panelId}
+          aria-label={isVi ? 'Mở trợ lý hỏi đáp F3DN FTC AI (Alt+A)' : 'Open F3DN FTC AI Assistant (Alt+A)'}
+          title={isVi ? 'F3DN FTC AI · Alt+A' : 'F3DN FTC AI · Alt+A'}
           onClick={() => setOpen(true)}
-          aria-label={isVi ? 'Mở trợ lý hỏi đáp FTC AI (Alt+A)' : 'Open FTC Q&A AI Assistant (Alt+A)'}
-          title={isVi ? 'Hỏi đáp FTC AI · Alt+A' : 'FTC Q&A AI · Alt+A'}
         >
-          <span className="ftc-ai-fab__orb" aria-hidden="true">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none">
-              <path
-                d="M12 3l2.2 5.4L20 10.6l-5.8 2.2L12 18.2l-2.2-5.4L4 10.6l5.8-2.2L12 3z"
-                stroke="currentColor"
-                strokeWidth="1.9"
-                strokeLinejoin="round"
-              />
-              <circle cx="19" cy="5" r="1.6" fill="currentColor" />
-            </svg>
-            <span className="ftc-ai-fab__dot" />
-          </span>
-          <span className="ftc-ai-fab__label">
-            <span className="ftc-ai-fab__title">F3DN FTC AI</span>
-            <span className="ftc-ai-fab__sub">{isVi ? 'Hỏi đáp FTC' : 'FTC Q&A'}</span>
-          </span>
+          <img src={F3DN_LOGO_URL} alt="F3DN AI" />
+          <span className="f3-u450-open__dot" aria-hidden="true" />
         </button>
-      )}
 
-      {open && (
         <section
-          className="ftc-ai-panel"
-          data-wide={wide ? 'true' : 'false'}
+          id={panelId}
+          className="f3-u450-p"
           role="dialog"
+          aria-hidden={!open}
           aria-label={isVi ? 'Trợ lý hỏi đáp FTC F3DN' : 'F3DN FTC Q&A Assistant'}
         >
-          <header className="ftc-ai-header">
+          <header className="ftc-ai-header" style={{ '--i': 0 } as React.CSSProperties}>
             <div className="ftc-ai-brand">
-              <div className="ftc-ai-brand__icon" aria-hidden="true">
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none">
-                  <path
-                    d="M12 3l2.2 5.4L20 10.6l-5.8 2.2L12 18.2l-2.2-5.4L4 10.6l5.8-2.2L12 3z"
-                    stroke="currentColor"
-                    strokeWidth="1.9"
-                    strokeLinejoin="round"
-                  />
-                </svg>
-              </div>
+              <span className="f3-u450-av" aria-hidden="true">
+                <img src={F3DN_LOGO_URL} alt="" />
+              </span>
               <div className="ftc-ai-brand__text">
-                <h2 className="ftc-ai-brand__name">F3DN FTC AI · #25152</h2>
+                <h2 className="ftc-ai-brand__name">F3DN FTC AI</h2>
                 <div className="ftc-ai-brand__meta">
-                  <span className="ftc-ai-status-dot" data-mode="online" />
-                  <span>{isVi ? 'Hỏi đáp FTC & Robotics' : 'FTC & Robotics Q&A'}</span>
+                  <span>{isVi ? 'Hỏi đáp FTC · #25152' : 'FTC Q&A · #25152'}</span>
                 </div>
               </div>
             </div>
@@ -617,6 +619,7 @@ export const FtcAiAssistant: React.FC = () => {
                 <button
                   type="button"
                   className="ftc-ai-icon-btn"
+                  tabIndex={open ? 0 : -1}
                   onClick={() => {
                     window.clearTimeout(streamTimerRef.current);
                     abortRef.current?.abort();
@@ -641,6 +644,7 @@ export const FtcAiAssistant: React.FC = () => {
               <button
                 type="button"
                 className="ftc-ai-icon-btn"
+                tabIndex={open ? 0 : -1}
                 onClick={() => setWide((w) => !w)}
                 title={wide ? (isVi ? 'Thu gọn' : 'Compact') : isVi ? 'Mở rộng' : 'Expand'}
                 aria-label={wide ? 'Compact view' : 'Expand view'}
@@ -668,7 +672,8 @@ export const FtcAiAssistant: React.FC = () => {
               <button
                 type="button"
                 className="ftc-ai-icon-btn"
-                onClick={() => setOpen(false)}
+                tabIndex={open ? 0 : -1}
+                onClick={handleClose}
                 title={isVi ? 'Đóng (Esc)' : 'Close (Esc)'}
                 aria-label={isVi ? 'Đóng' : 'Close'}
               >
@@ -684,157 +689,168 @@ export const FtcAiAssistant: React.FC = () => {
             </div>
           </header>
 
-          <div className="ftc-ai-body">
-            <div className="ftc-ai-messages" aria-live="polite" data-lenis-prevent>
-              {messages.length === 0 && !loading && !streamState && (
-                <div className="ftc-ai-card">
-                  <p className="ftc-ai-card__title">
-                    {isVi
-                      ? 'Xin chào! Bạn cần hỏi gì về FTC hoặc đội F3DN #25152?'
-                      : 'Hi! What would you like to ask about FTC or Team F3DN #25152?'}
-                  </p>
-                  <p className="ftc-ai-card__sub">
-                    {isVi
-                      ? 'Mình hỗ trợ giải đáp nhanh về luật thi, kiểm định robot, cơ khí, lập trình Java FTC, Engineering Portfolio và hành trình của F3DN.'
-                      : 'Ask anything about FTC rules, robot inspection, mechanics, Java programming, Engineering Portfolio, or Team F3DN.'}
-                  </p>
-                  <div className="ftc-ai-quickbar" style={{ padding: 0 }}>
-                    {QUICK_PROMPTS[lang].map((q) => (
-                      <button
-                        key={q}
-                        type="button"
-                        className="ftc-ai-chip"
-                        disabled={isBusy}
-                        onClick={() => void handleSend(q)}
-                      >
-                        {q}
-                      </button>
-                    ))}
-                  </div>
+          <div
+            className="ftc-ai-messages"
+            aria-live="polite"
+            data-lenis-prevent
+            style={{ '--i': 1 } as React.CSSProperties}
+          >
+            {messages.length === 0 && !loading && !streamState && (
+              <div className="ftc-ai-card">
+                <p className="ftc-ai-card__title">
+                  {isVi
+                    ? 'Xin chào! Bạn cần hỏi gì về FTC hoặc đội F3DN #25152?'
+                    : 'Hi! What would you like to ask about FTC or Team F3DN #25152?'}
+                </p>
+                <p className="ftc-ai-card__sub">
+                  {isVi
+                    ? 'Mình hỗ trợ giải đáp nhanh về luật thi, kiểm định robot, cơ khí, lập trình Java FTC, Engineering Portfolio và hành trình của F3DN.'
+                    : 'Ask anything about FTC rules, robot inspection, mechanics, Java programming, Engineering Portfolio, or Team F3DN.'}
+                </p>
+                <div className="ftc-ai-quickbar" style={{ padding: 0 }}>
+                  {QUICK_PROMPTS[lang].map((q) => (
+                    <button
+                      key={q}
+                      type="button"
+                      className="ftc-ai-chip"
+                      tabIndex={open ? 0 : -1}
+                      disabled={isBusy}
+                      onClick={() => void handleSend(q)}
+                    >
+                      {q}
+                    </button>
+                  ))}
                 </div>
-              )}
+              </div>
+            )}
 
-              {messages.map((msg) => {
-                if (msg.role === 'user') {
-                  return (
-                    <div key={msg.id} className="ftc-ai-msg" data-role="user">
-                      <div className="ftc-ai-bubble">
-                        <span>{msg.content}</span>
-                      </div>
-                    </div>
-                  );
-                }
-
-                const traceSteps = msg.meta?.thoughts ?? [];
-                const isLatestAssistant = msg.id === lastAssistantId && !isBusy;
-
+            {messages.map((msg) => {
+              if (msg.role === 'user') {
                 return (
-                  <div key={msg.id} className="ftc-ai-msg" data-role="assistant">
-                    <div className="f3-u086-a">
-                      <span className="f3-u086-av" aria-hidden="true" />
-                      <div className="f3-u086-col">
-                        {traceSteps.length > 0 && (
-                          <ThinkingTrace
-                            status="done"
-                            steps={traceSteps}
-                            durationMs={msg.meta?.latencyMs}
-                            isVi={isVi}
-                            defaultExpanded={false}
-                          />
-                        )}
-                        <div className="ftc-ai-bubble">
-                          <MarkdownContent
-                            text={msg.content}
-                            onCopyCode={(code) => void handleCopyText(code)}
-                            isVi={isVi}
-                            isStopped={Boolean(msg.meta?.stopped)}
-                          />
-                        </div>
-                        {isLatestAssistant && (
-                          <button
-                            type="button"
-                            className="f3-u086-regen"
-                            onClick={handleRegenerate}
-                          >
-                            <svg viewBox="0 0 14 14" aria-hidden="true">
-                              <path d="M11.5 7a4.5 4.5 0 1 1-1.3-3.2M11.5 2v2.5H9" />
-                            </svg>
-                            <span>{isVi ? 'Tạo lại' : 'Regenerate'}</span>
-                          </button>
-                        )}
-                      </div>
+                  <div key={msg.id} className="ftc-ai-msg" data-role="user">
+                    <div className="ftc-ai-bubble">
+                      <span>{msg.content}</span>
                     </div>
                   </div>
                 );
-              })}
+              }
 
-              {loading && (
-                <div className="ftc-ai-msg" data-role="assistant">
-                  <div className="f3-u086-a">
-                    <span className="f3-u086-av is-gen" aria-hidden="true" />
-                    <div className="f3-u086-col">
-                      <ThinkingTrace
-                        status="thinking"
-                        steps={liveThinkingSteps}
-                        isVi={isVi}
-                        defaultExpanded
-                      />
-                    </div>
-                  </div>
-                </div>
-              )}
+              const traceSteps = msg.meta?.thoughts ?? [];
+              const isLatestAssistant = msg.id === lastAssistantId && !isBusy;
 
-              {streamState && (
-                <div className="ftc-ai-msg" data-role="assistant">
+              return (
+                <div key={msg.id} className="ftc-ai-msg" data-role="assistant">
                   <div className="f3-u086-a">
-                    <span className="f3-u086-av is-gen" aria-hidden="true" />
+                    <span className="f3-u086-av" aria-hidden="true">
+                      <img src={F3DN_LOGO_URL} alt="" />
+                    </span>
                     <div className="f3-u086-col">
-                      {streamState.meta.thoughts && streamState.meta.thoughts.length > 0 && (
+                      {traceSteps.length > 0 && (
                         <ThinkingTrace
                           status="done"
-                          steps={streamState.meta.thoughts}
-                          durationMs={streamState.meta.latencyMs}
+                          steps={traceSteps}
+                          durationMs={msg.meta?.latencyMs}
                           isVi={isVi}
                           defaultExpanded={false}
                         />
                       )}
                       <div className="ftc-ai-bubble">
                         <MarkdownContent
-                          text={streamState.visibleText}
+                          text={msg.content}
                           onCopyCode={(code) => void handleCopyText(code)}
                           isVi={isVi}
-                          isStreaming
+                          isStopped={Boolean(msg.meta?.stopped)}
                         />
                       </div>
+                      {isLatestAssistant && (
+                        <button
+                          type="button"
+                          className="f3-u086-regen"
+                          onClick={handleRegenerate}
+                        >
+                          <svg viewBox="0 0 14 14" aria-hidden="true">
+                            <path d="M11.5 7a4.5 4.5 0 1 1-1.3-3.2M11.5 2v2.5H9" />
+                          </svg>
+                          <span>{isVi ? 'Tạo lại' : 'Regenerate'}</span>
+                        </button>
+                      )}
                     </div>
                   </div>
                 </div>
-              )}
+              );
+            })}
 
-              <div ref={messagesEndRef} />
-            </div>
+            {loading && (
+              <div className="ftc-ai-msg" data-role="assistant">
+                <div className="f3-u086-a">
+                  <span className="f3-u086-av is-gen" aria-hidden="true">
+                    <img src={F3DN_LOGO_URL} alt="" />
+                  </span>
+                  <div className="f3-u086-col">
+                    <ThinkingTrace
+                      status="thinking"
+                      steps={liveThinkingSteps}
+                      isVi={isVi}
+                      defaultExpanded
+                    />
+                  </div>
+                </div>
+              </div>
+            )}
 
-            <div className="ftc-ai-composer">
-              <AiPromptComposer
-                value={input}
-                onChange={setInput}
-                onSubmit={(finalPrompt) => void handleSend(finalPrompt)}
-                onStop={handleStop}
-                isGenerating={isBusy}
-                placeholder={
-                  isVi
-                    ? 'Hỏi bất cứ điều gì về FTC hoặc F3DN...'
-                    : 'Ask anything about FTC or F3DN...'
-                }
-                isVi={isVi}
-                models={FREE_AI_MODELS}
-                activeModelId={modelId}
-                onSelectModel={(next) => setModelId(next as FreeModelId)}
-              />
-            </div>
+            {streamState && (
+              <div className="ftc-ai-msg" data-role="assistant">
+                <div className="f3-u086-a">
+                  <span className="f3-u086-av is-gen" aria-hidden="true">
+                    <img src={F3DN_LOGO_URL} alt="" />
+                  </span>
+                  <div className="f3-u086-col">
+                    {streamState.meta.thoughts && streamState.meta.thoughts.length > 0 && (
+                      <ThinkingTrace
+                        status="done"
+                        steps={streamState.meta.thoughts}
+                        durationMs={streamState.meta.latencyMs}
+                        isVi={isVi}
+                        defaultExpanded={false}
+                      />
+                    )}
+                    <div className="ftc-ai-bubble">
+                      <MarkdownContent
+                        text={streamState.visibleText}
+                        onCopyCode={(code) => void handleCopyText(code)}
+                        isVi={isVi}
+                        isStreaming
+                      />
+                    </div>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            <div ref={messagesEndRef} />
+          </div>
+
+          <div className="ftc-ai-composer" style={{ '--i': 2 } as React.CSSProperties}>
+            <AiPromptComposer
+              value={input}
+              onChange={setInput}
+              onSubmit={(finalPrompt) => void handleSend(finalPrompt)}
+              onStop={handleStop}
+              isGenerating={isBusy}
+              autoFocusOpen={open}
+              placeholder={
+                isVi
+                  ? 'Hỏi bất cứ điều gì về FTC hoặc F3DN...'
+                  : 'Ask anything about FTC or F3DN...'
+              }
+              isVi={isVi}
+              models={FREE_AI_MODELS}
+              activeModelId={modelId}
+              onSelectModel={(next) => setModelId(next as FreeModelId)}
+            />
           </div>
         </section>
-      )}
-    </>
+      </div>
+    </div>
   );
 };

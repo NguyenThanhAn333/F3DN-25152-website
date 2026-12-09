@@ -16,6 +16,7 @@ export interface AiPromptComposerProps {
   models: ComposerModelOption[];
   activeModelId: string;
   onSelectModel: (modelId: string) => void;
+  autoFocusOpen?: boolean;
 }
 
 const LINE_HEIGHT = 22;
@@ -32,6 +33,7 @@ export const AiPromptComposer: React.FC<AiPromptComposerProps> = ({
   models,
   activeModelId,
   onSelectModel,
+  autoFocusOpen = false,
 }) => {
   const rootRef = useRef<HTMLDivElement | null>(null);
   const boxRef = useRef<HTMLDivElement | null>(null);
@@ -119,6 +121,15 @@ export const AiPromptComposer: React.FC<AiPromptComposerProps> = ({
   useEffect(() => {
     grow();
   }, [value, grow]);
+
+  useEffect(() => {
+    if (!autoFocusOpen) return undefined;
+    const rm = isReducedMotion();
+    const timer = window.setTimeout(() => {
+      taRef.current?.focus({ preventScroll: true });
+    }, rm ? 0 : 320);
+    return () => window.clearTimeout(timer);
+  }, [autoFocusOpen]);
 
   const canSend = Boolean(value.trim());
 

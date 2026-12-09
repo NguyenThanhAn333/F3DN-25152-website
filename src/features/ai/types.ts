@@ -31,6 +31,7 @@ export interface AiMessageMeta {
   model: string;
   latencyMs?: number;
   thoughts?: string[];
+  stopped?: boolean;
 }
 
 export interface AiChatMessage {

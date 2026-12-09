@@ -4,7 +4,7 @@ import { buildKnowledgeCorpus, retrieveRelevantDocs } from './knowledgeBase';
 import { askFtcAi, FREE_AI_MODELS } from './providers';
 import { AiPromptComposer } from '../../ui/AiPromptComposer';
 import { ThinkingTrace } from '../../ui/ThinkingTrace';
-import type { AiChatMessage, FreeModelId } from './types';
+import type { AiChatMessage, AiMessageMeta, FreeModelId } from './types';
 import './ftc-ai-assistant.css';
 
 const CHAT_STORAGE_KEY = 'f3dn_ftc_ai_chat_v2';
@@ -26,6 +26,14 @@ const QUICK_PROMPTS = {
   ],
 };
 
+interface StreamState {
+  id: string;
+  fullText: string;
+  visibleText: string;
+  createdAt: string;
+  meta: AiMessageMeta;
+}
+
 function loadInitialMessages(): AiChatMessage[] {
   if (typeof window === 'undefined') return [];
   try {
@@ -38,27 +46,55 @@ function loadInitialMessages(): AiChatMessage[] {
   }
 }
 
-function renderInlineMarkdown(text: string): React.ReactNode[] {
+function renderPlainRun(text: string, animateWords: boolean, keyRef: { current: number }): React.ReactNode[] {
+  if (!animateWords) return [text];
+  return text.split(/(\s+)/).map((part) => {
+    const key = keyRef.current++;
+    if (!part) return null;
+    if (/^\s+$/.test(part)) return <React.Fragment key={key}>{part}</React.Fragment>;
+    return (
+      <span key={key} className="f3-u086-w">
+        {part}
+      </span>
+    );
+  });
+}
+
+function renderInlineMarkdown(text: string, animateWords = false): React.ReactNode[] {
   const nodes: React.ReactNode[] = [];
   const pattern = /(\*\*[^*\n]+\*\*|`[^`\n]+`|\*[^*\n]+\*|(?<![\w])_[^_\n]+_(?![\w]))/g;
   let lastIndex = 0;
   let match: RegExpExecArray | null = pattern.exec(text);
-  let keyIdx = 0;
+  const keyRef = { current: 0 };
 
   while (match) {
     if (match.index > lastIndex) {
-      nodes.push(text.slice(lastIndex, match.index));
+      nodes.push(...renderPlainRun(text.slice(lastIndex, match.index), animateWords, keyRef));
     }
     const token = match[0];
+    const key = keyRef.current++;
+    const cls = animateWords ? 'f3-u086-w' : undefined;
     if (token.startsWith('**') && token.endsWith('**')) {
-      nodes.push(<strong key={keyIdx++}>{token.slice(2, -2)}</strong>);
+      nodes.push(
+        <strong key={key} className={cls}>
+          {token.slice(2, -2)}
+        </strong>
+      );
     } else if (token.startsWith('`') && token.endsWith('`')) {
-      nodes.push(<code key={keyIdx++}>{token.slice(1, -1)}</code>);
+      nodes.push(
+        <code key={key} className={cls}>
+          {token.slice(1, -1)}
+        </code>
+      );
     } else if (
       (token.startsWith('*') && token.endsWith('*')) ||
       (token.startsWith('_') && token.endsWith('_'))
     ) {
-      nodes.push(<em key={keyIdx++}>{token.slice(1, -1)}</em>);
+      nodes.push(
+        <em key={key} className={cls}>
+          {token.slice(1, -1)}
+        </em>
+      );
     } else {
       nodes.push(token);
     }
@@ -67,7 +103,7 @@ function renderInlineMarkdown(text: string): React.ReactNode[] {
   }
 
   if (lastIndex < text.length) {
-    nodes.push(text.slice(lastIndex));
+    nodes.push(...renderPlainRun(text.slice(lastIndex), animateWords, keyRef));
   }
   return nodes;
 }
@@ -76,30 +112,39 @@ const MarkdownContent: React.FC<{
   text: string;
   onCopyCode: (code: string) => void;
   isVi: boolean;
-}> = ({ text, onCopyCode, isVi }) => {
+  isStreaming?: boolean;
+  isStopped?: boolean;
+}> = ({ text, onCopyCode, isVi, isStreaming = false, isStopped = false }) => {
+  const balancedText = useMemo(() => {
+    if (!isStreaming) return text;
+    const fenceCount = (text.match(/```/g) || []).length;
+    return fenceCount % 2 === 1 ? `${text}\n\`\`\`` : text;
+  }, [text, isStreaming]);
+
   const segments = useMemo(() => {
     const out: Array<{ type: 'text' | 'code'; lang?: string; body: string }> = [];
     const fence = /```([\w+-]*)\n([\s\S]*?)```/g;
     let last = 0;
-    let m: RegExpExecArray | null = fence.exec(text);
+    let m: RegExpExecArray | null = fence.exec(balancedText);
 
     while (m) {
       if (m.index > last) {
-        out.push({ type: 'text', body: text.slice(last, m.index) });
+        out.push({ type: 'text', body: balancedText.slice(last, m.index) });
       }
       out.push({ type: 'code', lang: m[1] || 'code', body: m[2].trimEnd() });
       last = m.index + m[0].length;
-      m = fence.exec(text);
+      m = fence.exec(balancedText);
     }
-    if (last < text.length) {
-      out.push({ type: 'text', body: text.slice(last) });
+    if (last < balancedText.length) {
+      out.push({ type: 'text', body: balancedText.slice(last) });
     }
     return out;
-  }, [text]);
+  }, [balancedText]);
 
   return (
     <div className="ftc-ai-md">
       {segments.map((seg, idx) => {
+        const isLastSeg = idx === segments.length - 1;
         if (seg.type === 'code') {
           return (
             <div key={idx} className="ftc-ai-codeblock">
@@ -114,7 +159,12 @@ const MarkdownContent: React.FC<{
                 </button>
               </div>
               <pre>
-                <code>{seg.body}</code>
+                <code>
+                  {seg.body}
+                  {isStreaming && isLastSeg && (
+                    <span className="f3-u086-caret" aria-hidden="true" />
+                  )}
+                </code>
               </pre>
             </div>
           );
@@ -125,13 +175,24 @@ const MarkdownContent: React.FC<{
         let listItems: string[] = [];
         let listOrdered = false;
 
-        const flushList = (keyPrefix: string) => {
+        const nonEmptyLineIndices: number[] = [];
+        lines.forEach((raw, i) => {
+          if (raw.trim()) nonEmptyLineIndices.push(i);
+        });
+        const lastNonEmptyIdx = nonEmptyLineIndices[nonEmptyLineIndices.length - 1] ?? -1;
+
+        const flushList = (keyPrefix: string, appendCaret = false) => {
           if (listItems.length === 0) return;
           if (listOrdered) {
             blocks.push(
               <ol key={`${keyPrefix}-ol`}>
                 {listItems.map((item, li) => (
-                  <li key={li}>{renderInlineMarkdown(item)}</li>
+                  <li key={li}>
+                    {renderInlineMarkdown(item, isStreaming)}
+                    {appendCaret && li === listItems.length - 1 && (
+                      <span className="f3-u086-caret" aria-hidden="true" />
+                    )}
+                  </li>
                 ))}
               </ol>
             );
@@ -139,7 +200,12 @@ const MarkdownContent: React.FC<{
             blocks.push(
               <ul key={`${keyPrefix}-ul`}>
                 {listItems.map((item, li) => (
-                  <li key={li}>{renderInlineMarkdown(item)}</li>
+                  <li key={li}>
+                    {renderInlineMarkdown(item, isStreaming)}
+                    {appendCaret && li === listItems.length - 1 && (
+                      <span className="f3-u086-caret" aria-hidden="true" />
+                    )}
+                  </li>
                 ))}
               </ul>
             );
@@ -149,6 +215,7 @@ const MarkdownContent: React.FC<{
 
         lines.forEach((rawLine, li) => {
           const line = rawLine.trim();
+          const showCaretHere = isStreaming && isLastSeg && li === lastNonEmptyIdx;
           if (!line) {
             flushList(`${idx}-${li}`);
             return;
@@ -157,7 +224,8 @@ const MarkdownContent: React.FC<{
             flushList(`${idx}-${li}`);
             blocks.push(
               <p key={`${idx}-${li}`} className="ftc-ai-md__heading">
-                <strong>{renderInlineMarkdown(line.replace(/^#{1,4}\s+/, ''))}</strong>
+                <strong>{renderInlineMarkdown(line.replace(/^#{1,4}\s+/, ''), isStreaming)}</strong>
+                {showCaretHere && <span className="f3-u086-caret" aria-hidden="true" />}
               </p>
             );
           } else if (/^[-*•]\s+/.test(line)) {
@@ -170,13 +238,24 @@ const MarkdownContent: React.FC<{
             listItems.push(line.replace(/^\d+\.\s+/, ''));
           } else {
             flushList(`${idx}-${li}`);
-            blocks.push(<p key={`${idx}-${li}`}>{renderInlineMarkdown(line)}</p>);
+            blocks.push(
+              <p key={`${idx}-${li}`}>
+                {renderInlineMarkdown(line, isStreaming)}
+                {showCaretHere && <span className="f3-u086-caret" aria-hidden="true" />}
+              </p>
+            );
           }
         });
-        flushList(`${idx}-end`);
+        flushList(`${idx}-end`, isStreaming && isLastSeg && listItems.length > 0);
 
         return <React.Fragment key={idx}>{blocks}</React.Fragment>;
       })}
+
+      {isStopped && (
+        <span className="f3-u086-stop">
+          {isVi ? '— Đã dừng tại đây' : '— Stopped here'}
+        </span>
+      )}
     </div>
   );
 };
@@ -193,9 +272,13 @@ export const FtcAiAssistant: React.FC = () => {
   const [input, setInput] = useState('');
   const [activePrompt, setActivePrompt] = useState('');
   const [loading, setLoading] = useState(false);
+  const [streamState, setStreamState] = useState<StreamState | null>(null);
 
   const abortRef = useRef<AbortController | null>(null);
+  const streamTimerRef = useRef<number>(0);
   const messagesEndRef = useRef<HTMLDivElement>(null);
+
+  const isBusy = loading || streamState !== null;
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -205,6 +288,14 @@ export const FtcAiAssistant: React.FC = () => {
       // noop
     }
   }, [messages]);
+
+  useEffect(
+    () => () => {
+      window.clearTimeout(streamTimerRef.current);
+      abortRef.current?.abort();
+    },
+    []
+  );
 
   // Keyboard shortcuts: Alt+A toggle, Esc close
   useEffect(() => {
@@ -263,7 +354,7 @@ export const FtcAiAssistant: React.FC = () => {
     if (open) {
       messagesEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
     }
-  }, [messages, loading, open]);
+  }, [messages, loading, streamState?.visibleText, open]);
 
   const liveThinkingSteps = useMemo(() => {
     if (!loading) return [];
@@ -299,19 +390,71 @@ export const FtcAiAssistant: React.FC = () => {
     }
   };
 
-  const handleSend = async (overridePrompt?: string) => {
-    const prompt = (overridePrompt ?? input).trim();
-    if (!prompt || loading) return;
+  const startWordStream = (
+    fullText: string,
+    meta: AiMessageMeta,
+    createdAt: string
+  ) => {
+    window.clearTimeout(streamTimerRef.current);
+    const msgId = `msg_${Date.now()}_a`;
+    const reduced =
+      typeof window !== 'undefined' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-    const userMsg: AiChatMessage = {
-      id: `msg_${Date.now()}_u`,
-      role: 'user',
-      content: prompt,
-      createdAt: new Date().toISOString(),
+    if (reduced) {
+      setMessages((prev) => [
+        ...prev,
+        { id: msgId, role: 'assistant', content: fullText, createdAt, meta },
+      ]);
+      return;
+    }
+
+    const chunks = fullText.match(/\S+\s*/g) || [fullText];
+    const stepSize = Math.max(2, Math.ceil(chunks.length / 60));
+    let cursor = Math.min(stepSize, chunks.length);
+
+    const initialVisible = chunks.slice(0, cursor).join('');
+    setStreamState({
+      id: msgId,
+      fullText,
+      visibleText: initialVisible,
+      createdAt,
+      meta,
+    });
+
+    if (cursor >= chunks.length) {
+      streamTimerRef.current = window.setTimeout(() => {
+        setMessages((prev) => [
+          ...prev,
+          { id: msgId, role: 'assistant', content: fullText, createdAt, meta },
+        ]);
+        setStreamState(null);
+      }, 220);
+      return;
+    }
+
+    const tick = () => {
+      cursor = Math.min(cursor + stepSize, chunks.length);
+      const nextVisible = chunks.slice(0, cursor).join('');
+      if (cursor >= chunks.length) {
+        setStreamState((prev) => (prev ? { ...prev, visibleText: fullText } : null));
+        streamTimerRef.current = window.setTimeout(() => {
+          setMessages((prev) => [
+            ...prev,
+            { id: msgId, role: 'assistant', content: fullText, createdAt, meta },
+          ]);
+          setStreamState(null);
+        }, 280);
+      } else {
+        setStreamState((prev) => (prev ? { ...prev, visibleText: nextVisible } : null));
+        streamTimerRef.current = window.setTimeout(tick, 34);
+      }
     };
 
-    setMessages((prev) => [...prev, userMsg]);
-    if (!overridePrompt) setInput('');
+    streamTimerRef.current = window.setTimeout(tick, 34);
+  };
+
+  const runPrompt = async (prompt: string, baseHistory: AiChatMessage[]) => {
     setActivePrompt(prompt);
     setLoading(true);
 
@@ -321,37 +464,96 @@ export const FtcAiAssistant: React.FC = () => {
     try {
       const response = await askFtcAi({
         prompt,
-        history: messages,
+        history: baseHistory,
         lang,
         modelId,
         signal: controller.signal,
       });
 
-      const assistantMsg: AiChatMessage = {
-        id: `msg_${Date.now()}_a`,
-        role: 'assistant',
-        content: response.content,
-        createdAt: new Date().toISOString(),
-        meta: response.meta,
-      };
-      setMessages((prev) => [...prev, assistantMsg]);
+      abortRef.current = null;
+      setActivePrompt('');
+      setLoading(false);
+      startWordStream(response.content, response.meta, new Date().toISOString());
     } catch (err) {
+      abortRef.current = null;
+      setActivePrompt('');
+      setLoading(false);
       if (err instanceof DOMException && err.name === 'AbortError') {
         pushToast({
           type: 'info',
           title: isVi ? 'Đã dừng phản hồi' : 'Generation stopped',
         });
       }
-    } finally {
-      abortRef.current = null;
-      setActivePrompt('');
-      setLoading(false);
     }
   };
 
-  const handleStop = () => {
-    abortRef.current?.abort();
+  const handleSend = async (overridePrompt?: string) => {
+    const prompt = (overridePrompt ?? input).trim();
+    if (!prompt || isBusy) return;
+
+    const userMsg: AiChatMessage = {
+      id: `msg_${Date.now()}_u`,
+      role: 'user',
+      content: prompt,
+      createdAt: new Date().toISOString(),
+    };
+
+    const historyBefore = messages;
+    setMessages((prev) => [...prev, userMsg]);
+    if (!overridePrompt) setInput('');
+    await runPrompt(prompt, historyBefore);
   };
+
+  const handleStop = () => {
+    if (loading) {
+      abortRef.current?.abort();
+      return;
+    }
+    if (streamState) {
+      window.clearTimeout(streamTimerRef.current);
+      const frozen = streamState;
+      setStreamState(null);
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: frozen.id,
+          role: 'assistant',
+          content: frozen.visibleText.trimEnd(),
+          createdAt: frozen.createdAt,
+          meta: { ...frozen.meta, stopped: true },
+        },
+      ]);
+      pushToast({
+        type: 'info',
+        title: isVi ? 'Đã dừng phản hồi' : 'Generation stopped',
+      });
+    }
+  };
+
+  const handleRegenerate = () => {
+    if (isBusy) return;
+    let lastUserIdx = -1;
+    for (let i = messages.length - 1; i >= 0; i -= 1) {
+      if (messages[i].role === 'user') {
+        lastUserIdx = i;
+        break;
+      }
+    }
+    if (lastUserIdx < 0) return;
+
+    const lastUser = messages[lastUserIdx];
+    const historyBefore = messages.slice(0, lastUserIdx);
+    const trimmedMessages = messages.slice(0, lastUserIdx + 1);
+    setMessages(trimmedMessages);
+    void runPrompt(lastUser.content, historyBefore);
+  };
+
+  const lastAssistantId = useMemo(() => {
+    for (let i = messages.length - 1; i >= 0; i -= 1) {
+      if (messages[i].role === 'assistant') return messages[i].id;
+    }
+    return null;
+  }, [messages]);
 
   return (
     <>
@@ -411,11 +613,17 @@ export const FtcAiAssistant: React.FC = () => {
             </div>
 
             <div className="ftc-ai-header-actions">
-              {messages.length > 0 && (
+              {(messages.length > 0 || streamState) && (
                 <button
                   type="button"
                   className="ftc-ai-icon-btn"
-                  onClick={() => setMessages([])}
+                  onClick={() => {
+                    window.clearTimeout(streamTimerRef.current);
+                    abortRef.current?.abort();
+                    setStreamState(null);
+                    setLoading(false);
+                    setMessages([]);
+                  }}
                   title={isVi ? 'Xoá đoạn chat' : 'Clear chat'}
                   aria-label={isVi ? 'Xoá đoạn chat' : 'Clear chat'}
                 >
@@ -477,8 +685,8 @@ export const FtcAiAssistant: React.FC = () => {
           </header>
 
           <div className="ftc-ai-body">
-            <div className="ftc-ai-messages">
-              {messages.length === 0 && (
+            <div className="ftc-ai-messages" aria-live="polite" data-lenis-prevent>
+              {messages.length === 0 && !loading && !streamState && (
                 <div className="ftc-ai-card">
                   <p className="ftc-ai-card__title">
                     {isVi
@@ -496,6 +704,7 @@ export const FtcAiAssistant: React.FC = () => {
                         key={q}
                         type="button"
                         className="ftc-ai-chip"
+                        disabled={isBusy}
                         onClick={() => void handleSend(q)}
                       >
                         {q}
@@ -506,28 +715,54 @@ export const FtcAiAssistant: React.FC = () => {
               )}
 
               {messages.map((msg) => {
-                const traceSteps = msg.meta?.thoughts ?? [];
-                return (
-                  <div key={msg.id} className="ftc-ai-msg" data-role={msg.role}>
-                    {msg.role === 'assistant' && traceSteps.length > 0 && (
-                      <ThinkingTrace
-                        status="done"
-                        steps={traceSteps}
-                        durationMs={msg.meta?.latencyMs}
-                        isVi={isVi}
-                        defaultExpanded={false}
-                      />
-                    )}
-                    <div className="ftc-ai-bubble">
-                      {msg.role === 'assistant' ? (
-                        <MarkdownContent
-                          text={msg.content}
-                          onCopyCode={(code) => void handleCopyText(code)}
-                          isVi={isVi}
-                        />
-                      ) : (
+                if (msg.role === 'user') {
+                  return (
+                    <div key={msg.id} className="ftc-ai-msg" data-role="user">
+                      <div className="ftc-ai-bubble">
                         <span>{msg.content}</span>
-                      )}
+                      </div>
+                    </div>
+                  );
+                }
+
+                const traceSteps = msg.meta?.thoughts ?? [];
+                const isLatestAssistant = msg.id === lastAssistantId && !isBusy;
+
+                return (
+                  <div key={msg.id} className="ftc-ai-msg" data-role="assistant">
+                    <div className="f3-u086-a">
+                      <span className="f3-u086-av" aria-hidden="true" />
+                      <div className="f3-u086-col">
+                        {traceSteps.length > 0 && (
+                          <ThinkingTrace
+                            status="done"
+                            steps={traceSteps}
+                            durationMs={msg.meta?.latencyMs}
+                            isVi={isVi}
+                            defaultExpanded={false}
+                          />
+                        )}
+                        <div className="ftc-ai-bubble">
+                          <MarkdownContent
+                            text={msg.content}
+                            onCopyCode={(code) => void handleCopyText(code)}
+                            isVi={isVi}
+                            isStopped={Boolean(msg.meta?.stopped)}
+                          />
+                        </div>
+                        {isLatestAssistant && (
+                          <button
+                            type="button"
+                            className="f3-u086-regen"
+                            onClick={handleRegenerate}
+                          >
+                            <svg viewBox="0 0 14 14" aria-hidden="true">
+                              <path d="M11.5 7a4.5 4.5 0 1 1-1.3-3.2M11.5 2v2.5H9" />
+                            </svg>
+                            <span>{isVi ? 'Tạo lại' : 'Regenerate'}</span>
+                          </button>
+                        )}
+                      </div>
                     </div>
                   </div>
                 );
@@ -535,12 +770,44 @@ export const FtcAiAssistant: React.FC = () => {
 
               {loading && (
                 <div className="ftc-ai-msg" data-role="assistant">
-                  <ThinkingTrace
-                    status="thinking"
-                    steps={liveThinkingSteps}
-                    isVi={isVi}
-                    defaultExpanded
-                  />
+                  <div className="f3-u086-a">
+                    <span className="f3-u086-av is-gen" aria-hidden="true" />
+                    <div className="f3-u086-col">
+                      <ThinkingTrace
+                        status="thinking"
+                        steps={liveThinkingSteps}
+                        isVi={isVi}
+                        defaultExpanded
+                      />
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {streamState && (
+                <div className="ftc-ai-msg" data-role="assistant">
+                  <div className="f3-u086-a">
+                    <span className="f3-u086-av is-gen" aria-hidden="true" />
+                    <div className="f3-u086-col">
+                      {streamState.meta.thoughts && streamState.meta.thoughts.length > 0 && (
+                        <ThinkingTrace
+                          status="done"
+                          steps={streamState.meta.thoughts}
+                          durationMs={streamState.meta.latencyMs}
+                          isVi={isVi}
+                          defaultExpanded={false}
+                        />
+                      )}
+                      <div className="ftc-ai-bubble">
+                        <MarkdownContent
+                          text={streamState.visibleText}
+                          onCopyCode={(code) => void handleCopyText(code)}
+                          isVi={isVi}
+                          isStreaming
+                        />
+                      </div>
+                    </div>
+                  </div>
                 </div>
               )}
 
@@ -553,7 +820,7 @@ export const FtcAiAssistant: React.FC = () => {
                 onChange={setInput}
                 onSubmit={(finalPrompt) => void handleSend(finalPrompt)}
                 onStop={handleStop}
-                isGenerating={loading}
+                isGenerating={isBusy}
                 placeholder={
                   isVi
                     ? 'Hỏi bất cứ điều gì về FTC hoặc F3DN...'

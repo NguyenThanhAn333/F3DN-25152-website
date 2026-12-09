@@ -5,7 +5,7 @@ import { Reveal } from '../ui/Reveal';
 const F3SIM_URL = 'https://sim.25152.vn/';
 
 export const GamesSection: React.FC = () => {
-  const { lang, user, setAuthModalOpen } = useAppStore();
+  const { lang } = useAppStore();
   const isVi = lang === 'Vietnamese';
 
   const [simFullscreen, setSimFullscreen] = useState(false);
@@ -40,8 +40,8 @@ export const GamesSection: React.FC = () => {
         },
         {
           num: '03',
-          title: 'Trải nghiệm dành riêng cho thành viên',
-          desc: 'Đăng nhập tài khoản F3DN để mở khóa sân đấu 3D toàn màn hình và luyện tập mọi lúc mọi nơi.',
+          title: 'Chơi ngay không cần đăng nhập',
+          desc: 'Trải nghiệm sân đấu 3D toàn màn hình và luyện tập mọi lúc mọi nơi mà không cần tài khoản.',
         },
       ]
     : [
@@ -57,8 +57,8 @@ export const GamesSection: React.FC = () => {
         },
         {
           num: '03',
-          title: 'Member Arena Access',
-          desc: 'Sign in with your F3DN account to unlock the full-screen 3D simulator anytime, anywhere.',
+          title: 'Instant Open Access',
+          desc: 'Jump straight into the full-screen 3D simulator anytime—no sign-in required.',
         },
       ];
 
@@ -101,12 +101,8 @@ export const GamesSection: React.FC = () => {
                   color: 'var(--fg)',
                 }}
               >
-                <span className="w-2 h-2 rounded-full" style={{ background: user ? 'var(--green)' : 'var(--amber)' }} />
-                {user
-                  ? `${isVi ? 'Người chơi' : 'Player'}: @${user.username}`
-                  : isVi
-                    ? 'Yêu cầu đăng nhập để chơi'
-                    : 'Account required to play'}
+                <span className="w-2 h-2 rounded-full" style={{ background: 'var(--green)' }} />
+                {isVi ? 'Chơi tự do · Không cần đăng nhập' : 'Open Play · No Login Required'}
               </span>
             </div>
 
@@ -144,24 +140,20 @@ export const GamesSection: React.FC = () => {
               </div>
 
               <div className="flex items-center gap-2 flex-wrap">
-                {user && (
-                  <>
-                    <button
-                      type="button"
-                      onClick={() => setSimReloadKey((k) => k + 1)}
-                      className="f3-btn f3-btn-line text-xs py-1.5 px-3"
-                    >
-                      ↻ {isVi ? 'Tải lại' : 'Reload'}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setSimFullscreen(true)}
-                      className="f3-btn f3-btn-primary text-xs py-1.5 px-3.5"
-                    >
-                      ⛶ {isVi ? 'Toàn màn hình' : 'Fullscreen'}
-                    </button>
-                  </>
-                )}
+                <button
+                  type="button"
+                  onClick={() => setSimReloadKey((k) => k + 1)}
+                  className="f3-btn f3-btn-line text-xs py-1.5 px-3"
+                >
+                  ↻ {isVi ? 'Tải lại' : 'Reload'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSimFullscreen(true)}
+                  className="f3-btn f3-btn-primary text-xs py-1.5 px-3.5"
+                >
+                  ⛶ {isVi ? 'Toàn màn hình' : 'Fullscreen'}
+                </button>
                 <a
                   href={F3SIM_URL}
                   target="_blank"
@@ -209,55 +201,14 @@ export const GamesSection: React.FC = () => {
                 </div>
               )}
 
-              {user ? (
-                <iframe
-                  key={simReloadKey}
-                  src={F3SIM_URL}
-                  title="F3Sim 1.0 — F3DN FTC 3D Simulator"
-                  className="w-full h-full flex-1 border-0 bg-[#02122f]"
-                  allow="fullscreen; gamepad; accelerometer; gyroscope"
-                  allowFullScreen
-                />
-              ) : (
-                <div
-                  className="absolute inset-0 flex flex-col items-center justify-center p-6 text-center gap-4"
-                  style={{
-                    background:
-                      'radial-gradient(circle at 50% 30%, rgba(139,163,197,0.22), transparent 60%), linear-gradient(160deg, #02122f 0%, #0d2244 100%)',
-                  }}
-                >
-                  <span
-                    className="w-12 h-12 rounded-full border grid place-items-center text-lg"
-                    style={{
-                      background: 'rgba(139, 163, 197, 0.16)',
-                      borderColor: 'rgba(240, 236, 221, 0.3)',
-                      color: '#f0ecdd',
-                    }}
-                  >
-                    🔒
-                  </span>
-                  <div className="space-y-1.5 max-w-md">
-                    <p className="font-mono text-[11px] uppercase tracking-[0.16em] m-0" style={{ color: '#8ba3c5' }}>
-                      F3SIM 1.0 · SIM.25152.VN
-                    </p>
-                    <h4 className="f3-display text-2xl sm:text-3xl m-0" style={{ color: '#f0ecdd' }}>
-                      {isVi ? 'Đăng nhập để mở F3Sim 1.0' : 'Sign in to Launch F3Sim 1.0'}
-                    </h4>
-                    <p className="text-xs sm:text-sm m-0" style={{ color: '#c2cfe2' }}>
-                      {isVi
-                        ? 'Đăng nhập tài khoản F3DN để trực tiếp trải nghiệm giải đấu mô phỏng 3D ngay trên website.'
-                        : 'Sign in with your F3DN account to launch the 3D tournament simulator right inside the website.'}
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setAuthModalOpen(true)}
-                    className="f3-btn f3-btn-primary px-6 py-2.5 text-sm"
-                  >
-                    {isVi ? 'Đăng nhập / Đăng ký để chơi →' : 'Sign In / Sign Up to Play →'}
-                  </button>
-                </div>
-              )}
+              <iframe
+                key={simReloadKey}
+                src={F3SIM_URL}
+                title="F3Sim 1.0 — F3DN FTC 3D Simulator"
+                className="w-full h-full flex-1 border-0 bg-[#02122f]"
+                allow="fullscreen; gamepad; accelerometer; gyroscope"
+                allowFullScreen
+              />
             </div>
           </div>
         </div>

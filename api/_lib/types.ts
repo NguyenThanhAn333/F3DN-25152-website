@@ -10,6 +10,12 @@ export interface DbUser {
   passwordHash: string;
   passwordSalt: string;
   followedHandles: string[];
+  usernameChangedAt?: string;
+  displayNameChangedAt?: string;
+  interests?: string[];
+  websiteUrl?: string;
+  showRecentViews?: boolean;
+  isPrivateProfile?: boolean;
   preferences?: {
     lang?: 'Vietnamese' | 'English';
     theme?: 'dark' | 'light';
@@ -26,6 +32,12 @@ export interface PublicUser {
   avatarUrl?: string;
   role: 'member' | 'guest' | 'admin';
   bio?: string;
+  usernameChangedAt?: string;
+  displayNameChangedAt?: string;
+  interests?: string[];
+  websiteUrl?: string;
+  showRecentViews?: boolean;
+  isPrivateProfile?: boolean;
 }
 
 export interface CommunityComment {
@@ -72,6 +84,7 @@ export interface ClientCommunityPost {
   body: string;
   author: string;
   authorHandle: string;
+  authorAvatar?: string;
   tags: string[];
   attachments?: ChatAttachment[];
   codeSnippet?: PostCodeSnippet;

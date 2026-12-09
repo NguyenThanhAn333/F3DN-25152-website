@@ -57,7 +57,16 @@ interface AppContextValue {
   setAuthModalOpen: React.Dispatch<React.SetStateAction<boolean>>;
   signIn: (emailOrUser: string, password: string, displayName?: string) => Promise<{ ok: boolean; error?: string; field?: string }>;
   signUp: (username: string, email: string, password: string) => Promise<{ ok: boolean; error?: string; field?: string }>;
-  updateUserProfile: (payload: { displayName?: string; bio?: string }) => Promise<void>;
+  updateUserProfile: (payload: {
+    displayName?: string;
+    username?: string;
+    bio?: string;
+    avatarUrl?: string | null;
+    interests?: string[];
+    websiteUrl?: string;
+    showRecentViews?: boolean;
+    isPrivateProfile?: boolean;
+  }) => Promise<{ ok: boolean; error?: string; field?: string }>;
   continueAsGuest: () => void;
   signOut: () => Promise<void>;
   visitorCount: number | null;
@@ -330,20 +339,58 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     []
   );
 
-  const updateUserProfile = useCallback(async (payload: { displayName?: string; bio?: string }) => {
-    try {
-      const res = await apiClient.updateProfile(payload);
-      setUser(res.user);
-      window.localStorage.setItem(STORAGE_USER, JSON.stringify(res.user));
-    } catch {
-      setUser((prev) => {
-        if (!prev) return prev;
-        const next = { ...prev, ...payload };
-        window.localStorage.setItem(STORAGE_USER, JSON.stringify(next));
-        return next;
-      });
-    }
-  }, []);
+  const updateUserProfile = useCallback(
+    async (payload: {
+      displayName?: string;
+      username?: string;
+      bio?: string;
+      avatarUrl?: string | null;
+      interests?: string[];
+      websiteUrl?: string;
+      showRecentViews?: boolean;
+      isPrivateProfile?: boolean;
+    }): Promise<{ ok: boolean; error?: string; field?: string }> => {
+      try {
+        const res = await apiClient.updateProfile(payload);
+        setUser(res.user);
+        window.localStorage.setItem(STORAGE_USER, JSON.stringify(res.user));
+        return { ok: true };
+      } catch (err) {
+        if (
+          err instanceof ApiError &&
+          !err.networkError &&
+          err.status !== 404 &&
+          err.status !== 502 &&
+          err.status !== 503
+        ) {
+          return { ok: false, error: err.message, field: err.field };
+        }
+        // Offline / static hosting fallback
+        setUser((prev) => {
+          if (!prev) return prev;
+          const next: CommunityUser = {
+            ...prev,
+            ...(payload.displayName ? { displayName: payload.displayName } : {}),
+            ...(payload.username ? { username: payload.username } : {}),
+            ...(typeof payload.bio === 'string' ? { bio: payload.bio } : {}),
+            ...(Array.isArray(payload.interests) ? { interests: payload.interests } : {}),
+            ...(typeof payload.websiteUrl === 'string' ? { websiteUrl: payload.websiteUrl || undefined } : {}),
+            ...(typeof payload.showRecentViews === 'boolean' ? { showRecentViews: payload.showRecentViews } : {}),
+            ...(typeof payload.isPrivateProfile === 'boolean' ? { isPrivateProfile: payload.isPrivateProfile } : {}),
+            ...(payload.avatarUrl === null
+              ? { avatarUrl: undefined }
+              : typeof payload.avatarUrl === 'string'
+                ? { avatarUrl: payload.avatarUrl }
+                : {}),
+          };
+          window.localStorage.setItem(STORAGE_USER, JSON.stringify(next));
+          return next;
+        });
+        return { ok: true };
+      }
+    },
+    []
+  );
 
   const continueAsGuest = useCallback(() => {
     const guest: CommunityUser = {

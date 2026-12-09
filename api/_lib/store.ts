@@ -234,7 +234,20 @@ export function mutateDb<T>(mutator: (db: DatabaseState) => T | Promise<T>): Pro
   return task;
 }
 
-export function serializePostForActor(post: StoredCommunityPost, actorId: string | null): ClientCommunityPost {
+export function serializePostForActor(
+  post: StoredCommunityPost,
+  actorId: string | null,
+  users?: DatabaseState['users']
+): ClientCommunityPost {
+  let authorAvatar: string | undefined;
+  if (users && users.length > 0) {
+    const matched = users.find(
+      (u) =>
+        (post.authorId && u.id === post.authorId) ||
+        u.username.toLowerCase() === post.authorHandle.toLowerCase()
+    );
+    authorAvatar = matched?.avatarUrl;
+  }
   return {
     id: post.id,
     section: post.section || 'general',
@@ -242,6 +255,7 @@ export function serializePostForActor(post: StoredCommunityPost, actorId: string
     body: post.body,
     author: post.author,
     authorHandle: post.authorHandle,
+    authorAvatar,
     tags: post.tags,
     attachments: post.attachments,
     codeSnippet: post.codeSnippet,

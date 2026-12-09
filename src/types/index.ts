@@ -11,6 +11,12 @@ export interface CommunityUser {
   avatarUrl?: string;
   role: 'member' | 'guest' | 'admin';
   bio?: string;
+  usernameChangedAt?: string;
+  displayNameChangedAt?: string;
+  interests?: string[];
+  websiteUrl?: string;
+  showRecentViews?: boolean;
+  isPrivateProfile?: boolean;
 }
 
 export interface CommunityComment {
@@ -34,6 +40,7 @@ export interface CommunityPost {
   body: string;
   author: string;
   authorHandle: string;
+  authorAvatar?: string;
   tags: string[];
   attachments?: ChatAttachment[];
   codeSnippet?: PostCodeSnippet;

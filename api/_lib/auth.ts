@@ -92,5 +92,11 @@ export function toPublicUser(user: DbUser): PublicUser {
     avatarUrl: user.avatarUrl,
     role: user.role,
     bio: user.bio,
+    usernameChangedAt: user.usernameChangedAt,
+    displayNameChangedAt: user.displayNameChangedAt,
+    interests: user.interests,
+    websiteUrl: user.websiteUrl,
+    showRecentViews: user.showRecentViews,
+    isPrivateProfile: user.isPrivateProfile,
   };
 }

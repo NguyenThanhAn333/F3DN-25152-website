@@ -3,6 +3,12 @@ import { createPortal } from 'react-dom';
 import { ASSET_BASE } from '../data/content';
 import { ApiError, apiClient } from '../services/apiClient';
 import { useAppStore } from '../store/appStore';
+import {
+  compressAvatarFile,
+  DISPLAY_NAME_COOLDOWN_DAYS,
+  getCooldownInfo,
+  USERNAME_COOLDOWN_DAYS,
+} from '../utils/profileUtils';
 import { TactileSearchBar } from './TactileSearchBar';
 
 export const AppNavbar: React.FC = () => {
@@ -33,8 +39,12 @@ export const AppNavbar: React.FC = () => {
   const [openHelpIdx, setOpenHelpIdx] = useState<number | null>(0);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsName, setSettingsName] = useState('');
+  const [settingsUsername, setSettingsUsername] = useState('');
+  const [settingsAvatar, setSettingsAvatar] = useState<string | null | undefined>(undefined);
   const [settingsBio, setSettingsBio] = useState('');
+  const [settingsErr, setSettingsErr] = useState('');
   const [savingSettings, setSavingSettings] = useState(false);
+  const settingsAvatarRef = useRef<HTMLInputElement>(null);
   const [headerSolid, setHeaderSolid] = useState(false);
   const [headerHidden, setHeaderHidden] = useState(false);
   const langWrapRef = useRef<HTMLDivElement>(null);
@@ -306,18 +316,27 @@ export const AppNavbar: React.FC = () => {
                   }
                 }}
               >
-                <svg viewBox="0 0 46 46" aria-hidden="true">
-                  <rect width="46" height="46" fill="#FFE1CC" />
-                  <path d="M7 46c1.6-8.6 7.6-13 16-13s14.4 4.4 16 13z" fill="#495B7D" />
-                  <path d="M19.6 29h6.8v5.4a3.4 3.4 0 0 1-6.8 0z" fill="#E9B08C" />
-                  <circle cx="23" cy="21" r="9" fill="#F6C6A4" />
-                  <path d="M13.6 21.6c-.8-7 3.6-11.6 9.6-11.6s10.2 4.4 9.4 11c-3-.6-5.8-2.6-7.4-5.2-2.6 3.2-7 5.2-11.6 5.8z" fill="#02122F" />
-                  <circle cx="19.6" cy="22.6" r="1" fill="#02122F" />
-                  <circle cx="26.4" cy="22.6" r="1" fill="#02122F" />
-                  <path d="M20.8 25.8c1.3 1 3.1 1 4.4 0" fill="none" stroke="#02122F" strokeWidth="1.2" strokeLinecap="round" />
-                  <circle cx="17.4" cy="25" r="1.4" fill="#F49B8A" opacity=".55" />
-                  <circle cx="28.6" cy="25" r="1.4" fill="#F49B8A" opacity=".55" />
-                </svg>
+                {user.avatarUrl ? (
+                  <img
+                    src={user.avatarUrl}
+                    alt={user.displayName}
+                    referrerPolicy="no-referrer"
+                    className="w-full h-full object-cover rounded-full"
+                  />
+                ) : (
+                  <svg viewBox="0 0 46 46" aria-hidden="true">
+                    <rect width="46" height="46" fill="#FFE1CC" />
+                    <path d="M7 46c1.6-8.6 7.6-13 16-13s14.4 4.4 16 13z" fill="#495B7D" />
+                    <path d="M19.6 29h6.8v5.4a3.4 3.4 0 0 1-6.8 0z" fill="#E9B08C" />
+                    <circle cx="23" cy="21" r="9" fill="#F6C6A4" />
+                    <path d="M13.6 21.6c-.8-7 3.6-11.6 9.6-11.6s10.2 4.4 9.4 11c-3-.6-5.8-2.6-7.4-5.2-2.6 3.2-7 5.2-11.6 5.8z" fill="#02122F" />
+                    <circle cx="19.6" cy="22.6" r="1" fill="#02122F" />
+                    <circle cx="26.4" cy="22.6" r="1" fill="#02122F" />
+                    <path d="M20.8 25.8c1.3 1 3.1 1 4.4 0" fill="none" stroke="#02122F" strokeWidth="1.2" strokeLinecap="round" />
+                    <circle cx="17.4" cy="25" r="1.4" fill="#F49B8A" opacity=".55" />
+                    <circle cx="28.6" cy="25" r="1.4" fill="#F49B8A" opacity=".55" />
+                  </svg>
+                )}
               </button>
               <span className="f3-u408-dot" aria-hidden="true" />
 
@@ -399,6 +418,9 @@ export const AppNavbar: React.FC = () => {
                   onClick={() => {
                     closeAccount(false);
                     setSettingsName(user.displayName);
+                    setSettingsUsername(user.username);
+                    setSettingsAvatar(undefined);
+                    setSettingsErr('');
                     setSettingsBio(
                       user.bio || 'FPT 3 Da Nang · FTC Team #25152 — Robotics, STEM & Innovation'
                     );
@@ -952,15 +974,40 @@ export const AppNavbar: React.FC = () => {
               </div>
 
               <form
-                className="p-5 space-y-5"
+                className="p-5 space-y-4 max-h-[75vh] overflow-y-auto"
                 onSubmit={async (e) => {
                   e.preventDefault();
                   setSavingSettings(true);
+                  setSettingsErr('');
                   try {
-                    await updateUserProfile({
-                      displayName: settingsName.trim() || user.displayName,
-                      bio: settingsBio.trim(),
-                    });
+                    const displayCooldown = getCooldownInfo(
+                      user.displayNameChangedAt,
+                      DISPLAY_NAME_COOLDOWN_DAYS
+                    );
+                    const usernameCooldown = getCooldownInfo(
+                      user.usernameChangedAt,
+                      USERNAME_COOLDOWN_DAYS
+                    );
+                    const payload: {
+                      displayName?: string;
+                      username?: string;
+                      bio?: string;
+                      avatarUrl?: string | null;
+                    } = { bio: settingsBio.trim() };
+                    if (!displayCooldown.locked && settingsName.trim() && settingsName.trim() !== user.displayName) {
+                      payload.displayName = settingsName.trim();
+                    }
+                    if (!usernameCooldown.locked && settingsUsername.trim() && settingsUsername.trim() !== user.username) {
+                      payload.username = settingsUsername.trim();
+                    }
+                    if (settingsAvatar !== undefined) {
+                      payload.avatarUrl = settingsAvatar;
+                    }
+                    const res = await updateUserProfile(payload);
+                    if (!res.ok) {
+                      setSettingsErr(res.error || (isVi ? 'Không thể lưu cài đặt' : 'Could not save settings'));
+                      return;
+                    }
                     pushToast({
                       title: isVi ? 'Đã lưu cài đặt' : 'Settings saved',
                       type: 'success',
@@ -972,28 +1019,149 @@ export const AppNavbar: React.FC = () => {
                 }}
               >
                 <div className="space-y-3">
-                  <div className="space-y-1.5">
-                    <label
-                      htmlFor="f3-settings-name"
-                      className="block text-xs font-semibold"
-                      style={{ color: 'var(--fg-muted)' }}
+                  {/* Avatar */}
+                  <div className="flex items-center gap-3">
+                    <div
+                      className="w-12 h-12 rounded-full grid place-items-center text-sm font-bold border shrink-0 overflow-hidden"
+                      style={{ background: 'var(--accent-soft)', borderColor: 'var(--line-strong)', color: 'var(--fg)' }}
                     >
-                      {isVi ? 'Tên hiển thị' : 'Display name'}
-                    </label>
-                    <input
-                      id="f3-settings-name"
-                      type="text"
-                      value={settingsName}
-                      onChange={(e) => setSettingsName(e.target.value)}
-                      maxLength={48}
-                      className="w-full px-3.5 py-2.5 rounded-xl border text-sm outline-none"
-                      style={{
-                        background: 'var(--bg)',
-                        borderColor: 'var(--line-strong)',
-                        color: 'var(--fg)',
-                      }}
-                    />
+                      {(settingsAvatar === undefined ? user.avatarUrl : settingsAvatar) ? (
+                        <img
+                          src={(settingsAvatar === undefined ? user.avatarUrl : settingsAvatar) || ''}
+                          alt="Avatar"
+                          referrerPolicy="no-referrer"
+                          className="w-full h-full object-cover"
+                        />
+                      ) : (
+                        (settingsName || user.displayName || 'F').slice(0, 1).toUpperCase()
+                      )}
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <input
+                        ref={settingsAvatarRef}
+                        type="file"
+                        accept="image/*"
+                        className="hidden"
+                        onChange={async (e) => {
+                          const file = e.target.files?.[0];
+                          e.target.value = '';
+                          if (!file) return;
+                          try {
+                            const compressed = await compressAvatarFile(file);
+                            setSettingsAvatar(compressed);
+                            setSettingsErr('');
+                          } catch (err) {
+                            setSettingsErr(err instanceof Error ? err.message : 'Lỗi tải ảnh.');
+                          }
+                        }}
+                      />
+                      <button
+                        type="button"
+                        onClick={() => settingsAvatarRef.current?.click()}
+                        className="px-3 py-1.5 rounded-xl border text-xs font-semibold cursor-pointer"
+                        style={{ background: 'transparent', borderColor: 'var(--line-strong)', color: 'var(--fg)' }}
+                      >
+                        {isVi ? 'Đổi ảnh đại diện' : 'Change avatar'}
+                      </button>
+                      {(settingsAvatar === undefined ? user.avatarUrl : settingsAvatar) && (
+                        <button
+                          type="button"
+                          onClick={() => setSettingsAvatar(null)}
+                          className="px-2.5 py-1.5 rounded-xl border text-xs font-medium cursor-pointer"
+                          style={{ background: 'transparent', borderColor: 'var(--line)', color: 'var(--fg-faint)' }}
+                        >
+                          {isVi ? 'Xoá ảnh' : 'Remove'}
+                        </button>
+                      )}
+                    </div>
                   </div>
+
+                  {/* Display Name (7 days/time) */}
+                  {(() => {
+                    const displayCooldown = getCooldownInfo(
+                      user.displayNameChangedAt,
+                      DISPLAY_NAME_COOLDOWN_DAYS
+                    );
+                    const usernameCooldown = getCooldownInfo(
+                      user.usernameChangedAt,
+                      USERNAME_COOLDOWN_DAYS
+                    );
+                    return (
+                      <>
+                        <div className="space-y-1">
+                          <div className="flex items-center justify-between gap-2">
+                            <label
+                              htmlFor="f3-settings-name"
+                              className="block text-xs font-semibold"
+                              style={{ color: 'var(--fg-muted)' }}
+                            >
+                              {isVi ? 'Tên hiển thị' : 'Display name'}
+                            </label>
+                            <span className="text-[11px]" style={{ color: displayCooldown.locked ? '#f59e0b' : 'var(--fg-faint)' }}>
+                              {displayCooldown.locked
+                                ? isVi
+                                  ? `Còn ${displayCooldown.daysLeft} ngày (sau ${displayCooldown.unlockDateStr})`
+                                  : `${displayCooldown.daysLeft}d left (after ${displayCooldown.unlockDateStr})`
+                                : isVi
+                                  ? '7 ngày/lần'
+                                  : 'Once every 7 days'}
+                            </span>
+                          </div>
+                          <input
+                            id="f3-settings-name"
+                            type="text"
+                            value={settingsName}
+                            disabled={displayCooldown.locked}
+                            onChange={(e) => setSettingsName(e.target.value)}
+                            maxLength={48}
+                            className="w-full px-3.5 py-2 rounded-xl border text-sm outline-none disabled:opacity-55"
+                            style={{
+                              background: 'var(--bg)',
+                              borderColor: 'var(--line-strong)',
+                              color: 'var(--fg)',
+                            }}
+                          />
+                        </div>
+
+                        <div className="space-y-1">
+                          <div className="flex items-center justify-between gap-2">
+                            <label
+                              htmlFor="f3-settings-username"
+                              className="block text-xs font-semibold"
+                              style={{ color: 'var(--fg-muted)' }}
+                            >
+                              Username (@handle)
+                            </label>
+                            <span className="text-[11px]" style={{ color: usernameCooldown.locked ? '#f59e0b' : 'var(--fg-faint)' }}>
+                              {usernameCooldown.locked
+                                ? isVi
+                                  ? `Còn ${usernameCooldown.daysLeft} ngày (sau ${usernameCooldown.unlockDateStr})`
+                                  : `${usernameCooldown.daysLeft}d left (after ${usernameCooldown.unlockDateStr})`
+                                : isVi
+                                  ? '3 tháng/lần (90 ngày)'
+                                  : 'Once every 3 months'}
+                            </span>
+                          </div>
+                          <input
+                            id="f3-settings-username"
+                            type="text"
+                            value={settingsUsername}
+                            disabled={usernameCooldown.locked}
+                            onChange={(e) =>
+                              setSettingsUsername(e.target.value.toLowerCase().replace(/[^a-z0-9._-]/g, ''))
+                            }
+                            maxLength={32}
+                            className="w-full px-3.5 py-2 rounded-xl border text-sm font-mono outline-none disabled:opacity-55"
+                            style={{
+                              background: 'var(--bg)',
+                              borderColor: 'var(--line-strong)',
+                              color: 'var(--fg)',
+                            }}
+                          />
+                        </div>
+                      </>
+                    );
+                  })()}
 
                   <div className="space-y-1.5">
                     <label
@@ -1017,6 +1185,11 @@ export const AppNavbar: React.FC = () => {
                       }}
                     />
                   </div>
+                  {settingsErr && (
+                    <p className="text-xs font-medium" style={{ color: '#ef4444' }}>
+                      {settingsErr}
+                    </p>
+                  )}
                 </div>
 
                 <div

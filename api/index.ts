@@ -405,23 +405,182 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
     const body = await parseBodyOrError(req, res);
     if (!body) return;
 
-    const nextDisplayName = sanitizeString(body.displayName, 48);
-    const nextBio = sanitizeString(body.bio, 240);
+    const USERNAME_COOLDOWN_MS = 90 * 24 * 60 * 60 * 1000; // 3 months (90 days)
+    const DISPLAY_NAME_COOLDOWN_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
 
-    const updated = await mutateDb<DbUser | null>((db) => {
-      const user = db.users.find((u) => u.id === session.id || u.username === session.username);
-      if (!user) return null;
-      if (nextDisplayName.length >= 2) user.displayName = nextDisplayName;
-      if (typeof body.bio === 'string') user.bio = nextBio || DEFAULT_BIO;
-      user.updatedAt = new Date().toISOString();
-      return user;
-    });
+    const hasDisplayName = typeof body.displayName === 'string';
+    const hasUsername = typeof body.username === 'string';
+    const hasBio = typeof body.bio === 'string';
+    const hasAvatar = typeof body.avatarUrl === 'string' || body.avatarUrl === null;
 
-    if (!updated) {
-      return sendJson(res, 404, { error: 'Không tìm thấy tài khoản.' });
+    const nextDisplayName = hasDisplayName ? sanitizeString(body.displayName, 48) : '';
+    const nextUsername = hasUsername ? normalizeHandle(sanitizeString(body.username, 36)) : '';
+    const nextBio = hasBio ? sanitizeString(body.bio, 240) : '';
+
+    let nextAvatar: string | undefined | null = undefined;
+    if (hasAvatar) {
+      if (body.avatarUrl === null || body.avatarUrl === '') {
+        nextAvatar = null; // explicitly clear avatar
+      } else if (typeof body.avatarUrl === 'string') {
+        const rawAv = body.avatarUrl.trim();
+        const isValidDataImg = rawAv.startsWith('data:image/') && rawAv.length <= 350_000;
+        const isValidHttps = /^https:\/\/[^\s]{4,500}$/i.test(rawAv);
+        if (!isValidDataImg && !isValidHttps) {
+          return sendJson(res, 400, {
+            field: 'avatarUrl',
+            error: 'Ảnh đại diện không hợp lệ (chỉ hỗ trợ ảnh tải lên ≤ 350KB hoặc link https://).',
+          });
+        }
+        nextAvatar = rawAv;
+      }
     }
 
-    const publicUser = toPublicUser(updated);
+    if (hasDisplayName && nextDisplayName.length < 2) {
+      return sendJson(res, 400, {
+        field: 'displayName',
+        error: 'Tên hiển thị phải có ít nhất 2 ký tự.',
+      });
+    }
+    if (hasUsername && nextUsername.length < 2) {
+      return sendJson(res, 400, {
+        field: 'username',
+        error: 'Username phải có ít nhất 2 ký tự (chữ thường, số, ., _, -).',
+      });
+    }
+
+    const formatDateVi = (ms: number): string => {
+      const d = new Date(ms);
+      const dd = String(d.getDate()).padStart(2, '0');
+      const mm = String(d.getMonth() + 1).padStart(2, '0');
+      const yyyy = d.getFullYear();
+      return `${dd}/${mm}/${yyyy}`;
+    };
+
+    const outcome = await mutateDb<{ user?: DbUser; status?: number; field?: string; error?: string }>((db) => {
+      const user = db.users.find((u) => u.id === session.id || u.username === session.username);
+      if (!user) return { status: 404, error: 'Không tìm thấy tài khoản.' };
+
+      const nowMs = Date.now();
+      const nowIso = new Date(nowMs).toISOString();
+
+      // 1. Validate Username change (3 months = 90 days cooldown)
+      const isChangingUsername = hasUsername && nextUsername.toLowerCase() !== user.username.toLowerCase();
+      if (isChangingUsername) {
+        if (user.usernameChangedAt) {
+          const lastMs = Date.parse(user.usernameChangedAt);
+          if (Number.isFinite(lastMs) && nowMs - lastMs < USERNAME_COOLDOWN_MS) {
+            const unlockMs = lastMs + USERNAME_COOLDOWN_MS;
+            const daysLeft = Math.max(1, Math.ceil((unlockMs - nowMs) / (24 * 60 * 60 * 1000)));
+            return {
+              status: 429,
+              field: 'username',
+              error: `Bạn chỉ có thể đổi username 3 tháng/lần. Còn ${daysLeft} ngày nữa (sau ${formatDateVi(unlockMs)}).`,
+            };
+          }
+        }
+        const taken = db.users.some(
+          (u) => u.id !== user.id && u.username.toLowerCase() === nextUsername.toLowerCase()
+        );
+        if (taken) {
+          return { status: 409, field: 'username', error: 'Username này đã có người sử dụng.' };
+        }
+      }
+
+      // 2. Validate Display Name change (7 days cooldown)
+      const isChangingDisplayName = hasDisplayName && nextDisplayName !== user.displayName;
+      if (isChangingDisplayName) {
+        if (user.displayNameChangedAt) {
+          const lastMs = Date.parse(user.displayNameChangedAt);
+          if (Number.isFinite(lastMs) && nowMs - lastMs < DISPLAY_NAME_COOLDOWN_MS) {
+            const unlockMs = lastMs + DISPLAY_NAME_COOLDOWN_MS;
+            const daysLeft = Math.max(1, Math.ceil((unlockMs - nowMs) / (24 * 60 * 60 * 1000)));
+            return {
+              status: 429,
+              field: 'displayName',
+              error: `Bạn chỉ có thể đổi tên hiển thị 7 ngày/lần. Còn ${daysLeft} ngày nữa (sau ${formatDateVi(unlockMs)}).`,
+            };
+          }
+        }
+      }
+
+      // Apply validated updates
+      const oldUsername = user.username;
+      if (isChangingUsername) {
+        user.username = nextUsername;
+        user.usernameChangedAt = nowIso;
+        // Keep user's posts & comments handle in sync
+        for (const post of db.posts) {
+          if (post.authorId === user.id || post.authorHandle.toLowerCase() === oldUsername.toLowerCase()) {
+            post.authorHandle = nextUsername;
+          }
+          for (const c of post.comments) {
+            if (c.authorId === user.id || c.author.toLowerCase() === oldUsername.toLowerCase()) {
+              c.author = nextUsername;
+            }
+          }
+        }
+      }
+
+      if (isChangingDisplayName) {
+        user.displayName = nextDisplayName;
+        user.displayNameChangedAt = nowIso;
+        for (const post of db.posts) {
+          if (post.authorId === user.id) post.author = nextDisplayName;
+        }
+        for (const msg of db.chat) {
+          if (msg.authorId === user.id) msg.author = nextDisplayName;
+        }
+      }
+
+      if (hasBio) {
+        user.bio = nextBio || DEFAULT_BIO;
+      }
+
+      if (Array.isArray(body.interests)) {
+        user.interests = body.interests
+          .filter((t): t is string => typeof t === 'string')
+          .map((t) => t.trim().slice(0, 28))
+          .filter(Boolean)
+          .slice(0, 8);
+      }
+
+      if (typeof body.websiteUrl === 'string') {
+        const rawLink = body.websiteUrl.trim().slice(0, 200);
+        if (!rawLink) {
+          delete user.websiteUrl;
+        } else if (/^https?:\/\/[^\s]+$/i.test(rawLink)) {
+          user.websiteUrl = rawLink;
+        } else if (/^[a-z0-9.-]+\.[a-z]{2,}/i.test(rawLink)) {
+          user.websiteUrl = `https://${rawLink}`;
+        }
+      }
+
+      if (typeof body.showRecentViews === 'boolean') {
+        user.showRecentViews = body.showRecentViews;
+      }
+
+      if (typeof body.isPrivateProfile === 'boolean') {
+        user.isPrivateProfile = body.isPrivateProfile;
+      }
+
+      if (nextAvatar === null) {
+        delete user.avatarUrl;
+      } else if (typeof nextAvatar === 'string') {
+        user.avatarUrl = nextAvatar;
+      }
+
+      user.updatedAt = nowIso;
+      return { user };
+    });
+
+    if (outcome.error || !outcome.user) {
+      return sendJson(res, outcome.status || 400, {
+        field: outcome.field,
+        error: outcome.error || 'Không thể cập nhật hồ sơ.',
+      });
+    }
+
+    const publicUser = toPublicUser(outcome.user);
     const token = createSessionToken(publicUser);
     return sendJson(
       res,
@@ -613,7 +772,9 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
         const now = new Date().toISOString();
         if (existing) {
           existing.displayName = existing.displayName || displayName;
-          if (avatarUrl) existing.avatarUrl = avatarUrl;
+          if (avatarUrl && (!existing.avatarUrl || existing.avatarUrl.includes('googleusercontent.com'))) {
+            existing.avatarUrl = avatarUrl;
+          }
           if (googleSub) existing.googleSub = googleSub;
           if (isAdminEmail(email)) existing.role = 'admin';
           existing.updatedAt = now;
@@ -676,7 +837,7 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
     const tagFilter = (url.searchParams.get('tag') || '').trim().toLowerCase();
     const qFilter = (url.searchParams.get('q') || '').trim().toLowerCase();
 
-    let items = db.posts.map((p) => serializePostForActor(p, actorId));
+    let items = db.posts.map((p) => serializePostForActor(p, actorId, db.users));
     if (sectionFilter === 'qa' || sectionFilter === 'general' || sectionFilter === 'admin-share') {
       items = items.filter((p) => (p.section || 'general') === sectionFilter);
     }

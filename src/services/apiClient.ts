@@ -94,7 +94,16 @@ export const apiClient = {
       method: 'POST',
       body: JSON.stringify(payload),
     }),
-  updateProfile: (payload: { displayName?: string; bio?: string }) =>
+  updateProfile: (payload: {
+    displayName?: string;
+    username?: string;
+    bio?: string;
+    avatarUrl?: string | null;
+    interests?: string[];
+    websiteUrl?: string;
+    showRecentViews?: boolean;
+    isPrivateProfile?: boolean;
+  }) =>
     requestJson<{ user: CommunityUser }>('/api/auth/profile', {
       method: 'PATCH',
       body: JSON.stringify(payload),

@@ -394,7 +394,7 @@ export const BlastGame: React.FC<BlastGameProps> = ({
               {isVi ? '🎯 Bắn đúng thuật ngữ cho định nghĩa này' : '🎯 Blast the term matching this definition'} ·{' '}
               {promptCard.tag}
             </span>
-            <p className="text-sm sm:text-base font-semibold m-0 leading-snug">
+            <p className="text-sm sm:text-base font-semibold leading-snug">
               {pickText(promptCard.shortDef, lang)}
             </p>
           </div>
@@ -432,7 +432,7 @@ export const BlastGame: React.FC<BlastGameProps> = ({
                   ? 'HẾT GIỜ · FTC BLAST'
                   : 'TIME UP · FTC BLAST'}
             </span>
-            <h3 className="f3-display text-4xl sm:text-5xl m-0">{score} pts</h3>
+            <h3 className="f3-display text-4xl sm:text-5xl">{score} pts</h3>
           </div>
 
           <div className="grid grid-cols-3 gap-3 max-w-lg mx-auto text-center">
@@ -464,7 +464,7 @@ export const BlastGame: React.FC<BlastGameProps> = ({
 
           {missedCards.length > 0 && (
             <div className="space-y-3 pt-2">
-              <h4 className="font-mono text-xs uppercase tracking-wider m-0" style={{ color: 'var(--amber)' }}>
+              <h4 className="font-mono text-xs uppercase tracking-wider" style={{ color: 'var(--amber)' }}>
                 {isVi
                   ? `Thuật ngữ bị bắn nhầm (${missedCards.length})`
                   : `Missed Terms to Review (${missedCards.length})`}
@@ -477,7 +477,7 @@ export const BlastGame: React.FC<BlastGameProps> = ({
                     style={{ borderColor: 'var(--line)', background: 'var(--bg-raised)' }}
                   >
                     <div className="font-semibold text-sm">{pickText(card.term, lang)}</div>
-                    <p className="text-xs m-0 leading-relaxed" style={{ color: 'var(--fg-muted)' }}>
+                    <p className="text-xs leading-relaxed" style={{ color: 'var(--fg-muted)' }}>
                       {pickText(card.shortDef, lang)}
                     </p>
                   </div>
@@ -533,10 +533,10 @@ export const BlastGame: React.FC<BlastGameProps> = ({
               >
                 QUIZLET BLAST MODE · FTC EDITION
               </span>
-              <h3 className="f3-display text-3xl sm:text-4xl m-0">
+              <h3 className="f3-display text-3xl sm:text-4xl">
                 {isVi ? 'Ngắm chuẩn & Bắn hạ thuật ngữ FTC!' : 'Aim & Blast the Matching FTC Term!'}
               </h3>
-              <p className="text-sm max-w-md m-0 leading-relaxed" style={{ color: 'var(--fg-muted)' }}>
+              <p className="text-sm max-w-md leading-relaxed" style={{ color: 'var(--fg-muted)' }}>
                 {isVi
                   ? 'Đọc định nghĩa phía trên rồi bấm vào mục tiêu trôi nổi có thuật ngữ đúng để bắn tia năng lượng. Chuỗi combo càng cao điểm càng nhân lớn (tối đa x4), bắn nhầm bị trừ -2.0s!'
                   : 'Read the definition prompt and click the floating asteroid with the matching FTC term. Build streaks for up to x4 score multipliers — wrong hits cost -2.0s!'}

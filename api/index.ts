@@ -1,108 +1,432 @@
 import crypto from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
+import {
+  buildClearSessionCookieHeader,
+  buildSessionCookieHeader,
+  createSessionToken,
+  getSessionFromRequest,
+  hashPassword,
+  toPublicUser,
+  verifyPassword,
+} from './_lib/auth.ts';
+import {
+  checkRateLimit,
+  getClientIp,
+  readJsonBody,
+  sanitizeString,
+  sendJson,
+} from './_lib/http.ts';
+import { moderateTextServer } from './_lib/moderation.ts';
+import {
+  getStorageMode,
+  mutateDb,
+  readDb,
+  serializePostForActor,
+} from './_lib/store.ts';
+import type {
+  ActivityEvent,
+  ChatAttachment,
+  DatabaseState,
+  DbUser,
+  GameScoreEntry,
+  GamesProgressPayload,
+  PostCodeSnippet,
+  PublicUser,
+  StoredAiMessage,
+  StoredChatMessage,
+  StoredCommunityPost,
+  ThreadSection,
+} from './_lib/types.ts';
 
-const SESSION_COOKIE = 'f3dn_session';
-const SECRET = process.env.SESSION_SECRET || 'f3dn-25152-dev-hmac-secret-change-in-prod';
+const STARTED_AT = Date.now();
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+const DEFAULT_BIO = 'FPT 3 Da Nang · FTC Team #25152 — Robotics, STEM & Innovation';
+const DEFAULT_FOLLOWS = ['f3dn.25152', 'f3dn.software'];
 
-let visitors = 1;
-
-function signPayload(payloadB64: string): string {
-  return crypto.createHmac('sha256', SECRET).update(payloadB64).digest('base64url');
+function normalizeHandle(raw: string): string {
+  return raw
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9._-]/g, '')
+    .slice(0, 32);
 }
 
-function createSessionToken(user: { id: string; username: string; displayName: string; role: string }): string {
-  const payload = Buffer.from(JSON.stringify({ ...user, iat: Date.now() })).toString('base64url');
-  return `${payload}.${signPayload(payload)}`;
+function getActorId(req: IncomingMessage, session: ReturnType<typeof getSessionFromRequest>): string {
+  if (session?.id) return session.id;
+  const headerId = req.headers['x-f3dn-client'];
+  if (typeof headerId === 'string' && headerId.trim()) {
+    return `anon_${headerId.trim().slice(0, 48)}`;
+  }
+  return `ip_${getClientIp(req)}`;
 }
 
-function verifySessionToken(token: string | undefined) {
-  if (!token || !token.includes('.')) return null;
-  const [payload, sig] = token.split('.');
-  const expected = signPayload(payload);
-  if (sig.length !== expected.length) return null;
-  if (!crypto.timingSafeEqual(Buffer.from(sig), Buffer.from(expected))) return null;
+async function parseBodyOrError(
+  req: IncomingMessage,
+  res: ServerResponse
+): Promise<Record<string, unknown> | null> {
   try {
-    return JSON.parse(Buffer.from(payload, 'base64url').toString('utf8'));
-  } catch {
+    return await readJsonBody(req);
+  } catch (err) {
+    if (err instanceof Error && err.message === 'PAYLOAD_TOO_LARGE') {
+      sendJson(res, 413, { error: 'Dữ liệu gửi lên vượt quá giới hạn cho phép (1.5 MB).' });
+      return null;
+    }
+    sendJson(res, 400, { error: 'Dữ liệu JSON không hợp lệ.' });
     return null;
   }
 }
 
-function parseCookies(header: string | undefined): Record<string, string> {
-  const out: Record<string, string> = {};
-  if (!header) return out;
-  for (const part of header.split(';')) {
-    const idx = part.indexOf('=');
-    if (idx > 0) {
-      out[part.slice(0, idx).trim()] = decodeURIComponent(part.slice(idx + 1).trim());
+function isAdminEmail(email: string): boolean {
+  const configured = (process.env.ADMIN_EMAILS || 'f3dn43.25152@gmail.com')
+    .split(',')
+    .map((e) => e.trim().toLowerCase())
+    .filter(Boolean);
+  return configured.includes(email.trim().toLowerCase());
+}
+
+function normalizeThreadSection(raw: unknown): ThreadSection {
+  if (raw === 'qa' || raw === 'general' || raw === 'admin-share') return raw;
+  return 'general';
+}
+
+function sanitizeCodeSnippet(raw: unknown): PostCodeSnippet | undefined {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const obj = raw as Record<string, unknown>;
+  const code = typeof obj.code === 'string' ? obj.code.trim().slice(0, 6000) : '';
+  if (!code) return undefined;
+  const lang = sanitizeString(obj.lang, 24).toLowerCase() || 'text';
+  return { lang, code };
+}
+
+function sanitizeActivityType(raw: unknown): 'photo' | 'code' | 'activity' | undefined {
+  if (raw === 'photo' || raw === 'code' || raw === 'activity') return raw;
+  return undefined;
+}
+
+function pushActivity(
+  db: DatabaseState,
+  actorId: string,
+  type: ActivityEvent['type'],
+  summary: string,
+  targetId?: string
+): void {
+  db.activityLog = db.activityLog || [];
+  db.activityLog.unshift({
+    id: `act-${Date.now()}-${crypto.randomBytes(2).toString('hex')}`,
+    actorId,
+    type,
+    targetId,
+    summary: summary.slice(0, 140),
+    createdAt: new Date().toISOString(),
+  });
+  if (db.activityLog.length > 1500) {
+    db.activityLog.length = 1500;
+  }
+}
+
+function sanitizeAiMessages(raw: unknown): StoredAiMessage[] {
+  if (!Array.isArray(raw)) return [];
+  const out: StoredAiMessage[] = [];
+  for (const item of raw.slice(-60)) {
+    if (!item || typeof item !== 'object') continue;
+    const obj = item as Record<string, unknown>;
+    const role = obj.role === 'user' || obj.role === 'assistant' ? obj.role : null;
+    const content = typeof obj.content === 'string' ? obj.content.trim().slice(0, 12000) : '';
+    if (!role || !content) continue;
+    const id = sanitizeString(obj.id, 64) || `ai-${Date.now()}-${crypto.randomBytes(2).toString('hex')}`;
+    const createdAt =
+      typeof obj.createdAt === 'string' && Number.isFinite(Date.parse(obj.createdAt))
+        ? obj.createdAt
+        : new Date().toISOString();
+
+    let meta: StoredAiMessage['meta'];
+    if (obj.meta && typeof obj.meta === 'object' && !Array.isArray(obj.meta)) {
+      const m = obj.meta as Record<string, unknown>;
+      meta = {
+        source: m.source === 'online' || m.source === 'offline' ? m.source : undefined,
+        model: sanitizeString(m.model, 64) || undefined,
+        elapsedMs: typeof m.elapsedMs === 'number' && Number.isFinite(m.elapsedMs) ? Math.max(0, Math.round(m.elapsedMs)) : undefined,
+        stopped: typeof m.stopped === 'boolean' ? m.stopped : undefined,
+        thoughts: Array.isArray(m.thoughts)
+          ? m.thoughts.filter((t): t is string => typeof t === 'string').map((t) => t.slice(0, 200)).slice(0, 8)
+          : undefined,
+        citations: Array.isArray(m.citations)
+          ? m.citations
+              .filter((c): c is Record<string, unknown> => Boolean(c && typeof c === 'object'))
+              .slice(0, 8)
+              .map((c) => ({
+                id: sanitizeString(c.id, 64),
+                title: sanitizeString(c.title, 160),
+                category: sanitizeString(c.category, 64),
+              }))
+              .filter((c) => c.id && c.title)
+          : undefined,
+      };
     }
+
+    out.push({ id, role, content, createdAt, meta });
   }
   return out;
 }
 
-async function readJsonBody(req: IncomingMessage): Promise<Record<string, unknown>> {
-  const chunks: Buffer[] = [];
-  for await (const chunk of req) {
-    chunks.push(typeof chunk === 'string' ? Buffer.from(chunk) : chunk);
+function getClientHeaderActorId(req: IncomingMessage): string | null {
+  const headerId = req.headers['x-f3dn-client'];
+  if (typeof headerId === 'string' && headerId.trim()) {
+    return `anon_${headerId.trim().slice(0, 48)}`;
   }
-  if (!chunks.length) return {};
-  try {
-    return JSON.parse(Buffer.concat(chunks).toString('utf8')) as Record<string, unknown>;
-  } catch {
-    return {};
-  }
+  return null;
 }
 
-function sendJson(res: ServerResponse, status: number, data: unknown, extraHeaders?: Record<string, string>): void {
-  res.writeHead(status, {
-    'Content-Type': 'application/json; charset=utf-8',
-    'Cache-Control': 'no-store',
-    ...extraHeaders,
-  });
-  res.end(JSON.stringify(data));
+function sanitizeAttachments(raw: unknown): ChatAttachment[] | undefined {
+  if (!Array.isArray(raw) || raw.length === 0) return undefined;
+  const cleaned: ChatAttachment[] = [];
+  for (const item of raw.slice(0, 6)) {
+    if (!item || typeof item !== 'object') continue;
+    const obj = item as Record<string, unknown>;
+    const name = sanitizeString(obj.name, 120);
+    if (!name) continue;
+    const size = typeof obj.size === 'number' && Number.isFinite(obj.size) ? Math.max(0, Math.min(obj.size, 25_000_000)) : 0;
+    const ext = sanitizeString(obj.ext, 16) || 'file';
+    const previewUrl =
+      typeof obj.previewUrl === 'string' &&
+      ((obj.previewUrl.startsWith('data:image/') && obj.previewUrl.length <= 350_000) ||
+        obj.previewUrl.startsWith('/assets/'))
+        ? obj.previewUrl
+        : undefined;
+    cleaned.push({ name, size, ext, previewUrl });
+  }
+  return cleaned.length > 0 ? cleaned : undefined;
 }
 
 export default async function handler(req: IncomingMessage, res: ServerResponse): Promise<void> {
   const url = new URL(req.url || '/', 'http://localhost');
-  const path = url.pathname;
+  const path = url.pathname.replace(/\/+$/, '') || '/';
   const method = (req.method || 'GET').toUpperCase();
 
-  if (path === '/api/health') {
-    return sendJson(res, 200, { ok: true, service: 'f3dn-25152-api', visitors });
+  if (method === 'OPTIONS') {
+    res.writeHead(204, {
+      'Access-Control-Allow-Methods': 'GET, POST, PUT, PATCH, DELETE, OPTIONS',
+      'Access-Control-Allow-Headers': 'Content-Type, X-F3DN-Client, X-Admin-Key',
+    });
+    res.end();
+    return;
   }
 
-  if (path === '/api/metrics/visit' && method === 'POST') {
-    visitors += 1;
-    return sendJson(res, 200, { visitors });
+  const session = getSessionFromRequest(req);
+  const ip = getClientIp(req);
+
+  // ---------------------------------------------------------------------------
+  // 1. Health & Metrics
+  // ---------------------------------------------------------------------------
+  if (path === '/api/health' && method === 'GET') {
+    const db = await readDb();
+    return sendJson(res, 200, {
+      ok: true,
+      service: 'f3dn-25152-api',
+      storage: getStorageMode(),
+      uptimeSec: Math.floor((Date.now() - STARTED_AT) / 1000),
+      stats: {
+        visitors: db.visitors,
+        users: db.users.length,
+        posts: db.posts.length,
+        chat: db.chat.length,
+        contacts: db.contacts.length,
+        gameScores: db.gameScores.length,
+      },
+      timestamp: new Date().toISOString(),
+    });
   }
 
   if (path === '/api/metrics' && method === 'GET') {
+    const db = await readDb();
+    return sendJson(res, 200, {
+      visitors: db.visitors,
+      postsCount: db.posts.length,
+      membersCount: db.users.length,
+      chatCount: db.chat.length,
+    });
+  }
+
+  if (path === '/api/metrics/visit' && method === 'POST') {
+    const visitors = await mutateDb((db) => {
+      db.visitors = (db.visitors || 0) + 1;
+      return db.visitors;
+    });
     return sendJson(res, 200, { visitors });
   }
 
+  // ---------------------------------------------------------------------------
+  // 2. Authentication & Profile
+  // ---------------------------------------------------------------------------
   if (path === '/api/auth/me' && method === 'GET') {
-    const cookies = parseCookies(req.headers.cookie);
-    const user = verifySessionToken(cookies[SESSION_COOKIE]);
-    return sendJson(res, 200, { user });
+    if (!session) {
+      return sendJson(res, 200, { user: null, followedHandles: DEFAULT_FOLLOWS });
+    }
+    const db = await readDb();
+    const dbUser = db.users.find((u) => u.id === session.id || u.username === session.username);
+    if (dbUser) {
+      return sendJson(res, 200, {
+        user: toPublicUser(dbUser),
+        followedHandles: dbUser.followedHandles?.length ? dbUser.followedHandles : DEFAULT_FOLLOWS,
+      });
+    }
+    const fallbackUser: PublicUser = {
+      id: session.id,
+      username: session.username,
+      displayName: session.displayName,
+      role: session.role,
+      bio: DEFAULT_BIO,
+    };
+    return sendJson(res, 200, { user: fallbackUser, followedHandles: DEFAULT_FOLLOWS });
+  }
+
+  if (path === '/api/auth/register' && method === 'POST') {
+    const rl = checkRateLimit(`auth_reg:${ip}`, 10, 10 * 60 * 1000);
+    if (!rl.allowed) {
+      return sendJson(res, 429, { error: 'Quá nhiều yêu cầu đăng ký. Vui lòng thử lại sau.' });
+    }
+    const body = await parseBodyOrError(req, res);
+    if (!body) return;
+
+    const rawUsername = sanitizeString(body.username, 40);
+    const username = normalizeHandle(rawUsername);
+    const email = sanitizeString(body.email, 120).toLowerCase();
+    const password = typeof body.password === 'string' ? body.password : '';
+    const displayName = sanitizeString(body.displayName || rawUsername, 48) || username;
+
+    if (username.length < 2) {
+      return sendJson(res, 400, { field: 'username', error: 'Tên tài khoản phải có ít nhất 2 ký tự hợp lệ.' });
+    }
+    if (!EMAIL_RE.test(email)) {
+      return sendJson(res, 400, { field: 'email', error: 'Địa chỉ email không hợp lệ.' });
+    }
+    if (password.length < 8 || !/\d/.test(password) || !/[^A-Za-z0-9\s]/.test(password)) {
+      return sendJson(res, 400, {
+        field: 'password',
+        error: 'Mật khẩu cần ít nhất 8 ký tự, gồm 1 chữ số và 1 ký tự đặc biệt.',
+      });
+    }
+
+    const result = await mutateDb<{ error?: string; field?: string; user?: DbUser }>((db) => {
+      if (db.users.some((u) => u.email.toLowerCase() === email)) {
+        return { field: 'email', error: 'Email này đã được đăng ký.' };
+      }
+      if (db.users.some((u) => u.username.toLowerCase() === username)) {
+        return { field: 'username', error: 'Tên tài khoản này đã được sử dụng.' };
+      }
+      const { hash, salt } = hashPassword(password);
+      const now = new Date().toISOString();
+      const newUser: DbUser = {
+        id: `u_${crypto.randomBytes(6).toString('hex')}`,
+        username,
+        email,
+        displayName,
+        role: isAdminEmail(email) ? 'admin' : 'member',
+        bio: DEFAULT_BIO,
+        passwordHash: hash,
+        passwordSalt: salt,
+        followedHandles: [...DEFAULT_FOLLOWS],
+        createdAt: now,
+        updatedAt: now,
+      };
+      db.users.push(newUser);
+      return { user: newUser };
+    });
+
+    if (result.error || !result.user) {
+      return sendJson(res, 409, { field: result.field, error: result.error || 'Không thể đăng ký.' });
+    }
+
+    const publicUser = toPublicUser(result.user);
+    const token = createSessionToken(publicUser);
+    return sendJson(
+      res,
+      201,
+      { user: publicUser, followedHandles: result.user.followedHandles },
+      { 'Set-Cookie': buildSessionCookieHeader(token) }
+    );
   }
 
   if (path === '/api/auth/login' && method === 'POST') {
-    const body = await readJsonBody(req);
-    const rawUser = String(body.username || '').trim().toLowerCase().replace(/[^a-z0-9._-]/g, '');
-    if (!rawUser) {
-      return sendJson(res, 400, { error: 'Username is required' });
+    const rl = checkRateLimit(`auth_login:${ip}`, 20, 10 * 60 * 1000);
+    if (!rl.allowed) {
+      return sendJson(res, 429, { error: 'Quá nhiều lần thử đăng nhập. Vui lòng đợi vài phút.' });
     }
-    const displayName = String(body.displayName || rawUser).trim().slice(0, 48);
-    const user = { id: `u_${rawUser}`, username: rawUser, displayName, role: 'member' };
-    const token = createSessionToken(user);
-    const secure = process.env.NODE_ENV === 'production' ? '; Secure' : '';
+    const body = await parseBodyOrError(req, res);
+    if (!body) return;
+
+    const emailInput = sanitizeString(body.email, 120).toLowerCase();
+    const usernameInput = normalizeHandle(sanitizeString(body.username, 40));
+    const password = typeof body.password === 'string' ? body.password : '';
+
+    if (!emailInput && !usernameInput) {
+      return sendJson(res, 400, { field: 'email', error: 'Vui lòng nhập email hoặc tên tài khoản.' });
+    }
+    if (password.length < 4) {
+      return sendJson(res, 400, { field: 'password', error: 'Mật khẩu cần ít nhất 4 ký tự.' });
+    }
+
+    const db = await readDb();
+    const matched = db.users.find(
+      (u) =>
+        (emailInput && u.email.toLowerCase() === emailInput) ||
+        (usernameInput && u.username.toLowerCase() === usernameInput)
+    );
+
+    if (!matched) {
+      return sendJson(res, 401, {
+        field: 'email',
+        error: 'Tài khoản chưa tồn tại. Vui lòng chuyển sang tab Đăng ký để tạo tài khoản.',
+      });
+    }
+
+    if (!verifyPassword(password, matched.passwordHash, matched.passwordSalt)) {
+      return sendJson(res, 401, {
+        field: 'password',
+        error: 'Mật khẩu không chính xác. Vui lòng thử lại.',
+      });
+    }
+
+    const publicUser = toPublicUser(matched);
+    const token = createSessionToken(publicUser);
     return sendJson(
       res,
       200,
-      { user },
-      {
-        'Set-Cookie': `${SESSION_COOKIE}=${encodeURIComponent(token)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=2592000${secure}`,
-      }
+      { user: publicUser, followedHandles: matched.followedHandles },
+      { 'Set-Cookie': buildSessionCookieHeader(token) }
+    );
+  }
+
+  if (path === '/api/auth/profile' && method === 'PATCH') {
+    if (!session) {
+      return sendJson(res, 401, { error: 'Vui lòng đăng nhập để cập nhật hồ sơ.' });
+    }
+    const body = await parseBodyOrError(req, res);
+    if (!body) return;
+
+    const nextDisplayName = sanitizeString(body.displayName, 48);
+    const nextBio = sanitizeString(body.bio, 240);
+
+    const updated = await mutateDb<DbUser | null>((db) => {
+      const user = db.users.find((u) => u.id === session.id || u.username === session.username);
+      if (!user) return null;
+      if (nextDisplayName.length >= 2) user.displayName = nextDisplayName;
+      if (typeof body.bio === 'string') user.bio = nextBio || DEFAULT_BIO;
+      user.updatedAt = new Date().toISOString();
+      return user;
+    });
+
+    if (!updated) {
+      return sendJson(res, 404, { error: 'Không tìm thấy tài khoản.' });
+    }
+
+    const publicUser = toPublicUser(updated);
+    const token = createSessionToken(publicUser);
+    return sendJson(
+      res,
+      200,
+      { user: publicUser },
+      { 'Set-Cookie': buildSessionCookieHeader(token) }
     );
   }
 
@@ -111,12 +435,666 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
       res,
       200,
       { ok: true },
-      { 'Set-Cookie': `${SESSION_COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0` }
+      { 'Set-Cookie': buildClearSessionCookieHeader() }
     );
   }
 
+  // ---------------------------------------------------------------------------
+  // 3. Community Posts
+  // ---------------------------------------------------------------------------
+  if (path === '/api/community/posts' && method === 'GET') {
+    const db = await readDb();
+    const actorId = getActorId(req, session);
+    const sectionFilter = (url.searchParams.get('section') || '').trim().toLowerCase();
+    const tagFilter = (url.searchParams.get('tag') || '').trim().toLowerCase();
+    const qFilter = (url.searchParams.get('q') || '').trim().toLowerCase();
+
+    let items = db.posts.map((p) => serializePostForActor(p, actorId));
+    if (sectionFilter === 'qa' || sectionFilter === 'general' || sectionFilter === 'admin-share') {
+      items = items.filter((p) => (p.section || 'general') === sectionFilter);
+    }
+    if (tagFilter && tagFilter !== 'all') {
+      items = items.filter((p) => p.tags.some((t) => t.toLowerCase() === tagFilter));
+    }
+    if (qFilter) {
+      items = items.filter((p) =>
+        `${p.title} ${p.body} ${p.author} ${p.authorHandle} ${p.tags.join(' ')} ${p.codeSnippet?.code || ''}`
+          .toLowerCase()
+          .includes(qFilter)
+      );
+    }
+    return sendJson(res, 200, { posts: items });
+  }
+
+  if (path === '/api/community/posts' && method === 'POST') {
+    const rl = checkRateLimit(`post_create:${ip}`, 15, 5 * 60 * 1000);
+    if (!rl.allowed) {
+      return sendJson(res, 429, { error: 'Bạn đang đăng bài quá nhanh. Vui lòng thử lại sau ít phút.' });
+    }
+    const body = await parseBodyOrError(req, res);
+    if (!body) return;
+
+    const section = normalizeThreadSection(body.section);
+    const adminKey = process.env.ADMIN_API_KEY || '';
+    const reqAdminKey = typeof req.headers['x-admin-key'] === 'string' ? req.headers['x-admin-key'] : '';
+    const isAdminActor = session?.role === 'admin' || (Boolean(adminKey) && reqAdminKey === adminKey);
+
+    if (section === 'admin-share' && !isAdminActor) {
+      return sendJson(res, 403, {
+        error: 'Chỉ Admin F3DN mới có quyền đăng bài trong mục Chia sẻ từ Admin F3DN.',
+      });
+    }
+
+    const title = sanitizeString(body.title, 180);
+    const content = sanitizeString(body.body, 4000);
+    const attachments = sanitizeAttachments(body.attachments);
+    const codeSnippet = sanitizeCodeSnippet(body.codeSnippet);
+    const activityType = sanitizeActivityType(body.activityType);
+
+    if (!title && !content && !attachments?.length && !codeSnippet) {
+      return sendJson(res, 400, { error: 'Vui lòng nhập tiêu đề, nội dung, hình ảnh hoặc đoạn code.' });
+    }
+
+    const mod = moderateTextServer(`${title}\n${content}`);
+    if (!mod.ok) {
+      return sendJson(res, 422, { error: mod.message, reasons: mod.reasons });
+    }
+
+    const rawTags = Array.isArray(body.tags) ? body.tags : [];
+    const tags = rawTags
+      .map((t) => sanitizeString(t, 28))
+      .filter(Boolean)
+      .slice(0, 6);
+
+    const actorId = getActorId(req, session);
+    const author =
+      section === 'admin-share' && !session?.displayName
+        ? 'Team F3DN Admin'
+        : session?.displayName || sanitizeString(body.author, 48) || 'F3DN Member';
+    const authorHandle =
+      section === 'admin-share' && !session?.username
+        ? 'f3dn.25152'
+        : session?.username || normalizeHandle(sanitizeString(body.authorHandle, 32)) || 'f3dn.member';
+
+    const created = await mutateDb<StoredCommunityPost>((db) => {
+      const post: StoredCommunityPost = {
+        id: `post-${Date.now()}-${crypto.randomBytes(2).toString('hex')}`,
+        section,
+        title,
+        body: content || title,
+        author,
+        authorHandle,
+        authorId: session?.id,
+        tags: tags.length ? tags : ['FTC'],
+        attachments,
+        codeSnippet,
+        activityType,
+        votes: 1,
+        votedBy: [actorId],
+        bookmarkedBy: [],
+        repostedBy: [],
+        reactions: {},
+        comments: [],
+        createdAt: new Date().toISOString(),
+      };
+      db.posts.unshift(post);
+      if (db.posts.length > 300) db.posts.length = 300;
+      pushActivity(db, actorId, 'post', post.title || post.body, post.id);
+      return post;
+    });
+
+    return sendJson(res, 201, { post: serializePostForActor(created, actorId) });
+  }
+
+  // Post sub-routes: /api/community/posts/:id[/action]
+  const postMatch = path.match(/^\/api\/community\/posts\/([^/]+)(?:\/(vote|bookmark|repost|react|comments))?$/);
+  if (postMatch) {
+    const postId = decodeURIComponent(postMatch[1]);
+    const action = postMatch[2];
+    const actorId = getActorId(req, session);
+
+    if (!action && method === 'DELETE') {
+      if (!session) {
+        return sendJson(res, 401, { error: 'Vui lòng đăng nhập để xóa bài viết.' });
+      }
+      const deleted = await mutateDb<'ok' | 'not_found' | 'forbidden'>((db) => {
+        const idx = db.posts.findIndex((p) => p.id === postId);
+        if (idx === -1) return 'not_found';
+        const post = db.posts[idx];
+        const isOwner =
+          (post.authorId && post.authorId === session.id) ||
+          post.authorHandle.toLowerCase() === session.username.toLowerCase() ||
+          session.role === 'admin';
+        if (!isOwner) return 'forbidden';
+        db.posts.splice(idx, 1);
+        return 'ok';
+      });
+      if (deleted === 'not_found') return sendJson(res, 404, { error: 'Không tìm thấy bài viết.' });
+      if (deleted === 'forbidden') return sendJson(res, 403, { error: 'Bạn không có quyền xóa bài viết này.' });
+      return sendJson(res, 200, { ok: true, id: postId });
+    }
+
+    if (action === 'vote' && method === 'POST') {
+      const updated = await mutateDb<StoredCommunityPost | null>((db) => {
+        const post = db.posts.find((p) => p.id === postId);
+        if (!post) return null;
+        const idx = post.votedBy.indexOf(actorId);
+        if (idx >= 0) {
+          post.votedBy.splice(idx, 1);
+          post.votes = Math.max(0, post.votes - 1);
+          pushActivity(db, actorId, 'unlike', post.title || post.body, post.id);
+        } else {
+          post.votedBy.push(actorId);
+          post.votes += 1;
+          pushActivity(db, actorId, 'like', post.title || post.body, post.id);
+        }
+        return post;
+      });
+      if (!updated) return sendJson(res, 404, { error: 'Không tìm thấy bài viết.' });
+      return sendJson(res, 200, { post: serializePostForActor(updated, actorId) });
+    }
+
+    if (action === 'bookmark' && method === 'POST') {
+      const updated = await mutateDb<StoredCommunityPost | null>((db) => {
+        const post = db.posts.find((p) => p.id === postId);
+        if (!post) return null;
+        const idx = post.bookmarkedBy.indexOf(actorId);
+        if (idx >= 0) {
+          post.bookmarkedBy.splice(idx, 1);
+          pushActivity(db, actorId, 'unbookmark', post.title || post.body, post.id);
+        } else {
+          post.bookmarkedBy.push(actorId);
+          pushActivity(db, actorId, 'bookmark', post.title || post.body, post.id);
+        }
+        return post;
+      });
+      if (!updated) return sendJson(res, 404, { error: 'Không tìm thấy bài viết.' });
+      return sendJson(res, 200, { post: serializePostForActor(updated, actorId) });
+    }
+
+    if (action === 'repost' && method === 'POST') {
+      const updated = await mutateDb<StoredCommunityPost | null>((db) => {
+        const post = db.posts.find((p) => p.id === postId);
+        if (!post) return null;
+        const idx = post.repostedBy.indexOf(actorId);
+        if (idx >= 0) {
+          post.repostedBy.splice(idx, 1);
+          pushActivity(db, actorId, 'unrepost', post.title || post.body, post.id);
+        } else {
+          post.repostedBy.push(actorId);
+          pushActivity(db, actorId, 'repost', post.title || post.body, post.id);
+        }
+        return post;
+      });
+      if (!updated) return sendJson(res, 404, { error: 'Không tìm thấy bài viết.' });
+      return sendJson(res, 200, { post: serializePostForActor(updated, actorId) });
+    }
+
+    if (action === 'react' && method === 'POST') {
+      const body = await parseBodyOrError(req, res);
+      if (!body) return;
+      const emoji = sanitizeString(body.emoji, 12);
+      if (!emoji) return sendJson(res, 400, { error: 'Emoji không hợp lệ.' });
+
+      const updated = await mutateDb<StoredCommunityPost | null>((db) => {
+        const post = db.posts.find((p) => p.id === postId);
+        if (!post) return null;
+        post.reactions = post.reactions || {};
+        post.reactions[emoji] = (post.reactions[emoji] || 0) + 1;
+        post.reactedBy = post.reactedBy || {};
+        post.reactedBy[actorId] = Array.from(new Set([...(post.reactedBy[actorId] || []), emoji]));
+        pushActivity(db, actorId, 'reaction', `${emoji} ${post.title || post.body}`, post.id);
+        return post;
+      });
+      if (!updated) return sendJson(res, 404, { error: 'Không tìm thấy bài viết.' });
+      return sendJson(res, 200, { post: serializePostForActor(updated, actorId) });
+    }
+
+    if (action === 'comments' && method === 'POST') {
+      const rl = checkRateLimit(`comment_create:${ip}`, 30, 5 * 60 * 1000);
+      if (!rl.allowed) {
+        return sendJson(res, 429, { error: 'Bạn đang bình luận quá nhanh. Vui lòng thử lại sau.' });
+      }
+      const body = await parseBodyOrError(req, res);
+      if (!body) return;
+      const text = sanitizeString(body.body, 1500);
+      if (!text) return sendJson(res, 400, { error: 'Nội dung bình luận không được để trống.' });
+
+      const mod = moderateTextServer(text);
+      if (!mod.ok) {
+        return sendJson(res, 422, { error: mod.message, reasons: mod.reasons });
+      }
+
+      const author = session?.username || normalizeHandle(sanitizeString(body.author, 32)) || 'f3dn.member';
+      const result = await mutateDb<{ post: StoredCommunityPost; comment: StoredCommunityPost['comments'][number] } | null>((db) => {
+        const post = db.posts.find((p) => p.id === postId);
+        if (!post) return null;
+        const comment = {
+          id: `c-${Date.now()}-${crypto.randomBytes(2).toString('hex')}`,
+          author,
+          authorId: session?.id,
+          body: text,
+          createdAt: new Date().toISOString(),
+        };
+        post.comments.push(comment);
+        pushActivity(db, actorId, 'comment', text, post.id);
+        return { post, comment };
+      });
+
+      if (!result) return sendJson(res, 404, { error: 'Không tìm thấy bài viết.' });
+      return sendJson(res, 201, {
+        comment: result.comment,
+        post: serializePostForActor(result.post, actorId),
+      });
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // 4. Community Follows
+  // ---------------------------------------------------------------------------
+  if (path === '/api/community/follows' && method === 'GET') {
+    if (!session) return sendJson(res, 200, { followed: DEFAULT_FOLLOWS });
+    const db = await readDb();
+    const user = db.users.find((u) => u.id === session.id || u.username === session.username);
+    return sendJson(res, 200, {
+      followed: user?.followedHandles?.length ? user.followedHandles : DEFAULT_FOLLOWS,
+    });
+  }
+
+  if (path === '/api/community/follows/toggle' && method === 'POST') {
+    const body = await parseBodyOrError(req, res);
+    if (!body) return;
+    const handle = normalizeHandle(sanitizeString(body.handle, 32));
+    if (!handle) return sendJson(res, 400, { error: 'Handle không hợp lệ.' });
+
+    if (!session) {
+      return sendJson(res, 200, { followed: null, localOnly: true });
+    }
+
+    const followed = await mutateDb<string[] | null>((db) => {
+      const user = db.users.find((u) => u.id === session.id || u.username === session.username);
+      if (!user) return null;
+      const set = new Set(user.followedHandles || DEFAULT_FOLLOWS);
+      if (set.has(handle)) {
+        set.delete(handle);
+        pushActivity(db, session.id, 'unfollow', `@${handle}`, handle);
+      } else {
+        set.add(handle);
+        pushActivity(db, session.id, 'follow', `@${handle}`, handle);
+      }
+      user.followedHandles = Array.from(set);
+      return user.followedHandles;
+    });
+
+    return sendJson(res, 200, { followed: followed ?? DEFAULT_FOLLOWS });
+  }
+
+  // ---------------------------------------------------------------------------
+  // 5. Community Live Chat
+  // ---------------------------------------------------------------------------
+  if (path === '/api/community/chat' && method === 'GET') {
+    const db = await readDb();
+    const since = url.searchParams.get('since');
+    const limit = Math.max(1, Math.min(200, Number(url.searchParams.get('limit')) || 80));
+    let messages = db.chat;
+    if (since) {
+      const sinceMs = Date.parse(since);
+      if (Number.isFinite(sinceMs)) {
+        messages = messages.filter((m) => Date.parse(m.createdAt) > sinceMs);
+      }
+    }
+    return sendJson(res, 200, { messages: messages.slice(-limit) });
+  }
+
+  if (path === '/api/community/chat' && method === 'POST') {
+    const rl = checkRateLimit(`chat_send:${ip}`, 40, 2 * 60 * 1000);
+    if (!rl.allowed) {
+      return sendJson(res, 429, { error: 'Bạn đang gửi tin nhắn quá nhanh.' });
+    }
+    const body = await parseBodyOrError(req, res);
+    if (!body) return;
+
+    const text = sanitizeString(body.body, 1500);
+    const attachments = sanitizeAttachments(body.attachments);
+    if (!text && !attachments) {
+      return sendJson(res, 400, { error: 'Tin nhắn không được để trống.' });
+    }
+
+    if (text) {
+      const mod = moderateTextServer(text);
+      if (!mod.ok) {
+        return sendJson(res, 422, { error: mod.message, reasons: mod.reasons });
+      }
+    }
+
+    const actorId = getActorId(req, session);
+    const author = session?.displayName || sanitizeString(body.author, 48) || 'F3DN Member';
+    const message = await mutateDb<StoredChatMessage>((db) => {
+      const msg: StoredChatMessage = {
+        id: `chat-${Date.now()}-${crypto.randomBytes(2).toString('hex')}`,
+        author,
+        authorId: session?.id,
+        body: text,
+        attachments,
+        createdAt: new Date().toISOString(),
+      };
+      db.chat.push(msg);
+      if (db.chat.length > 500) {
+        db.chat = db.chat.slice(-500);
+      }
+      pushActivity(db, actorId, 'chat', text || `[${attachments?.length ?? 0} tệp đính kèm]`, msg.id);
+      return msg;
+    });
+
+    return sendJson(res, 201, { message });
+  }
+
+  // ---------------------------------------------------------------------------
+  // 6. Contact Form
+  // ---------------------------------------------------------------------------
+  if (path === '/api/contact' && method === 'POST') {
+    const rl = checkRateLimit(`contact:${ip}`, 6, 10 * 60 * 1000);
+    if (!rl.allowed) {
+      return sendJson(res, 429, { error: 'Bạn đã gửi quá nhiều liên hệ. Vui lòng thử lại sau.' });
+    }
+    const body = await parseBodyOrError(req, res);
+    if (!body) return;
+
+    const name = sanitizeString(body.name, 80);
+    const email = sanitizeString(body.email, 120).toLowerCase();
+    const message = sanitizeString(body.message, 3000);
+
+    if (name.length < 2) {
+      return sendJson(res, 400, { field: 'name', error: 'Vui lòng nhập họ và tên (ít nhất 2 ký tự).' });
+    }
+    if (!EMAIL_RE.test(email)) {
+      return sendJson(res, 400, { field: 'email', error: 'Email không đúng định dạng.' });
+    }
+    if (message.length < 2) {
+      return sendJson(res, 400, { field: 'message', error: 'Vui lòng nhập nội dung tin nhắn.' });
+    }
+
+    const entry = await mutateDb((db) => {
+      const item = {
+        id: `ct-${Date.now()}-${crypto.randomBytes(2).toString('hex')}`,
+        name,
+        email,
+        message,
+        ip,
+        createdAt: new Date().toISOString(),
+      };
+      db.contacts.unshift(item);
+      if (db.contacts.length > 500) db.contacts.length = 500;
+      return item;
+    });
+
+    // Optional server-side webhook notification (e.g., Discord/Slack/Resend webhook)
+    const webhookUrl = process.env.CONTACT_WEBHOOK_URL;
+    if (webhookUrl) {
+      fetch(webhookUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          content: `**Liên hệ mới từ F3DN Website**\n• Tên: ${name}\n• Email: ${email}\n• Nội dung:\n${message}`,
+        }),
+      }).catch(() => {});
+    }
+
+    return sendJson(res, 201, { ok: true, id: entry.id, createdAt: entry.createdAt });
+  }
+
+  if (path === '/api/contact' && method === 'GET') {
+    const adminKey = process.env.ADMIN_API_KEY;
+    const reqKey = typeof req.headers['x-admin-key'] === 'string' ? req.headers['x-admin-key'] : '';
+    const isAdmin = session?.role === 'admin' || (adminKey && reqKey === adminKey);
+    if (!isAdmin) {
+      return sendJson(res, 403, { error: 'Forbidden' });
+    }
+    const db = await readDb();
+    return sendJson(res, 200, { contacts: db.contacts });
+  }
+
+  // ---------------------------------------------------------------------------
+  // 7. Games Leaderboard & Progress Sync
+  // ---------------------------------------------------------------------------
+  if (path === '/api/games/leaderboard' && method === 'GET') {
+    const db = await readDb();
+    const quiz = db.gameScores
+      .filter((s) => s.mode === 'quiz')
+      .sort((a, b) => b.score - a.score)
+      .slice(0, 10);
+    const blast = db.gameScores
+      .filter((s) => s.mode === 'blast')
+      .sort((a, b) => b.score - a.score)
+      .slice(0, 10);
+    const match = db.gameScores
+      .filter((s) => s.mode === 'match' && typeof s.durationSec === 'number')
+      .sort((a, b) => (a.durationSec ?? 9999) - (b.durationSec ?? 9999))
+      .slice(0, 10);
+    return sendJson(res, 200, { quiz, match, blast });
+  }
+
+  if (path === '/api/games/score' && method === 'POST') {
+    const rl = checkRateLimit(`games_score:${ip}`, 30, 5 * 60 * 1000);
+    if (!rl.allowed) {
+      return sendJson(res, 429, { error: 'Too many score submissions.' });
+    }
+    const body = await parseBodyOrError(req, res);
+    if (!body) return;
+
+    const mode = body.mode;
+    if (mode !== 'quiz' && mode !== 'match' && mode !== 'blast') {
+      return sendJson(res, 400, { error: 'Invalid game mode.' });
+    }
+    const score = typeof body.score === 'number' && Number.isFinite(body.score) ? Math.max(0, Math.round(body.score)) : 0;
+    const accuracy =
+      typeof body.accuracy === 'number' && Number.isFinite(body.accuracy)
+        ? Math.max(0, Math.min(100, Math.round(body.accuracy)))
+        : undefined;
+    const durationSec =
+      typeof body.durationSec === 'number' && Number.isFinite(body.durationSec)
+        ? Math.max(1, Math.round(body.durationSec * 10) / 10)
+        : undefined;
+
+    const playerName = session?.displayName || sanitizeString(body.playerName, 40) || 'F3DN Player';
+    const playerHandle = session?.username || normalizeHandle(sanitizeString(body.playerHandle, 32)) || 'guest';
+
+    const entry = await mutateDb<GameScoreEntry>((db) => {
+      const item: GameScoreEntry = {
+        id: `gs-${Date.now()}-${crypto.randomBytes(2).toString('hex')}`,
+        playerName,
+        playerHandle,
+        mode,
+        score,
+        accuracy,
+        durationSec,
+        createdAt: new Date().toISOString(),
+      };
+      db.gameScores.push(item);
+      if (db.gameScores.length > 500) {
+        db.gameScores = db.gameScores.slice(-500);
+      }
+      return item;
+    });
+
+    return sendJson(res, 201, { entry });
+  }
+
+  if (path === '/api/games/progress' && method === 'GET') {
+    if (!session) return sendJson(res, 200, { progress: null });
+    const db = await readDb();
+    return sendJson(res, 200, { progress: db.gameProgressByUser[session.id] ?? null });
+  }
+
+  if (path === '/api/games/progress' && method === 'PUT') {
+    if (!session) return sendJson(res, 401, { error: 'Login required to sync progress.' });
+    const body = await parseBodyOrError(req, res);
+    if (!body) return;
+
+    const rawMatchTimes =
+      body.bestMatchTimes && typeof body.bestMatchTimes === 'object' && !Array.isArray(body.bestMatchTimes)
+        ? (body.bestMatchTimes as Record<string, unknown>)
+        : {};
+    const bestMatchTimes: Record<string, number> = {};
+    for (const [k, v] of Object.entries(rawMatchTimes).slice(0, 50)) {
+      if (typeof v === 'number' && Number.isFinite(v) && v >= 0) {
+        bestMatchTimes[k.slice(0, 40)] = v;
+      }
+    }
+
+    const payload: GamesProgressPayload = {
+      knownIds: Array.isArray(body.knownIds) ? body.knownIds.filter((x): x is string => typeof x === 'string').slice(0, 500) : [],
+      learningIds: Array.isArray(body.learningIds) ? body.learningIds.filter((x): x is string => typeof x === 'string').slice(0, 500) : [],
+      bestQuizScore: typeof body.bestQuizScore === 'number' && Number.isFinite(body.bestQuizScore) ? Math.max(0, body.bestQuizScore) : 0,
+      bestQuizAccuracy: typeof body.bestQuizAccuracy === 'number' && Number.isFinite(body.bestQuizAccuracy) ? Math.max(0, Math.min(100, body.bestQuizAccuracy)) : 0,
+      bestMatchTimes,
+      bestBlastScore: typeof body.bestBlastScore === 'number' && Number.isFinite(body.bestBlastScore) ? Math.max(0, body.bestBlastScore) : 0,
+      totalSessions: typeof body.totalSessions === 'number' && Number.isFinite(body.totalSessions) ? Math.max(0, body.totalSessions) : 0,
+      updatedAt: new Date().toISOString(),
+    };
+
+    await mutateDb((db) => {
+      db.gameProgressByUser[session.id] = payload;
+    });
+    return sendJson(res, 200, { progress: payload });
+  }
+
+  // ---------------------------------------------------------------------------
+  // 8. AI Bot Conversation History (Per-Account & Per-Client Persistent Sync)
+  // ---------------------------------------------------------------------------
+  if (path === '/api/ai/history' && method === 'GET') {
+    const db = await readDb();
+    const actorId = getActorId(req, session);
+    const anonId = getClientHeaderActorId(req);
+    const primary = db.aiHistoryByActor[actorId] || [];
+    const guestFallback =
+      session && anonId && anonId !== actorId ? db.aiHistoryByActor[anonId] || [] : [];
+
+    // Merge guest & account messages without duplicates when user signs in
+    const seen = new Set<string>();
+    const merged: StoredAiMessage[] = [];
+    for (const msg of [...guestFallback, ...primary]) {
+      if (!seen.has(msg.id)) {
+        seen.add(msg.id);
+        merged.push(msg);
+      }
+    }
+    merged.sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt));
+    return sendJson(res, 200, { messages: merged.slice(-60) });
+  }
+
+  if (path === '/api/ai/history' && method === 'PUT') {
+    const body = await parseBodyOrError(req, res);
+    if (!body) return;
+    const actorId = getActorId(req, session);
+    const messages = sanitizeAiMessages(body.messages);
+    await mutateDb((db) => {
+      db.aiHistoryByActor = db.aiHistoryByActor || {};
+      db.aiHistoryByActor[actorId] = messages;
+    });
+    return sendJson(res, 200, { ok: true, count: messages.length, messages });
+  }
+
+  if (path === '/api/ai/history' && method === 'DELETE') {
+    const actorId = getActorId(req, session);
+    const anonId = getClientHeaderActorId(req);
+    await mutateDb((db) => {
+      db.aiHistoryByActor = db.aiHistoryByActor || {};
+      delete db.aiHistoryByActor[actorId];
+      if (anonId && anonId !== actorId) {
+        delete db.aiHistoryByActor[anonId];
+      }
+    });
+    return sendJson(res, 200, { ok: true });
+  }
+
+  // ---------------------------------------------------------------------------
+  // 9. User Full Activity History & Data Export (Likes, Saved, Posts, Chat, Bot)
+  // ---------------------------------------------------------------------------
+  if (path === '/api/user/history' && method === 'GET') {
+    const db = await readDb();
+    const actorId = getActorId(req, session);
+    const anonId = getClientHeaderActorId(req);
+    const actorSet = new Set([actorId, ...(anonId ? [anonId] : [])]);
+
+    const likedPosts = db.posts
+      .filter((p) => p.votedBy.some((id) => actorSet.has(id)))
+      .map((p) => serializePostForActor(p, actorId));
+    const bookmarkedPosts = db.posts
+      .filter((p) => p.bookmarkedBy.some((id) => actorSet.has(id)))
+      .map((p) => serializePostForActor(p, actorId));
+    const repostedPosts = db.posts
+      .filter((p) => p.repostedBy.some((id) => actorSet.has(id)))
+      .map((p) => serializePostForActor(p, actorId));
+    const myPosts = db.posts
+      .filter((p) => (session && (p.authorId === session.id || p.authorHandle === session.username)))
+      .map((p) => serializePostForActor(p, actorId));
+    const activity = (db.activityLog || [])
+      .filter((ev) => actorSet.has(ev.actorId))
+      .slice(0, 100);
+    const myChat = db.chat.filter(
+      (m) => (session && m.authorId === session.id) || (session && m.author === session.displayName)
+    );
+    const aiMessages = db.aiHistoryByActor?.[actorId] || [];
+
+    return sendJson(res, 200, {
+      likedPosts,
+      bookmarkedPosts,
+      repostedPosts,
+      myPosts,
+      activity,
+      counts: {
+        likes: likedPosts.length,
+        bookmarks: bookmarkedPosts.length,
+        reposts: repostedPosts.length,
+        posts: myPosts.length,
+        chat: myChat.length,
+        aiMessages: aiMessages.length,
+      },
+    });
+  }
+
+  if (path === '/api/user/export' && method === 'GET') {
+    const db = await readDb();
+    const actorId = getActorId(req, session);
+    const dbUser = session ? db.users.find((u) => u.id === session.id || u.username === session.username) : null;
+    const likedPostIds = db.posts.filter((p) => p.votedBy.includes(actorId)).map((p) => p.id);
+    const bookmarkedPostIds = db.posts.filter((p) => p.bookmarkedBy.includes(actorId)).map((p) => p.id);
+    const repostedPostIds = db.posts.filter((p) => p.repostedBy.includes(actorId)).map((p) => p.id);
+    const myPosts = db.posts
+      .filter((p) => session && (p.authorId === session.id || p.authorHandle === session.username))
+      .map((p) => serializePostForActor(p, actorId));
+    const myChat = db.chat.filter((m) => session && m.authorId === session.id);
+    const aiHistory = db.aiHistoryByActor?.[actorId] || [];
+    const gameProgress = session ? db.gameProgressByUser[session.id] || null : null;
+    const activity = (db.activityLog || []).filter((ev) => ev.actorId === actorId).slice(0, 200);
+
+    return sendJson(res, 200, {
+      exportedAt: new Date().toISOString(),
+      account: dbUser ? toPublicUser(dbUser) : null,
+      followedHandles: dbUser?.followedHandles || DEFAULT_FOLLOWS,
+      likedPostIds,
+      bookmarkedPostIds,
+      repostedPostIds,
+      myPosts,
+      myChat,
+      aiHistory,
+      gameProgress,
+      activity,
+    });
+  }
+
+  // ---------------------------------------------------------------------------
+  // 10. AI Assistant Proxy (Pollinations OpenAI-compatible)
+  // ---------------------------------------------------------------------------
   if (path === '/api/pollinations' && method === 'POST') {
-    const body = await readJsonBody(req);
+    const rl = checkRateLimit(`ai_proxy:${ip}`, 30, 5 * 60 * 1000);
+    if (!rl.allowed) {
+      return sendJson(res, 429, { error: { message: 'Quá nhiều yêu cầu AI. Vui lòng thử lại sau ít phút.' } });
+    }
+    const body = await parseBodyOrError(req, res);
+    if (!body) return;
+
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 22000);
     try {
@@ -144,5 +1122,5 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
     }
   }
 
-  return sendJson(res, 404, { error: 'Not found' });
+  return sendJson(res, 404, { error: 'API endpoint not found' });
 }

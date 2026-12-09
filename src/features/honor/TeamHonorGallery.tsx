@@ -465,8 +465,8 @@ export const TeamHonorGallery: React.FC<TeamHonorGalleryProps> = ({
         />
       ) : (
         <div className="p-16 text-center space-y-2">
-          <h3 className="f3-display text-2xl m-0">3D Honor Gallery</h3>
-          <p className="text-sm m-0" style={{ color: 'var(--fg-muted)' }}>
+          <h3 className="f3-display text-2xl">3D Honor Gallery</h3>
+          <p className="text-sm" style={{ color: 'var(--fg-muted)' }}>
             WebGL is unavailable in this browser.
           </p>
         </div>
@@ -625,7 +625,7 @@ export const TeamHonorGallery: React.FC<TeamHonorGalleryProps> = ({
               />
             </div>
             <div>
-              <p className="font-mono text-xs m-0" style={{ color: 'var(--accent)' }}>
+              <p className="font-mono text-xs" style={{ color: 'var(--accent)' }}>
                 F3DN #25152 · #{String(inspecting.id).padStart(2, '0')}
               </p>
               <h3 className="f3-display text-3xl mt-1 mb-0">{inspecting.name}</h3>

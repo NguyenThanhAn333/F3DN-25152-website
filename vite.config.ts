@@ -2,14 +2,12 @@ import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 
-const pollinationsProxy = {
-  '/api/pollinations': {
-    target: 'https://text.pollinations.ai',
+const apiPort = process.env.API_PORT || '3001';
+
+const devProxy = {
+  '/api': {
+    target: `http://127.0.0.1:${apiPort}`,
     changeOrigin: true,
-    rewrite: (path: string) => path.replace(/^\/api\/pollinations/, '/openai'),
-    headers: {
-      Origin: 'https://f3dn25152.github.io',
-    },
   },
 };
 
@@ -17,10 +15,10 @@ export default defineConfig(({ command }) => ({
   base: './',
   plugins: [react(), tailwindcss()],
   server: {
-    proxy: pollinationsProxy,
+    proxy: devProxy,
   },
   preview: {
-    proxy: pollinationsProxy,
+    proxy: devProxy,
   },
   esbuild:
     command === 'build'

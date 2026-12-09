@@ -1,0 +1,95 @@
+import crypto from 'node:crypto';
+import type { IncomingMessage } from 'node:http';
+import { parseCookies } from './http.ts';
+import type { DbUser, PublicUser } from './types.ts';
+
+export const SESSION_COOKIE = 'f3dn_session';
+const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000; // 30 days
+const SECRET = process.env.SESSION_SECRET || 'f3dn-25152-dev-hmac-secret-change-in-prod';
+
+interface SessionPayload {
+  id: string;
+  username: string;
+  displayName: string;
+  role: 'member' | 'guest' | 'admin';
+  iat: number;
+  exp: number;
+}
+
+export function hashPassword(password: string, existingSalt?: string): { hash: string; salt: string } {
+  const salt = existingSalt || crypto.randomBytes(16).toString('hex');
+  const hash = crypto.scryptSync(password, salt, 64).toString('hex');
+  return { hash, salt };
+}
+
+export function verifyPassword(password: string, hash: string, salt: string): boolean {
+  if (!password || !hash || !salt) return false;
+  const derived = crypto.scryptSync(password, salt, 64).toString('hex');
+  const a = Buffer.from(derived, 'hex');
+  const b = Buffer.from(hash, 'hex');
+  if (a.length !== b.length) return false;
+  return crypto.timingSafeEqual(a, b);
+}
+
+function signPayload(payloadB64: string): string {
+  return crypto.createHmac('sha256', SECRET).update(payloadB64).digest('base64url');
+}
+
+export function createSessionToken(user: PublicUser): string {
+  const now = Date.now();
+  const payloadObj: SessionPayload = {
+    id: user.id,
+    username: user.username,
+    displayName: user.displayName,
+    role: user.role,
+    iat: now,
+    exp: now + SESSION_TTL_MS,
+  };
+  const payload = Buffer.from(JSON.stringify(payloadObj)).toString('base64url');
+  return `${payload}.${signPayload(payload)}`;
+}
+
+export function verifySessionToken(token: string | undefined): SessionPayload | null {
+  if (!token || !token.includes('.')) return null;
+  const dotIdx = token.indexOf('.');
+  const payload = token.slice(0, dotIdx);
+  const sig = token.slice(dotIdx + 1);
+  if (!payload || !sig) return null;
+  const expected = signPayload(payload);
+  if (sig.length !== expected.length) return null;
+  if (!crypto.timingSafeEqual(Buffer.from(sig), Buffer.from(expected))) return null;
+  try {
+    const parsed = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8')) as SessionPayload;
+    if (!parsed || typeof parsed.id !== 'string' || typeof parsed.username !== 'string') return null;
+    if (typeof parsed.exp === 'number' && Date.now() > parsed.exp) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+export function getSessionFromRequest(req: IncomingMessage): SessionPayload | null {
+  const cookies = parseCookies(req.headers.cookie);
+  return verifySessionToken(cookies[SESSION_COOKIE]);
+}
+
+export function buildSessionCookieHeader(token: string): string {
+  const secure = process.env.NODE_ENV === 'production' || process.env.VERCEL === '1' ? '; Secure' : '';
+  return `${SESSION_COOKIE}=${encodeURIComponent(token)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=2592000${secure}`;
+}
+
+export function buildClearSessionCookieHeader(): string {
+  const secure = process.env.NODE_ENV === 'production' || process.env.VERCEL === '1' ? '; Secure' : '';
+  return `${SESSION_COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0${secure}`;
+}
+
+export function toPublicUser(user: DbUser): PublicUser {
+  return {
+    id: user.id,
+    username: user.username,
+    email: user.email,
+    displayName: user.displayName,
+    role: user.role,
+    bio: user.bio,
+  };
+}

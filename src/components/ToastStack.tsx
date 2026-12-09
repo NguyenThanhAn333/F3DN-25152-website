@@ -43,7 +43,7 @@ const ToastRow: React.FC<{ toast: ToastItem; onDismiss: (id: string) => void }> 
         style={{ backgroundColor: accentVar }}
       />
       <div className="min-w-0 flex-1 pl-1">
-        <p className="m-0 text-sm font-semibold" style={{ color: 'var(--fg)' }}>
+        <p className="text-sm font-semibold" style={{ color: 'var(--fg)' }}>
           {toast.title}
         </p>
         {toast.message ? (

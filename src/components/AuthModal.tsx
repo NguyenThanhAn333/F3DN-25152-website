@@ -5,7 +5,7 @@ import { useAppStore } from '../store/appStore';
 type FieldKey = 'username' | 'email' | 'password' | 'terms';
 
 export const AuthModal: React.FC = () => {
-  const { authModalOpen, setAuthModalOpen, signIn, lang, pushToast, navigate } = useAppStore();
+  const { authModalOpen, setAuthModalOpen, signIn, signUp, lang, pushToast, navigate } = useAppStore();
   const [mode, setMode] = useState<'signin' | 'signup'>('signin');
 
   // Shared fields
@@ -108,21 +108,47 @@ export const AuthModal: React.FC = () => {
     map[key]?.focus({ preventScroll: false });
   };
 
-  const completeAuth = (handle: string) => {
+  const completeAuth = async (targetMode: 'signin' | 'signup') => {
     setSubmitState('busy');
-    window.setTimeout(() => {
-      setSubmitState('ok');
-      window.setTimeout(async () => {
-        await signIn(handle, handle, password);
+    const result =
+      targetMode === 'signup'
+        ? await signUp(username.trim(), email.trim(), password)
+        : await signIn(email.trim(), password);
+
+    if (!result.ok) {
+      setSubmitState('idle');
+      setShakeTick((t) => t + 1);
+      if (targetMode === 'signin') {
+        setSignInErr(result.error || (isVi ? 'Đăng nhập thất bại' : 'Sign in failed'));
+        setSignInErrField(result.field === 'password' ? 'password' : 'email');
+      } else {
         pushToast({
-          title: isVi ? 'Đăng nhập thành công' : 'Signed in successfully',
-          message: `@${handle.trim().toLowerCase()}`,
-          type: 'success',
+          title: isVi ? 'Đăng ký chưa thành công' : 'Sign up failed',
+          message: result.error,
+          type: 'error',
         });
-        setSubmitState('idle');
-        setPassword('');
-        setTried(false);
-      }, 750);
+      }
+      return;
+    }
+
+    setSubmitState('ok');
+    const handle = targetMode === 'signup' ? username.trim() : email.split('@')[0] || 'member';
+    window.setTimeout(() => {
+      pushToast({
+        title:
+          targetMode === 'signup'
+            ? isVi
+              ? 'Tạo tài khoản thành công'
+              : 'Account created'
+            : isVi
+              ? 'Đăng nhập thành công'
+              : 'Signed in successfully',
+        message: `@${handle.trim().toLowerCase()}`,
+        type: 'success',
+      });
+      setSubmitState('idle');
+      setPassword('');
+      setTried(false);
     }, 520);
   };
 
@@ -147,8 +173,7 @@ export const AuthModal: React.FC = () => {
         passRef.current?.focus();
         return;
       }
-      const handle = email.split('@')[0] || 'member';
-      completeAuth(handle);
+      void completeAuth('signin');
       return;
     }
 
@@ -161,7 +186,7 @@ export const AuthModal: React.FC = () => {
       return;
     }
     setListedErrors([]);
-    completeAuth(username.trim());
+    void completeAuth('signup');
   };
 
   return (
@@ -188,7 +213,7 @@ export const AuthModal: React.FC = () => {
             {/* Header */}
             <div className="flex items-start justify-between gap-3">
               <div>
-                <p className="f3-eyebrow m-0">F3DN · #25152</p>
+                <p className="f3-eyebrow">F3DN · #25152</p>
                 <h2 className="f3-display text-3xl mt-1 mb-0">
                   {mode === 'signin'
                     ? isVi
@@ -571,8 +596,11 @@ export const AuthModal: React.FC = () => {
                     setGoogleState('busy');
                     window.setTimeout(() => {
                       setGoogleState('ok');
-                      window.setTimeout(() => {
-                        signIn('f3dn_google', 'F3DN Google Member');
+                      window.setTimeout(async () => {
+                        const res = await signIn('google@f3dn.local', 'F3dn#25152', 'F3DN Google Member');
+                        if (!res.ok) {
+                          await signUp('f3dn_google', 'google@f3dn.local', 'F3dn#25152');
+                        }
                         pushToast({
                           title: isVi ? 'Đăng nhập Google thành công' : 'Signed in with Google',
                           type: 'success',

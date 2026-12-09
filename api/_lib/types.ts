@@ -1,0 +1,166 @@
+export interface DbUser {
+  id: string;
+  username: string;
+  email: string;
+  displayName: string;
+  role: 'member' | 'admin';
+  bio: string;
+  passwordHash: string;
+  passwordSalt: string;
+  followedHandles: string[];
+  preferences?: {
+    lang?: 'Vietnamese' | 'English';
+    theme?: 'dark' | 'light';
+  };
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface PublicUser {
+  id: string;
+  username: string;
+  email?: string;
+  displayName: string;
+  role: 'member' | 'guest' | 'admin';
+  bio?: string;
+}
+
+export interface CommunityComment {
+  id: string;
+  author: string;
+  authorId?: string;
+  body: string;
+  createdAt: string;
+}
+
+export type ThreadSection = 'qa' | 'general' | 'admin-share';
+
+export interface PostCodeSnippet {
+  lang: string;
+  code: string;
+}
+
+export interface StoredCommunityPost {
+  id: string;
+  section?: ThreadSection;
+  title: string;
+  body: string;
+  author: string;
+  authorHandle: string;
+  authorId?: string;
+  tags: string[];
+  attachments?: ChatAttachment[];
+  codeSnippet?: PostCodeSnippet;
+  activityType?: 'photo' | 'code' | 'activity';
+  votes: number;
+  votedBy: string[];
+  bookmarkedBy: string[];
+  repostedBy: string[];
+  reactions: Record<string, number>;
+  reactedBy?: Record<string, string[]>;
+  comments: CommunityComment[];
+  createdAt: string;
+}
+
+export interface ClientCommunityPost {
+  id: string;
+  section: ThreadSection;
+  title: string;
+  body: string;
+  author: string;
+  authorHandle: string;
+  tags: string[];
+  attachments?: ChatAttachment[];
+  codeSnippet?: PostCodeSnippet;
+  activityType?: 'photo' | 'code' | 'activity';
+  votes: number;
+  voted: boolean;
+  bookmarked: boolean;
+  reposted: boolean;
+  reactions: Record<string, number>;
+  comments: CommunityComment[];
+  createdAt: string;
+}
+
+export interface ChatAttachment {
+  name: string;
+  size: number;
+  ext: string;
+  previewUrl?: string;
+}
+
+export interface StoredChatMessage {
+  id: string;
+  author: string;
+  authorId?: string;
+  body: string;
+  attachments?: ChatAttachment[];
+  createdAt: string;
+}
+
+export interface ContactSubmission {
+  id: string;
+  name: string;
+  email: string;
+  message: string;
+  ip?: string;
+  createdAt: string;
+}
+
+export interface GameScoreEntry {
+  id: string;
+  playerName: string;
+  playerHandle: string;
+  mode: 'quiz' | 'match' | 'blast';
+  score: number;
+  accuracy?: number;
+  durationSec?: number;
+  createdAt: string;
+}
+
+export interface GamesProgressPayload {
+  knownIds: string[];
+  learningIds: string[];
+  bestQuizScore: number;
+  bestQuizAccuracy: number;
+  bestMatchTimes: Record<string, number>;
+  bestBlastScore: number;
+  totalSessions: number;
+  updatedAt?: string;
+}
+
+export interface StoredAiMessage {
+  id: string;
+  role: 'user' | 'assistant';
+  content: string;
+  createdAt: string;
+  meta?: {
+    source?: 'online' | 'offline';
+    model?: string;
+    citations?: Array<{ id: string; title: string; category: string }>;
+    thoughts?: string[];
+    elapsedMs?: number;
+    stopped?: boolean;
+  };
+}
+
+export interface ActivityEvent {
+  id: string;
+  actorId: string;
+  type: 'like' | 'unlike' | 'bookmark' | 'unbookmark' | 'repost' | 'unrepost' | 'reaction' | 'comment' | 'post' | 'follow' | 'unfollow' | 'chat';
+  targetId?: string;
+  summary: string;
+  createdAt: string;
+}
+
+export interface DatabaseState {
+  visitors: number;
+  users: DbUser[];
+  posts: StoredCommunityPost[];
+  chat: StoredChatMessage[];
+  contacts: ContactSubmission[];
+  gameScores: GameScoreEntry[];
+  gameProgressByUser: Record<string, GamesProgressPayload>;
+  aiHistoryByActor: Record<string, StoredAiMessage[]>;
+  activityLog: ActivityEvent[];
+}

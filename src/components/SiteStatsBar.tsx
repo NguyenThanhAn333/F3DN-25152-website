@@ -64,7 +64,7 @@ const OdometerValue: React.FC<OdometerValueProps> = ({ value, revealed, spinNonc
 };
 
 export const SiteStatsBar: React.FC = () => {
-  const { content, lang } = useAppStore();
+  const { content, lang, visitorCount } = useAppStore();
   const isVi = lang === 'Vietnamese';
   const rootRef = useRef<HTMLDivElement>(null);
 
@@ -108,8 +108,19 @@ export const SiteStatsBar: React.FC = () => {
     return () => io.disconnect();
   }, []);
 
-  // Fetch & increment real global visit counter (once per browser session)
+  // Prefer live backend visitorCount from appStore when available
   useEffect(() => {
+    if (typeof visitorCount === 'number' && visitorCount > 0) {
+      setVisits(visitorCount);
+      setLiveSynced(true);
+      window.localStorage.setItem(VISIT_CACHE_KEY, String(visitorCount));
+      window.sessionStorage.setItem(VISIT_SESSION_KEY, '1');
+    }
+  }, [visitorCount]);
+
+  // Fallback global visit counter when backend API is unavailable
+  useEffect(() => {
+    if (typeof visitorCount === 'number' && visitorCount > 0) return undefined;
     let active = true;
     const alreadyCounted = window.sessionStorage.getItem(VISIT_SESSION_KEY) === '1';
     const endpoint = alreadyCounted
@@ -231,7 +242,7 @@ export const SiteStatsBar: React.FC = () => {
               borderColor: 'var(--line)',
             }}
           >
-            <p className="m-0 font-mono text-[10px] uppercase tracking-[0.12em] truncate" style={{ color: 'var(--fg-faint)' }}>
+            <p className="font-mono text-[10px] uppercase tracking-[0.12em] truncate" style={{ color: 'var(--fg-faint)' }}>
               {item.label}
             </p>
             <OdometerValue
@@ -239,7 +250,7 @@ export const SiteStatsBar: React.FC = () => {
               revealed={revealed}
               spinNonce={spinCounts[item.key] ?? 0}
             />
-            <p className="m-0 font-mono text-[10px] truncate" style={{ color: item.live ? 'var(--green)' : 'var(--fg-muted)' }}>
+            <p className="font-mono text-[10px] truncate" style={{ color: item.live ? 'var(--green)' : 'var(--fg-muted)' }}>
               {item.sub}
             </p>
           </div>

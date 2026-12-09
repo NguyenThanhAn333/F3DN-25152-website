@@ -31,7 +31,7 @@ export const FaqPage: React.FC = () => {
         {/* Editorial Left-Aligned Display Heading + Full-Width Hairline */}
         <Reveal className="pb-7 mb-10 border-b" style={{ borderColor: 'var(--line)' }}>
           <h1
-            className="f3-display m-0"
+            className="f3-display"
             style={{
               fontSize: 'clamp(36px, 4.6vw, 56px)',
               lineHeight: 1.08,
@@ -93,7 +93,7 @@ export const FaqPage: React.FC = () => {
             <QuickAiPromptCard />
             <aside className="f3-faq-card space-y-5">
               <h2
-                className="f3-display m-0"
+                className="f3-display"
                 style={{
                   fontSize: 'clamp(26px, 2.4vw, 34px)',
                   lineHeight: 1.18,
@@ -105,7 +105,7 @@ export const FaqPage: React.FC = () => {
                   : 'Q&A, Threads & F3DN Community'}
               </h2>
               <p
-                className="m-0 text-sm leading-relaxed"
+                className="text-sm leading-relaxed"
                 style={{ color: 'var(--fg-muted)' }}
               >
                 {isVi

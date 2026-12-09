@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useAppStore } from '../store/appStore';
+import { apiClient } from '../services/apiClient';
 import { Reveal } from '../ui/Reveal';
 import {
   DEFAULT_PROGRESS,
@@ -21,7 +22,7 @@ import { clearFireworks, launchFireworks } from '../features/games/fireworks';
 import '../features/games/games.css';
 
 export const GamesPage: React.FC = () => {
-  const { content, lang, navigate, pushToast } = useAppStore();
+  const { content, lang, navigate, pushToast, user } = useAppStore();
   const page = content.gamesPage;
   const isVi = lang === 'Vietnamese';
 
@@ -33,13 +34,47 @@ export const GamesPage: React.FC = () => {
 
   useEffect(() => () => clearFireworks(), []);
 
-  const updateProgress = useCallback((updater: (prev: GamesProgressState) => GamesProgressState) => {
-    setProgress((prev) => {
-      const next = updater(prev);
-      saveGamesProgress(next);
-      return next;
-    });
-  }, []);
+  // Hydrate cloud game progress for signed-in users
+  useEffect(() => {
+    if (!user || user.role === 'guest') return;
+    let active = true;
+    apiClient
+      .getGameProgress()
+      .then((res) => {
+        if (!active || !res.progress) return;
+        setProgress((prev) => {
+          const merged: GamesProgressState = {
+            knownIds: Array.from(new Set([...prev.knownIds, ...(res.progress?.knownIds ?? [])])),
+            learningIds: Array.from(new Set([...prev.learningIds, ...(res.progress?.learningIds ?? [])])),
+            bestQuizScore: Math.max(prev.bestQuizScore, res.progress?.bestQuizScore ?? 0),
+            bestQuizAccuracy: Math.max(prev.bestQuizAccuracy, res.progress?.bestQuizAccuracy ?? 0),
+            bestMatchTimes: { ...prev.bestMatchTimes, ...(res.progress?.bestMatchTimes ?? {}) },
+            bestBlastScore: Math.max(prev.bestBlastScore, res.progress?.bestBlastScore ?? 0),
+            totalSessions: Math.max(prev.totalSessions, res.progress?.totalSessions ?? 0),
+          };
+          saveGamesProgress(merged);
+          return merged;
+        });
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [user]);
+
+  const updateProgress = useCallback(
+    (updater: (prev: GamesProgressState) => GamesProgressState) => {
+      setProgress((prev) => {
+        const next = updater(prev);
+        saveGamesProgress(next);
+        if (user && user.role !== 'guest') {
+          void apiClient.saveGameProgress(next).catch(() => {});
+        }
+        return next;
+      });
+    },
+    [user]
+  );
 
   const activeCards = useMemo(() => getCardsByCategory(category), [category]);
   const knownSet = useMemo(() => new Set(progress.knownIds), [progress.knownIds]);
@@ -93,6 +128,17 @@ export const GamesPage: React.FC = () => {
           totalSessions: prev.totalSessions + 1,
         };
       });
+      if (score > 0) {
+        void apiClient
+          .submitGameScore({
+            mode: 'quiz',
+            score,
+            accuracy,
+            playerName: user?.displayName,
+            playerHandle: user?.username,
+          })
+          .catch(() => {});
+      }
       if (improved && score > 0) {
         pushToast({
           type: 'success',
@@ -125,8 +171,17 @@ export const GamesPage: React.FC = () => {
           title: isVi ? `Kỷ lục Match mới: ${seconds.toFixed(1)}s!` : `New Match record: ${seconds.toFixed(1)}s!`,
         });
       }
+      void apiClient
+        .submitGameScore({
+          mode: 'match',
+          score: Math.max(1, Math.round(1000 / Math.max(1, seconds))),
+          durationSec: seconds,
+          playerName: user?.displayName,
+          playerHandle: user?.username,
+        })
+        .catch(() => {});
     },
-    [updateProgress, pushToast, isVi]
+    [updateProgress, pushToast, isVi, user]
   );
 
   const handleBlastComplete = useCallback(
@@ -140,6 +195,16 @@ export const GamesPage: React.FC = () => {
           totalSessions: prev.totalSessions + 1,
         };
       });
+      if (score > 0) {
+        void apiClient
+          .submitGameScore({
+            mode: 'blast',
+            score,
+            playerName: user?.displayName,
+            playerHandle: user?.username,
+          })
+          .catch(() => {});
+      }
       if (improved && score > 0) {
         pushToast({
           type: 'success',
@@ -281,11 +346,11 @@ export const GamesPage: React.FC = () => {
             <span>🎆</span>
             <span>{page.statusBadge}</span>
           </button>
-          <p className="f3-eyebrow m-0">{page.eyebrow}</p>
-          <h1 className="f3-display m-0" style={{ fontSize: 'var(--text-3xl)' }}>
+          <p className="f3-eyebrow">{page.eyebrow}</p>
+          <h1 className="f3-display" style={{ fontSize: 'var(--text-3xl)' }}>
             {page.title}
           </h1>
-          <p className="text-base m-0" style={{ color: 'var(--fg-muted)' }}>
+          <p className="text-base" style={{ color: 'var(--fg-muted)' }}>
             {page.subtitle}
           </p>
         </Reveal>
@@ -315,7 +380,7 @@ export const GamesPage: React.FC = () => {
                 );
               })}
             </div>
-            <p className="text-xs sm:text-sm m-0 text-center" style={{ color: 'var(--fg-faint)' }}>
+            <p className="text-xs sm:text-sm text-center" style={{ color: 'var(--fg-faint)' }}>
               {pickText(activeCategoryMeta.description, lang)}
             </p>
           </div>
@@ -346,10 +411,10 @@ export const GamesPage: React.FC = () => {
                     {mode.num} · {mode.stat}
                   </span>
                 </div>
-                <h2 className="f3-display text-2xl m-0" style={{ color: 'var(--fg)' }}>
+                <h2 className="f3-display text-2xl" style={{ color: 'var(--fg)' }}>
                   {mode.title}
                 </h2>
-                <p className="text-xs sm:text-sm m-0 leading-relaxed" style={{ color: 'var(--fg-muted)' }}>
+                <p className="text-xs sm:text-sm leading-relaxed" style={{ color: 'var(--fg-muted)' }}>
                   {mode.desc}
                 </p>
               </button>
@@ -408,12 +473,12 @@ export const GamesPage: React.FC = () => {
         >
           <div className="p-5 sm:p-6 flex flex-wrap items-center justify-between gap-3">
             <div className="space-y-1">
-              <h3 className="f3-display text-2xl m-0">
+              <h3 className="f3-display text-2xl">
                 {isVi
                   ? `Danh sách thuật ngữ trong học phần (${activeCards.length})`
                   : `Terms in this study set (${activeCards.length})`}
               </h3>
-              <p className="text-xs sm:text-sm m-0" style={{ color: 'var(--fg-muted)' }}>
+              <p className="text-xs sm:text-sm" style={{ color: 'var(--fg-muted)' }}>
                 {isVi
                   ? 'Tra cứu nhanh toàn bộ kiến thức FTC trước hoặc sau khi chơi.'
                   : 'Quickly browse and search every FTC term in this deck.'}
@@ -467,7 +532,7 @@ export const GamesPage: React.FC = () => {
                       }}
                     >
                       <div className="flex items-start justify-between gap-2">
-                        <h4 className="text-sm sm:text-base font-semibold m-0">
+                        <h4 className="text-sm sm:text-base font-semibold">
                           {pickText(card.term, lang)}
                         </h4>
                         <span
@@ -496,7 +561,7 @@ export const GamesPage: React.FC = () => {
                               : card.tag}
                         </span>
                       </div>
-                      <p className="text-xs sm:text-sm m-0 leading-relaxed" style={{ color: 'var(--fg-muted)' }}>
+                      <p className="text-xs sm:text-sm leading-relaxed" style={{ color: 'var(--fg-muted)' }}>
                         {pickText(card.shortDef, lang)}
                       </p>
                     </article>

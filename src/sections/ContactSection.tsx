@@ -1,6 +1,7 @@
 import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { ASSET_BASE } from '../data/content';
 import { useAppStore } from '../store/appStore';
+import { apiClient } from '../services/apiClient';
 import { Reveal } from '../ui/Reveal';
 import { GhostTextarea } from '../ui/GhostTextarea';
 import './contact-envelope.css';
@@ -147,42 +148,59 @@ export const ContactSection: React.FC = () => {
     setFormErr('');
     setEnvPhase('busy');
 
-    // Dispatch actual email via FormSubmit in background with Gmail fallback on failure
-    void fetch(`https://formsubmit.co/ajax/${encodeURIComponent(c.email)}`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Accept: 'application/json',
-      },
-      body: JSON.stringify({
+    // Persist inquiry to F3DN backend first; fallback to FormSubmit/Gmail when offline
+    void apiClient
+      .submitContact({
         name: cleanName,
         email: cleanEmail,
-        _replyto: cleanEmail,
-        _subject: `[F3DN Website] Liên hệ mới từ ${cleanName}`,
-        _template: 'table',
         message: cleanMsg,
-      }),
-    })
-      .then((res) => {
-        if (!res.ok) throw new Error('FormSubmit failed');
+      })
+      .then(() => {
         pushToast({
           type: 'success',
           title: isVi ? 'Đã gửi tin nhắn tới F3DN!' : 'Message sent to F3DN!',
           message: isVi
-            ? `Nội dung của bạn đã được chuyển tới ${c.email}.`
-            : `Your message has been sent to ${c.email}.`,
+            ? `Nội dung của bạn đã được lưu trên hệ thống và chuyển tới ${c.email}.`
+            : `Your message has been saved and routed to ${c.email}.`,
         });
       })
-      .catch(() => {
-        window.open(buildGmailComposeUrl(), '_blank', 'noopener,noreferrer');
-        pushToast({
-          type: 'info',
-          title: isVi ? 'Đã mở sẵn hộp thư Gmail' : 'Opened pre-filled Gmail',
-          message: isVi
-            ? 'Thông tin của bạn đã được điền sẵn — chỉ cần bấm Gửi!'
-            : 'Your details are pre-filled — just hit Send!',
-        });
-      });
+      .catch(() =>
+        fetch(`https://formsubmit.co/ajax/${encodeURIComponent(c.email)}`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Accept: 'application/json',
+          },
+          body: JSON.stringify({
+            name: cleanName,
+            email: cleanEmail,
+            _replyto: cleanEmail,
+            _subject: `[F3DN Website] Liên hệ mới từ ${cleanName}`,
+            _template: 'table',
+            message: cleanMsg,
+          }),
+        })
+          .then((res) => {
+            if (!res.ok) throw new Error('FormSubmit failed');
+            pushToast({
+              type: 'success',
+              title: isVi ? 'Đã gửi tin nhắn tới F3DN!' : 'Message sent to F3DN!',
+              message: isVi
+                ? `Nội dung của bạn đã được chuyển tới ${c.email}.`
+                : `Your message has been sent to ${c.email}.`,
+            });
+          })
+          .catch(() => {
+            window.open(buildGmailComposeUrl(), '_blank', 'noopener,noreferrer');
+            pushToast({
+              type: 'info',
+              title: isVi ? 'Đã mở sẵn hộp thư Gmail' : 'Opened pre-filled Gmail',
+              message: isVi
+                ? 'Thông tin của bạn đã được điền sẵn — chỉ cần bấm Gửi!'
+                : 'Your details are pre-filled — just hit Send!',
+            });
+          })
+      );
 
     const rm =
       typeof window !== 'undefined' &&
@@ -254,11 +272,11 @@ export const ContactSection: React.FC = () => {
       <div className="f3-container max-w-6xl">
         <div className="f3-stage-panel space-y-10">
           <Reveal className="text-center space-y-2">
-            <p className="f3-eyebrow m-0">{content.nav.contact}</p>
-            <h2 className="f3-display m-0" style={{ fontSize: 'var(--text-3xl)' }}>
+            <p className="f3-eyebrow">{content.nav.contact}</p>
+            <h2 className="f3-display" style={{ fontSize: 'var(--text-3xl)' }}>
               {c.title}
             </h2>
-            <p className="text-sm sm:text-base m-0 max-w-xl mx-auto" style={{ color: 'var(--fg-muted)' }}>
+            <p className="text-sm sm:text-base max-w-xl mx-auto" style={{ color: 'var(--fg-muted)' }}>
               {isVi
                 ? 'Điền nhanh biểu mẫu bên dưới để gửi trực tiếp tới hộp thư của đội F3DN — không cần mở ứng dụng mail.'
                 : 'Fill out the quick form below to send a message straight to Team F3DN without composing an email manually.'}
@@ -292,10 +310,10 @@ export const ContactSection: React.FC = () => {
                       style={{ borderColor: 'var(--line)' }}
                     >
                       <div>
-                        <p className="f3-eyebrow m-0 text-[10px]">
+                        <p className="f3-eyebrow text-[10px]">
                           {isVi ? 'BIỂU MẪU GỬI MAIL TRỰC TIẾP' : 'DIRECT MESSAGE FORM'}
                         </p>
-                        <h3 className="f3-display text-2xl m-0 mt-0.5" style={{ color: 'var(--fg)' }}>
+                        <h3 className="f3-display text-2xl mt-0.5" style={{ color: 'var(--fg)' }}>
                           {isVi ? 'Gửi lời nhắn tới F3DN' : 'Send a Message to F3DN'}
                         </h3>
                       </div>
@@ -570,7 +588,7 @@ export const ContactSection: React.FC = () => {
                         Google Maps ↗
                       </span>
                     </div>
-                    <p className="m-0 text-xs sm:text-sm leading-relaxed" style={{ color: 'var(--fg-muted)' }}>
+                    <p className="text-xs sm:text-sm leading-relaxed" style={{ color: 'var(--fg-muted)' }}>
                       {c.address}
                     </p>
                   </div>
@@ -580,8 +598,8 @@ export const ContactSection: React.FC = () => {
           </div>
 
           {/* Social Links */}
-          <Reveal delay={0.16} className="text-center space-y-5 pt-2">
-            <h3 className="f3-display text-2xl m-0">{c.socialTitle}</h3>
+          <Reveal delay={0.16} className="text-center flex flex-col items-center gap-6 pt-4">
+            <h3 className="f3-display text-2xl">{c.socialTitle}</h3>
             <div className="flex flex-wrap items-center justify-center gap-4 sm:gap-5">
               {socials.map((s) => (
                 <a

@@ -153,7 +153,7 @@ export const HeroSection: React.FC = () => {
           initial={{ opacity: 0, y: 16 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.6, delay: 0.08, ease: [0.16, 1, 0.3, 1] }}
-          className="m-0 text-lg sm:text-2xl font-medium tracking-wide"
+          className="text-lg sm:text-2xl font-medium tracking-wide"
           style={{ color: '#8ba3c5' }}
         >
           <LangRoll index={1} block>{content.nav.homeSubtitle}</LangRoll>
@@ -163,7 +163,7 @@ export const HeroSection: React.FC = () => {
           initial={{ opacity: 0, y: 22 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.72, delay: 0.14, ease: [0.16, 1, 0.3, 1] }}
-          className="f3-hero-lockup m-0"
+          className="f3-hero-lockup"
           aria-label="FPT 3 DA NANG"
         >
           <span className="f3-hero-toprow" aria-hidden="true">

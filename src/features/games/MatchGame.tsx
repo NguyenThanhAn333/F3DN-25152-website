@@ -236,7 +236,7 @@ export const MatchGame: React.FC<MatchGameProps> = ({
 
       {/* Helper banner before start */}
       {!started && !finished && (
-        <p className="text-xs sm:text-sm m-0" style={{ color: 'var(--fg-muted)' }}>
+        <p className="text-xs sm:text-sm" style={{ color: 'var(--fg-muted)' }}>
           {isVi
             ? 'Chọn 1 thẻ Thuật ngữ và 1 thẻ Định nghĩa tương ứng để ghép đôi. Ghép sai cộng +1.0 giây phạt. Đồng hồ bắt đầu khi bạn chạm thẻ đầu tiên!'
             : 'Match each FTC Term tile with its matching Definition tile as fast as possible. Wrong matches add +1.0s penalty. Timer starts on your first click!'}
@@ -267,11 +267,11 @@ export const MatchGame: React.FC<MatchGameProps> = ({
                 : 'MATCH BOARD CLEARED'}
           </span>
 
-          <h3 className="f3-display text-4xl sm:text-5xl m-0">
+          <h3 className="f3-display text-4xl sm:text-5xl">
             {totalSeconds.toFixed(1)}s
           </h3>
 
-          <p className="text-sm m-0" style={{ color: 'var(--fg-muted)' }}>
+          <p className="text-sm" style={{ color: 'var(--fg-muted)' }}>
             {mistakes === 0
               ? isVi
                 ? 'Không một lỗi sai nào! Phản xạ FTC quá đỉnh.'

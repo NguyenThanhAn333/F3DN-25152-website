@@ -13,8 +13,9 @@ import {
 import { ASSET_BASE } from '../data/content';
 import { computeFeedScore } from '../features/community/feedRanking';
 import { moderateText } from '../features/community/moderationFilter';
+import { apiClient } from '../services/apiClient';
 import { useAppStore } from '../store/appStore';
-import type { ChatMessage, CommunityPost } from '../types';
+import type { ChatAttachment, ChatMessage, CommunityPost, ThreadSection } from '../types';
 
 const POSTS_KEY = 'f3dn_community_posts_v1';
 const CHAT_KEY = 'f3dn_community_chat_v1';
@@ -23,11 +24,15 @@ const CHANNEL_NAME = 'f3dn_community_sync_v1';
 
 const AVAILABLE_TAGS = ['FTC', 'Robot', 'Autonomous', 'Mechanical', 'Outreach'];
 
+type ThreadSectionFilter = 'all' | ThreadSection;
+
 const SEED_POSTS: CommunityPost[] = [
   {
     id: 'seed-1',
+    section: 'admin-share',
+    activityType: 'activity',
     title: 'Nhật ký mùa giải FTC #25152 — Khởi động website & Cộng đồng mới',
-    body: 'Chào mừng các thành viên F3DN và các đội bạn FTC! Không gian Cộng đồng mới theo phong cách Threads đã sẵn sàng để cùng chia sẻ nhật ký cơ khí, lập trình Autonomous và hoạt động lan tỏa STEM.',
+    body: 'Chào mừng các thành viên F3DN và các đội bạn FTC! Khu vực Admin F3DN sẽ thường xuyên cập nhật hình ảnh hoạt động thực tế, mã nguồn Robot FTC và các mốc hành trình mùa giải mới.',
     author: 'Team F3DN',
     authorHandle: 'f3dn.25152',
     tags: ['FTC', 'Outreach'],
@@ -43,9 +48,39 @@ const SEED_POSTS: CommunityPost[] = [
     createdAt: new Date(Date.now() - 1000 * 60 * 180).toISOString(),
   },
   {
+    id: 'seed-4',
+    section: 'admin-share',
+    activityType: 'code',
+    title: 'Chia sẻ khung code Field-Centric Mecanum Drive (Java FTC SDK)',
+    body: 'Admin F3DN chia sẻ đoạn khung Field-Centric Mecanum giúp Driver điều khiển robot mượt hơn bất kể góc xoay IMU. Các đội bạn có thể copy trực tiếp để thử nghiệm trên Robot Controller.',
+    author: 'Team F3DN',
+    authorHandle: 'f3dn.25152',
+    tags: ['Autonomous', 'Robot'],
+    codeSnippet: {
+      lang: 'java',
+      code: `double y = -gamepad1.left_stick_y;
+double x = gamepad1.left_stick_x * 1.1;
+double rx = gamepad1.right_stick_x;
+
+double botHeading = imu.getRobotYawPitchRollAngles().getYaw(AngleUnit.RADIANS);
+double rotX = x * Math.cos(-botHeading) - y * Math.sin(-botHeading);
+double rotY = x * Math.sin(-botHeading) + y * Math.cos(-botHeading);
+
+double denom = Math.max(Math.abs(rotY) + Math.abs(rotX) + Math.abs(rx), 1.0);
+frontLeft.setPower((rotY + rotX + rx) / denom);
+backLeft.setPower((rotY - rotX + rx) / denom);
+frontRight.setPower((rotY - rotX - rx) / denom);
+backRight.setPower((rotY + rotX - rx) / denom);`,
+    },
+    votes: 36,
+    comments: [],
+    createdAt: new Date(Date.now() - 1000 * 60 * 260).toISOString(),
+  },
+  {
     id: 'seed-2',
-    title: 'Tối ưu PIDF & Odometry cho 30 giây Autonomous',
-    body: 'Đội bạn nào đang tinh chỉnh đường chạy 30 giây đầu tiên có thể trao đổi ngay bên dưới. F3DN đang test bộ PIDF mới giúp giảm trượt bánh Mecanum cực rõ trên sân thi đấu.',
+    section: 'qa',
+    title: 'Hỏi đáp: Tối ưu PIDF & Odometry cho 30 giây Autonomous?',
+    body: 'Đội bạn nào đang gặp tình trạng trượt bánh Mecanum hoặc lệch góc khi chạy 30 giây Autonomous thì đặt câu hỏi ngay tại đây nhé! Mình và team Software sẽ hỗ trợ giải đáp cách tune kP, kD và feed-forward.',
     author: 'F3DN Software',
     authorHandle: 'f3dn.software',
     tags: ['Autonomous', 'Robot'],
@@ -55,8 +90,9 @@ const SEED_POSTS: CommunityPost[] = [
   },
   {
     id: 'seed-3',
-    title: 'Bản thiết kế cơ cấu Intake mới bằng CAD Onshape',
-    body: 'Vừa hoàn thiện vòng lặp bản vẽ thứ 4 cho cụm Intake nhẹ hơn 18% so với khung cũ, dễ bảo trì giữa các lượt đấu vòng loại.',
+    section: 'general',
+    title: 'Bản thiết kế cơ cấu Intake mới bằng CAD Onshape — mọi người thấy sao?',
+    body: 'Vừa hoàn thiện vòng lặp bản vẽ thứ 4 cho cụm Intake nhẹ hơn 18% so với khung cũ, dễ bảo trì giữa các lượt đấu vòng loại. Các đội khác mùa này đang dùng Intake kiểu gì rồi?',
     author: 'F3DN Mechanical',
     authorHandle: 'f3dn.mechanical',
     tags: ['Mechanical', 'Robot'],
@@ -140,7 +176,7 @@ function formatRelativeTime(iso: string, isVi: boolean): string {
 }
 
 export const CommunityPage: React.FC = () => {
-  const { lang, user, setAuthModalOpen, pushToast } = useAppStore();
+  const { lang, user, setAuthModalOpen, pushToast, updateUserProfile } = useAppStore();
   const isVi = lang === 'Vietnamese';
 
   const [posts, setPosts] = useState<CommunityPost[]>(() => loadFromStorage(POSTS_KEY, SEED_POSTS));
@@ -150,6 +186,7 @@ export const CommunityPage: React.FC = () => {
   );
 
   const [navView, setNavView] = useState<NavView>('for-you');
+  const [threadSection, setThreadSection] = useState<ThreadSectionFilter>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [activeTag, setActiveTag] = useState<string>('ALL');
   const [sortMode, setSortMode] = useState<'hot' | 'latest'>('hot');
@@ -158,10 +195,21 @@ export const CommunityPage: React.FC = () => {
 
   // Threads New Post Modal state
   const [composerOpen, setComposerOpen] = useState(false);
+  const [composerSection, setComposerSection] = useState<ThreadSection>('general');
+  const [composerActivityType, setComposerActivityType] = useState<'photo' | 'code' | 'activity'>('activity');
   const [showTagEditor, setShowTagEditor] = useState(false);
   const [showFileUploader, setShowFileUploader] = useState(false);
+  const [showCodeEditor, setShowCodeEditor] = useState(false);
+  const [codeLang, setCodeLang] = useState('java');
+  const [codeBody, setCodeBody] = useState('');
+  const [adminKeyInput, setAdminKeyInput] = useState('');
   const [showComposerEmoji, setShowComposerEmoji] = useState(false);
   const [attachedFiles, setAttachedFiles] = useState<UploadedFileItem[]>([]);
+  const [copiedCodePostId, setCopiedCodePostId] = useState<string | null>(null);
+  const isAdminUser =
+    user?.role === 'admin' ||
+    user?.email?.toLowerCase() === 'f3dn43.25152@gmail.com' ||
+    adminKeyInput.trim().length > 0;
   const [openEmojiPostId, setOpenEmojiPostId] = useState<string | null>(null);
   const [postReactions, setPostReactions] = useState<Record<string, Record<string, number>>>(() =>
     loadFromStorage<Record<string, Record<string, number>>>('f3dn_community_reactions_v1', {})
@@ -185,6 +233,14 @@ export const CommunityPage: React.FC = () => {
       return next;
     });
     setOpenEmojiPostId(null);
+    void apiClient
+      .addReaction(postId, emoji)
+      .then((res) => {
+        if (res.post.reactions) {
+          setPostReactions((prev) => ({ ...prev, [postId]: res.post.reactions! }));
+        }
+      })
+      .catch(() => {});
   };
   const [title, setTitle] = useState('');
   const [body, setBody] = useState('');
@@ -214,10 +270,62 @@ export const CommunityPage: React.FC = () => {
 
   const searchInputRef = useRef<HTMLInputElement>(null);
 
+  const syncFromBackend = async () => {
+    try {
+      const [postsRes, chatRes, followsRes] = await Promise.all([
+        apiClient.getPosts(),
+        apiClient.getChat(),
+        apiClient.getFollows().catch(() => null),
+      ]);
+      if (Array.isArray(postsRes.posts) && postsRes.posts.length > 0) {
+        setPosts(postsRes.posts);
+        const rxMap: Record<string, Record<string, number>> = {};
+        const rpMap: Record<string, boolean> = {};
+        for (const p of postsRes.posts) {
+          if (p.reactions && Object.keys(p.reactions).length > 0) rxMap[p.id] = p.reactions;
+          if (p.reposted) rpMap[p.id] = true;
+        }
+        if (Object.keys(rxMap).length > 0) setPostReactions((prev) => ({ ...prev, ...rxMap }));
+        if (Object.keys(rpMap).length > 0) setRepostedIds((prev) => ({ ...prev, ...rpMap }));
+      }
+      if (Array.isArray(chatRes.messages) && chatRes.messages.length > 0) {
+        setChat(chatRes.messages);
+      }
+      if (followsRes?.followed && followsRes.followed.length > 0) {
+        setFollowed(followsRes.followed);
+      }
+    } catch {
+      // Offline / static hosting fallback: keep localStorage data
+    }
+  };
+
+  useEffect(() => {
+    void syncFromBackend();
+    const poll = window.setInterval(() => {
+      void apiClient
+        .getChat()
+        .then((res) => {
+          if (Array.isArray(res.messages) && res.messages.length > 0) {
+            setChat(res.messages);
+          }
+        })
+        .catch(() => {});
+    }, 8000);
+    return () => window.clearInterval(poll);
+  }, [user?.id]);
+
+  useEffect(() => {
+    if (user?.bio) {
+      setBio(user.bio);
+    }
+  }, [user?.bio]);
+
   const triggerFeedRefresh = () => {
     setSpinTick((n) => n + 1);
     setFeedLoading(true);
-    window.setTimeout(() => setFeedLoading(false), 380);
+    void syncFromBackend().finally(() => {
+      window.setTimeout(() => setFeedLoading(false), 320);
+    });
   };
 
   // Persist & BroadcastChannel cross-tab live sync
@@ -254,9 +362,27 @@ export const CommunityPage: React.FC = () => {
     ch.close();
   };
 
+  const getPostSection = (p: CommunityPost): ThreadSection => p.section || 'general';
+
+  const sectionCounts = useMemo(() => {
+    let qa = 0;
+    let general = 0;
+    let adminShare = 0;
+    for (const p of posts) {
+      const s = getPostSection(p);
+      if (s === 'qa') qa += 1;
+      else if (s === 'admin-share') adminShare += 1;
+      else general += 1;
+    }
+    return { all: posts.length, qa, general, 'admin-share': adminShare };
+  }, [posts]);
+
   const visiblePosts = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     const filtered = posts.filter((p) => {
+      if (navView === 'for-you' && threadSection !== 'all' && getPostSection(p) !== threadSection) {
+        return false;
+      }
       if (navView === 'saved' && !p.bookmarked) return false;
       if (navView === 'liked' && !p.voted) return false;
       if (navView === 'following' && !followed.includes(p.authorHandle)) return false;
@@ -265,7 +391,7 @@ export const CommunityPage: React.FC = () => {
         return false;
       }
       if (q) {
-        const hay = `${p.title} ${p.body} ${p.author} ${p.authorHandle} ${p.tags.join(' ')}`.toLowerCase();
+        const hay = `${p.title} ${p.body} ${p.author} ${p.authorHandle} ${p.tags.join(' ')} ${p.codeSnippet?.code || ''}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
@@ -301,11 +427,23 @@ export const CommunityPage: React.FC = () => {
       );
       return scoreB - scoreA;
     });
-  }, [posts, navView, activeTag, searchQuery, sortMode, followed, user]);
+  }, [posts, navView, threadSection, activeTag, searchQuery, sortMode, followed, user]);
 
   const handleCreatePost = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!body.trim() && !title.trim()) return;
+    const trimmedCode = codeBody.trim();
+    if (!body.trim() && !title.trim() && attachedFiles.length === 0 && !trimmedCode) return;
+
+    if (composerSection === 'admin-share' && !isAdminUser) {
+      pushToast({
+        title: isVi ? 'Chỉ Admin F3DN được đăng mục này' : 'F3DN Admin access required',
+        message: isVi
+          ? 'Hãy đăng nhập tài khoản Admin F3DN hoặc nhập Admin Key để chia sẻ.'
+          : 'Sign in with an F3DN Admin account or enter the Admin Key.',
+        type: 'warning',
+      });
+      return;
+    }
 
     const mod = moderateText(`${title}\n${body}`);
     if (!mod.ok) {
@@ -317,13 +455,39 @@ export const CommunityPage: React.FC = () => {
       return;
     }
 
+    const postAttachments: ChatAttachment[] | undefined =
+      attachedFiles.length > 0
+        ? attachedFiles.map((f) => ({
+            name: f.name,
+            size: f.size,
+            ext: f.ext,
+            previewUrl: f.previewUrl,
+          }))
+        : undefined;
+
+    const codeSnippet = trimmedCode ? { lang: codeLang, code: trimmedCode } : undefined;
+    const activityType =
+      composerSection === 'admin-share'
+        ? composerActivityType
+        : undefined;
+
     const newPost: CommunityPost = {
       id: `post-${Date.now()}`,
+      section: composerSection,
       title: title.trim(),
       body: body.trim() || title.trim(),
-      author: user?.displayName ?? 'F3DN Member',
-      authorHandle: user?.username ?? 'f3dn.member',
+      author:
+        composerSection === 'admin-share'
+          ? user?.displayName || 'Team F3DN Admin'
+          : user?.displayName ?? 'F3DN Member',
+      authorHandle:
+        composerSection === 'admin-share'
+          ? user?.username || 'f3dn.25152'
+          : user?.username ?? 'f3dn.member',
       tags: selectedTags.length ? selectedTags : ['FTC'],
+      attachments: postAttachments,
+      codeSnippet,
+      activityType,
       votes: 1,
       voted: true,
       comments: [],
@@ -335,16 +499,50 @@ export const CommunityPage: React.FC = () => {
     broadcast('posts', next);
     setTitle('');
     setBody('');
+    setCodeBody('');
+    setShowCodeEditor(false);
     setSelectedTags(['FTC']);
     setShowTagEditor(false);
     setShowFileUploader(false);
     setAttachedFiles([]);
     setComposerOpen(false);
     setNavView('for-you');
+    setThreadSection(composerSection);
     pushToast({
       title: isVi ? 'Đã đăng thread mới!' : 'New thread published!',
       type: 'success',
     });
+
+    void apiClient
+      .createPost(
+        {
+          section: newPost.section,
+          title: newPost.title,
+          body: newPost.body,
+          tags: newPost.tags,
+          attachments: newPost.attachments,
+          codeSnippet: newPost.codeSnippet,
+          activityType: newPost.activityType,
+          author: newPost.author,
+          authorHandle: newPost.authorHandle,
+        },
+        adminKeyInput.trim() || undefined
+      )
+      .then((res) => {
+        setPosts((prev) => prev.map((p) => (p.id === newPost.id ? res.post : p)));
+      })
+      .catch((err: unknown) => {
+        if (err && typeof err === 'object' && 'status' in err && (err as { status?: number }).status === 403) {
+          setPosts((prev) => prev.filter((p) => p.id !== newPost.id));
+          pushToast({
+            title: isVi ? 'Không có quyền Admin F3DN' : 'Admin permission denied',
+            message: isVi
+              ? 'Máy chủ từ chối đăng bài vào mục Admin F3DN.'
+              : 'Server rejected posting to Admin F3DN section.',
+            type: 'error',
+          });
+        }
+      });
   };
 
   const toggleVote = (id: string) => {
@@ -353,12 +551,20 @@ export const CommunityPage: React.FC = () => {
     );
     setPosts(next);
     broadcast('posts', next);
+    void apiClient
+      .toggleVote(id)
+      .then((res) => setPosts((prev) => prev.map((p) => (p.id === id ? res.post : p))))
+      .catch(() => {});
   };
 
   const toggleBookmark = (id: string) => {
     const next = posts.map((p) => (p.id === id ? { ...p, bookmarked: !p.bookmarked } : p));
     setPosts(next);
     broadcast('posts', next);
+    void apiClient
+      .toggleBookmark(id)
+      .then((res) => setPosts((prev) => prev.map((p) => (p.id === id ? res.post : p))))
+      .catch(() => {});
   };
 
   const toggleRepost = (id: string) => {
@@ -376,6 +582,7 @@ export const CommunityPage: React.FC = () => {
       });
       return { ...prev, [id]: nextVal };
     });
+    void apiClient.toggleRepost(id).catch(() => {});
   };
 
   const handleSharePost = (p: CommunityPost) => {
@@ -418,6 +625,10 @@ export const CommunityPage: React.FC = () => {
     setPosts(next);
     broadcast('posts', next);
     setCommentDrafts((prev) => ({ ...prev, [postId]: '' }));
+    void apiClient
+      .addComment(postId, text, user?.username ?? 'f3dn.member')
+      .then((res) => setPosts((prev) => prev.map((p) => (p.id === postId ? res.post : p))))
+      .catch(() => {});
   };
 
   const handleChatFilePick = (fileList: FileList | null) => {
@@ -495,7 +706,18 @@ export const CommunityPage: React.FC = () => {
     setChatFiles([]);
     setLastSentChatId(msgId);
     setChatDelivery('sending');
-    await chatFlight.launch();
+    const sendPromise = apiClient
+      .sendChat({
+        body: text,
+        attachments: attachments.length > 0 ? attachments : undefined,
+        author: user?.displayName ?? 'F3DN Member',
+      })
+      .then((res) => {
+        setChat((prev) => prev.map((m) => (m.id === msgId ? res.message : m)));
+        setLastSentChatId(res.message.id);
+      })
+      .catch(() => {});
+    await Promise.all([chatFlight.launch(), sendPromise]);
     setChatDelivery('sent');
   };
 
@@ -503,6 +725,12 @@ export const CommunityPage: React.FC = () => {
     setFollowed((prev) =>
       prev.includes(handle) ? prev.filter((h) => h !== handle) : [...prev, handle]
     );
+    void apiClient
+      .toggleFollow(handle)
+      .then((res) => {
+        if (Array.isArray(res.followed)) setFollowed(res.followed);
+      })
+      .catch(() => {});
   };
 
   const feedTitleMap: Record<NavView, string> = {
@@ -550,8 +778,30 @@ export const CommunityPage: React.FC = () => {
     },
   ];
 
-  const handleOpenComposer = () => {
+  const openComposerForSection = (forcedSection?: ThreadSection) => {
+    const target: ThreadSection =
+      forcedSection ??
+      (threadSection === 'qa' || threadSection === 'general'
+        ? threadSection
+        : threadSection === 'admin-share' && isAdminUser
+          ? 'admin-share'
+          : 'general');
+    setComposerSection(target);
     setComposerOpen(true);
+  };
+
+  const handleOpenComposer = () => openComposerForSection();
+
+  const handleCopyCodeSnippet = (postId: string, code: string) => {
+    navigator.clipboard?.writeText(code).catch(() => {});
+    setCopiedCodePostId(postId);
+    window.setTimeout(() => {
+      setCopiedCodePostId((cur) => (cur === postId ? null : cur));
+    }, 1800);
+    pushToast({
+      title: isVi ? 'Đã sao chép đoạn code' : 'Code snippet copied',
+      type: 'success',
+    });
   };
 
   return (
@@ -724,7 +974,7 @@ export const CommunityPage: React.FC = () => {
             {/* Top Centered Feed Title Bar */}
             <div className="flex items-center justify-between px-2">
               <div className="flex items-center gap-2">
-                <h1 className="m-0 text-base font-bold" style={{ color: 'var(--fg)' }}>
+                <h1 className="text-base font-bold" style={{ color: 'var(--fg)' }}>
                   {feedTitleMap[navView]}
                 </h1>
                 {activeTag !== 'ALL' && (
@@ -833,7 +1083,7 @@ export const CommunityPage: React.FC = () => {
                             <div className="text-sm font-bold" style={{ color: 'var(--fg)' }}>
                               {p.title || p.body.slice(0, 70)}
                             </div>
-                            <p className="m-0 text-xs line-clamp-2" style={{ color: 'var(--fg-muted)' }}>
+                            <p className="text-xs line-clamp-2" style={{ color: 'var(--fg-muted)' }}>
                               {p.body}
                             </p>
                           </button>
@@ -844,12 +1094,12 @@ export const CommunityPage: React.FC = () => {
                     <div>
                       <div className="px-5 pt-5 pb-3">
                         <h2
-                          className="m-0 text-sm font-bold inline-block px-1.5 py-0.5 rounded"
+                          className="text-sm font-bold inline-block px-1.5 py-0.5 rounded"
                           style={{ background: 'rgba(234, 179, 8, 0.24)', color: 'var(--fg)' }}
                         >
                           {isVi ? 'Đang thịnh hành' : 'Trending now'}
                         </h2>
-                        <p className="m-0 mt-1 text-xs" style={{ color: 'var(--fg-faint)' }}>
+                        <p className="mt-1 text-xs" style={{ color: 'var(--fg-faint)' }}>
                           {isVi
                             ? 'Những gì cộng đồng F3DN đang bàn luận, do AI tổng hợp'
                             : 'What the F3DN community is talking about'}
@@ -871,7 +1121,7 @@ export const CommunityPage: React.FC = () => {
                             <div className="text-sm font-bold" style={{ color: 'var(--fg)' }}>
                               {topic.title}
                             </div>
-                            <p className="m-0 text-xs line-clamp-2" style={{ color: 'var(--fg-muted)' }}>
+                            <p className="text-xs line-clamp-2" style={{ color: 'var(--fg-muted)' }}>
                               {topic.desc} · <span style={{ color: 'var(--fg-faint)' }}>{topic.count}</span>
                             </p>
                           </div>
@@ -994,7 +1244,7 @@ export const CommunityPage: React.FC = () => {
                                 )}
                               </div>
                               {act.snippet && (
-                                <p className="m-0 mt-1.5 text-sm" style={{ color: 'var(--fg-muted)' }}>
+                                <p className="mt-1.5 text-sm" style={{ color: 'var(--fg-muted)' }}>
                                   {act.snippet}
                                 </p>
                               )}
@@ -1156,7 +1406,7 @@ export const CommunityPage: React.FC = () => {
                       <div className="p-6 space-y-4">
                         <div className="flex items-start justify-between gap-4">
                           <div className="min-w-0 space-y-1">
-                            <h2 className="m-0 text-2xl font-bold tracking-tight" style={{ color: 'var(--fg)' }}>
+                            <h2 className="text-2xl font-bold tracking-tight" style={{ color: 'var(--fg)' }}>
                               {user?.displayName ?? 'F3DN Member'}
                             </h2>
                             <div className="text-sm font-mono" style={{ color: 'var(--fg-faint)' }}>
@@ -1184,6 +1434,7 @@ export const CommunityPage: React.FC = () => {
                               type="button"
                               onClick={() => {
                                 window.localStorage.setItem('f3dn_profile_bio_v1', JSON.stringify(bio));
+                                void updateUserProfile({ bio });
                                 setEditingBio(false);
                                 pushToast({ title: isVi ? 'Đã lưu tiểu sử' : 'Bio saved', type: 'success' });
                               }}
@@ -1194,7 +1445,7 @@ export const CommunityPage: React.FC = () => {
                             </button>
                           </div>
                         ) : (
-                          <p className="m-0 text-sm leading-relaxed" style={{ color: 'var(--fg-muted)' }}>
+                          <p className="text-sm leading-relaxed" style={{ color: 'var(--fg-muted)' }}>
                             {bio}
                           </p>
                         )}
@@ -1262,43 +1513,159 @@ export const CommunityPage: React.FC = () => {
                     </div>
                   )}
 
-                  {/* Inline Quick Composer Row ("Có gì mới?" + "Đăng") */}
-                  <div
-                    className="flex items-center gap-3 px-5 py-4 border-b cursor-text"
-                    style={{ borderColor: 'var(--line)' }}
-                    onClick={handleOpenComposer}
-                  >
-                    <div
-                      className="w-9 h-9 rounded-full grid place-items-center text-xs font-bold shrink-0 border"
-                      style={{ background: 'var(--accent-soft)', borderColor: 'var(--line-strong)', color: 'var(--fg)' }}
-                    >
-                      {(user?.displayName ?? 'F').slice(0, 1).toUpperCase()}
+                  {/* 3-Section Threads Switcher Bar (Hỏi đáp · Trò chuyện · Admin F3DN) */}
+                  {navView === 'for-you' && (
+                    <div className="border-b" style={{ borderColor: 'var(--line)' }}>
+                      <div
+                        className="flex items-center gap-1.5 px-4 py-3 overflow-x-auto"
+                        role="tablist"
+                        aria-label={isVi ? 'Chuyên mục Threads' : 'Threads sections'}
+                      >
+                        {(
+                          [
+                            {
+                              id: 'all' as const,
+                              icon: '✦',
+                              label: isVi ? 'Tất cả' : 'All',
+                              count: sectionCounts.all,
+                            },
+                            {
+                              id: 'qa' as const,
+                              icon: '❓',
+                              label: isVi ? 'Hỏi đáp' : 'Q&A',
+                              count: sectionCounts.qa,
+                            },
+                            {
+                              id: 'general' as const,
+                              icon: '💬',
+                              label: isVi ? 'Trò chuyện' : 'General',
+                              count: sectionCounts.general,
+                            },
+                            {
+                              id: 'admin-share' as const,
+                              icon: '🛡️',
+                              label: isVi ? 'Admin F3DN' : 'F3DN Admin',
+                              count: sectionCounts['admin-share'],
+                            },
+                          ] as const
+                        ).map((sec) => {
+                          const active = threadSection === sec.id;
+                          return (
+                            <button
+                              key={sec.id}
+                              type="button"
+                              role="tab"
+                              aria-selected={active}
+                              onClick={() => setThreadSection(sec.id)}
+                              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-semibold border cursor-pointer transition shrink-0"
+                              style={{
+                                background: active ? 'var(--fg)' : 'transparent',
+                                color: active ? 'var(--bg)' : 'var(--fg-muted)',
+                                borderColor: active ? 'var(--fg)' : 'var(--line-strong)',
+                              }}
+                            >
+                              <span aria-hidden="true">{sec.icon}</span>
+                              <span>{sec.label}</span>
+                              <span
+                                className="font-mono text-[10px] px-1.5 py-0.5 rounded-full"
+                                style={{
+                                  background: active ? 'rgba(128,128,128,0.22)' : 'var(--accent-soft)',
+                                  color: active ? 'var(--bg)' : 'var(--fg)',
+                                }}
+                              >
+                                {sec.count}
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
+
+                      {threadSection !== 'all' && (
+                        <div
+                          className="px-5 py-2.5 border-t flex flex-wrap items-center justify-between gap-2 text-xs"
+                          style={{
+                            borderColor: 'var(--line)',
+                            background:
+                              threadSection === 'admin-share'
+                                ? 'color-mix(in srgb, var(--accent-soft) 55%, transparent)'
+                                : 'transparent',
+                          }}
+                        >
+                          <span style={{ color: 'var(--fg-muted)' }}>
+                            {threadSection === 'qa'
+                              ? isVi
+                                ? '❓ Mục Hỏi đáp — Đặt câu hỏi về FTC, cơ khí, lập trình Autonomous & luật thi đấu.'
+                                : '❓ Q&A — Ask about FTC robotics, mechanical builds, autonomous code & rules.'
+                              : threadSection === 'general'
+                                ? isVi
+                                  ? '💬 Mục Trò chuyện — Giao lưu tự do, chia sẻ tiến độ và kết nối giữa các thành viên.'
+                                  : '💬 General — Casual community chats, team updates, and open discussion.'
+                                : isVi
+                                  ? '🛡️ Không gian chính thức của Admin F3DN — Hình ảnh, mã nguồn & hoạt động đội #25152.'
+                                  : '🛡️ Official F3DN Admin Space — Team photos, open-source code & #25152 activities.'}
+                          </span>
+                          {threadSection === 'admin-share' && !isAdminUser && (
+                            <span
+                              className="font-mono text-[10px] px-2 py-0.5 rounded-full border"
+                              style={{ borderColor: 'var(--line-strong)', color: 'var(--fg-faint)' }}
+                            >
+                              {isVi ? 'Chỉ Admin F3DN được đăng' : 'Admin-only posting'}
+                            </span>
+                          )}
+                        </div>
+                      )}
                     </div>
-                    <span className="flex-1 text-sm" style={{ color: 'var(--fg-faint)' }}>
-                      {isVi ? 'Có gì mới?' : "What's new?"}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        handleOpenComposer();
-                      }}
-                      className="px-4 py-1.5 rounded-full text-xs font-semibold border cursor-pointer transition hover:brightness-110"
-                      style={{
-                        background: 'transparent',
-                        borderColor: 'var(--line-strong)',
-                        color: 'var(--fg)',
-                      }}
+                  )}
+
+                  {/* Inline Quick Composer Row ("Có gì mới?" + "Đăng") */}
+                  {!(navView === 'for-you' && threadSection === 'admin-share' && !isAdminUser) && (
+                    <div
+                      className="flex items-center gap-3 px-5 py-4 border-b cursor-text"
+                      style={{ borderColor: 'var(--line)' }}
+                      onClick={handleOpenComposer}
                     >
-                      {isVi ? 'Đăng' : 'Post'}
-                    </button>
-                  </div>
+                      <div
+                        className="w-9 h-9 rounded-full grid place-items-center text-xs font-bold shrink-0 border"
+                        style={{ background: 'var(--accent-soft)', borderColor: 'var(--line-strong)', color: 'var(--fg)' }}
+                      >
+                        {(user?.displayName ?? 'F').slice(0, 1).toUpperCase()}
+                      </div>
+                      <span className="flex-1 text-sm" style={{ color: 'var(--fg-faint)' }}>
+                        {threadSection === 'qa'
+                          ? isVi
+                            ? 'Đặt câu hỏi về FTC hoặc Robotics...'
+                            : 'Ask an FTC or robotics question...'
+                          : threadSection === 'admin-share'
+                            ? isVi
+                              ? 'Admin F3DN chia sẻ hình ảnh, code hoặc hoạt động mới...'
+                              : 'Share F3DN photos, code, or team activities...'
+                            : isVi
+                              ? 'Có gì mới?'
+                              : "What's new?"}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleOpenComposer();
+                        }}
+                        className="px-4 py-1.5 rounded-full text-xs font-semibold border cursor-pointer transition hover:brightness-110"
+                        style={{
+                          background: 'transparent',
+                          borderColor: 'var(--line-strong)',
+                          color: 'var(--fg)',
+                        }}
+                      >
+                        {isVi ? 'Đăng' : 'Post'}
+                      </button>
+                    </div>
+                  )}
 
                   {/* Threads Stream with Lucian #439 Shimmer Crossfade */}
                   <div className={`f3-u439 ${feedLoading ? 'is-loading' : ''}`}>
                     {visiblePosts.length === 0 ? (
                       <div className="p-12 text-center space-y-2">
-                        <p className="m-0 text-sm font-semibold" style={{ color: 'var(--fg)' }}>
+                        <p className="text-sm font-semibold" style={{ color: 'var(--fg)' }}>
                           {isVi ? 'Chưa có bài viết nào ở mục này' : 'No threads here yet'}
                         </p>
                         <button
@@ -1361,6 +1728,60 @@ export const CommunityPage: React.FC = () => {
                                       <span className="font-bold truncate" style={{ color: 'var(--fg)' }}>
                                         {post.authorHandle}
                                       </span>
+                                      {(() => {
+                                        const sec = getPostSection(post);
+                                        const badgeMeta =
+                                          sec === 'admin-share'
+                                            ? {
+                                                text: isVi ? '🛡️ Admin F3DN' : '🛡️ F3DN Admin',
+                                                bg: 'var(--accent-soft)',
+                                                color: 'var(--fg)',
+                                              }
+                                            : sec === 'qa'
+                                              ? {
+                                                  text: isVi ? '❓ Hỏi đáp' : '❓ Q&A',
+                                                  bg: 'rgba(139, 163, 197, 0.16)',
+                                                  color: 'var(--accent)',
+                                                }
+                                              : {
+                                                  text: isVi ? '💬 Trò chuyện' : '💬 General',
+                                                  bg: 'transparent',
+                                                  color: 'var(--fg-faint)',
+                                                };
+                                        return (
+                                          <button
+                                            type="button"
+                                            onClick={() => {
+                                              setNavView('for-you');
+                                              setThreadSection(sec);
+                                            }}
+                                            className="px-2 py-0.5 rounded-full text-[10px] font-semibold border cursor-pointer transition hover:brightness-110"
+                                            style={{
+                                              background: badgeMeta.bg,
+                                              color: badgeMeta.color,
+                                              borderColor: 'var(--line-strong)',
+                                            }}
+                                          >
+                                            {badgeMeta.text}
+                                          </button>
+                                        );
+                                      })()}
+                                      {post.activityType && (
+                                        <span
+                                          className="font-mono text-[10px] px-1.5 py-0.5 rounded-md border"
+                                          style={{ borderColor: 'var(--line)', color: 'var(--fg-faint)' }}
+                                        >
+                                          {post.activityType === 'photo'
+                                            ? isVi
+                                              ? '📸 Hình ảnh'
+                                              : '📸 Photo'
+                                            : post.activityType === 'code'
+                                              ? '💻 Code'
+                                              : isVi
+                                                ? '🚀 Hoạt động'
+                                                : '🚀 Activity'}
+                                        </span>
+                                      )}
                                       {post.tags[0] && (
                                         <button
                                           type="button"
@@ -1392,13 +1813,112 @@ export const CommunityPage: React.FC = () => {
 
                                   {/* Title & Body */}
                                   {post.title && (
-                                    <p className="m-0 text-[15px] font-semibold leading-snug" style={{ color: 'var(--fg)' }}>
+                                    <p className="text-[15px] font-semibold leading-snug" style={{ color: 'var(--fg)' }}>
                                       {post.title}
                                     </p>
                                   )}
-                                  <p className="m-0 text-sm leading-relaxed whitespace-pre-line" style={{ color: 'var(--fg-muted)' }}>
+                                  <p className="text-sm leading-relaxed whitespace-pre-line" style={{ color: 'var(--fg-muted)' }}>
                                     {post.body}
                                   </p>
+
+                                  {/* Post Image & File Attachments */}
+                                  {post.attachments && post.attachments.length > 0 && (
+                                    <div className="space-y-2 pt-1">
+                                      {post.attachments.some((a) => a.previewUrl) && (
+                                        <div
+                                          className={`grid gap-2 ${
+                                            post.attachments.filter((a) => a.previewUrl).length > 1
+                                              ? 'grid-cols-1 sm:grid-cols-2'
+                                              : 'grid-cols-1'
+                                          }`}
+                                        >
+                                          {post.attachments
+                                            .filter((a) => a.previewUrl)
+                                            .map((att, idx) => (
+                                              <a
+                                                key={`${post.id}-img-${idx}`}
+                                                href={att.previewUrl}
+                                                target="_blank"
+                                                rel="noopener noreferrer"
+                                                className="block rounded-2xl overflow-hidden border"
+                                                style={{ borderColor: 'var(--line-strong)' }}
+                                              >
+                                                <img
+                                                  src={att.previewUrl}
+                                                  alt={att.name}
+                                                  className="w-full max-h-[340px] object-cover"
+                                                />
+                                              </a>
+                                            ))}
+                                        </div>
+                                      )}
+                                      {post.attachments.some((a) => !a.previewUrl) && (
+                                        <div className="flex flex-wrap gap-1.5">
+                                          {post.attachments
+                                            .filter((a) => !a.previewUrl)
+                                            .map((att, idx) => (
+                                              <span
+                                                key={`${post.id}-file-${idx}`}
+                                                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl border font-mono text-[11px]"
+                                                style={{
+                                                  background: 'var(--bg-raised)',
+                                                  borderColor: 'var(--line-strong)',
+                                                  color: 'var(--fg-muted)',
+                                                }}
+                                              >
+                                                <span>📎</span>
+                                                <span className="truncate max-w-[180px]">{att.name}</span>
+                                              </span>
+                                            ))}
+                                        </div>
+                                      )}
+                                    </div>
+                                  )}
+
+                                  {/* Post Code Snippet Card */}
+                                  {post.codeSnippet && post.codeSnippet.code && (
+                                    <div
+                                      className="rounded-2xl border overflow-hidden mt-1.5"
+                                      style={{
+                                        background: '#05152f',
+                                        borderColor: 'var(--line-strong)',
+                                      }}
+                                    >
+                                      <div
+                                        className="flex items-center justify-between px-3.5 py-2 border-b text-[11px] font-mono"
+                                        style={{
+                                          borderColor: 'rgba(139, 163, 197, 0.2)',
+                                          color: '#8BA3C5',
+                                        }}
+                                      >
+                                        <span className="uppercase tracking-wider font-semibold">
+                                          {post.codeSnippet.lang || 'code'}
+                                        </span>
+                                        <button
+                                          type="button"
+                                          onClick={() =>
+                                            handleCopyCodeSnippet(post.id, post.codeSnippet!.code)
+                                          }
+                                          className="border-0 bg-transparent px-2 py-0.5 rounded-md text-[11px] font-mono cursor-pointer transition hover:bg-white/10"
+                                          style={{ color: '#F0ECDD' }}
+                                        >
+                                          {copiedCodePostId === post.id
+                                            ? isVi
+                                              ? '✓ Đã sao chép'
+                                              : '✓ Copied'
+                                            : isVi
+                                              ? 'Sao chép code'
+                                              : 'Copy code'}
+                                        </button>
+                                      </div>
+                                      <pre
+                                        className="m-0 p-3.5 overflow-x-auto text-xs leading-relaxed font-mono"
+                                        style={{ color: '#F0ECDD' }}
+                                      >
+                                        <code>{post.codeSnippet.code}</code>
+                                      </pre>
+                                    </div>
+                                  )}
 
                                   {/* Tags */}
                                   {post.tags.length > 0 && (
@@ -1621,7 +2141,7 @@ export const CommunityPage: React.FC = () => {
                 - Default -> "Đang thịnh hành" card */}
             {navView === 'search' ? (
               <div className="f3-stage-pill !p-5 space-y-3.5">
-                <h2 className="m-0 text-sm font-bold" style={{ color: 'var(--fg)' }}>
+                <h2 className="text-sm font-bold" style={{ color: 'var(--fg)' }}>
                   {isVi ? 'Chủ đề dành cho bạn' : 'Topics for you'}
                 </h2>
                 <div className="flex flex-wrap gap-2">
@@ -1645,7 +2165,7 @@ export const CommunityPage: React.FC = () => {
             ) : navView === 'profile' ? (
               <div className="f3-stage-pill !p-5 space-y-3.5">
                 <div className="flex items-center justify-between">
-                  <h2 className="m-0 text-sm font-bold" style={{ color: 'var(--fg)' }}>
+                  <h2 className="text-sm font-bold" style={{ color: 'var(--fg)' }}>
                     {isVi ? 'Thông tin chi tiết' : 'Insights'}
                   </h2>
                   <span className="text-[11px]" style={{ color: 'var(--fg-faint)' }}>
@@ -1677,10 +2197,10 @@ export const CommunityPage: React.FC = () => {
               /* Trending Card ("Đang thịnh hành") */
               <div className="f3-stage-pill !p-5 space-y-4">
                 <div>
-                  <h2 className="m-0 text-sm font-bold inline-block px-1.5 py-0.5 rounded" style={{ background: 'rgba(234, 179, 8, 0.24)', color: 'var(--fg)' }}>
+                  <h2 className="text-sm font-bold inline-block px-1.5 py-0.5 rounded" style={{ background: 'rgba(234, 179, 8, 0.24)', color: 'var(--fg)' }}>
                     {isVi ? 'Đang thịnh hành' : 'Trending now'}
                   </h2>
-                  <p className="m-0 mt-1 text-xs" style={{ color: 'var(--fg-faint)' }}>
+                  <p className="mt-1 text-xs" style={{ color: 'var(--fg-faint)' }}>
                     {isVi
                       ? 'Những gì cộng đồng F3DN đang bàn luận'
                       : 'What the F3DN robotics community is discussing'}
@@ -1701,7 +2221,7 @@ export const CommunityPage: React.FC = () => {
                       <div className="text-sm font-bold leading-snug group-hover:underline" style={{ color: 'var(--fg)' }}>
                         {topic.title}
                       </div>
-                      <p className="m-0 text-xs line-clamp-2" style={{ color: 'var(--fg-muted)' }}>
+                      <p className="text-xs line-clamp-2" style={{ color: 'var(--fg-muted)' }}>
                         {topic.desc}
                       </p>
                       <span
@@ -1718,7 +2238,7 @@ export const CommunityPage: React.FC = () => {
 
             {/* Suggested Follows ("Gợi ý theo dõi") */}
             <div className="f3-stage-pill !p-5 space-y-4">
-              <h2 className="m-0 text-sm font-bold" style={{ color: 'var(--fg)' }}>
+              <h2 className="text-sm font-bold" style={{ color: 'var(--fg)' }}>
                 {isVi ? 'Gợi ý theo dõi' : 'Suggested for you'}
               </h2>
 
@@ -1762,7 +2282,7 @@ export const CommunityPage: React.FC = () => {
                                 : 'Follow'}
                           </button>
                         </div>
-                        <p className="m-0 mt-1 text-[11px] line-clamp-1" style={{ color: 'var(--fg-muted)' }}>
+                        <p className="mt-1 text-[11px] line-clamp-1" style={{ color: 'var(--fg-muted)' }}>
                           {acc.bio}
                         </p>
                         <div className="text-[10.5px] mt-0.5" style={{ color: 'var(--fg-faint)' }}>
@@ -1830,7 +2350,7 @@ export const CommunityPage: React.FC = () => {
               </div>
 
               {/* Modal Body */}
-              <div className="p-5 space-y-4">
+              <div className="p-5 space-y-4 max-h-[72vh] overflow-y-auto">
                 <div className="flex gap-3">
                   <div className="flex flex-col items-center shrink-0">
                     <div
@@ -1870,6 +2390,101 @@ export const CommunityPage: React.FC = () => {
                             ? 'Thêm chủ đề'
                             : 'Add topic'}
                       </button>
+                    </div>
+
+                    {/* 3-Section Target Selector */}
+                    <div className="space-y-2 pb-1">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {(
+                          [
+                            { id: 'qa' as const, label: isVi ? '❓ Hỏi đáp' : '❓ Q&A' },
+                            { id: 'general' as const, label: isVi ? '💬 Trò chuyện' : '💬 General' },
+                            { id: 'admin-share' as const, label: isVi ? '🛡️ Admin F3DN' : '🛡️ Admin F3DN' },
+                          ] as const
+                        ).map((opt) => {
+                          const active = composerSection === opt.id;
+                          return (
+                            <button
+                              key={opt.id}
+                              type="button"
+                              onClick={() => setComposerSection(opt.id)}
+                              className="px-3 py-1 rounded-full text-xs font-semibold border cursor-pointer transition"
+                              style={{
+                                background: active ? 'var(--fg)' : 'transparent',
+                                color: active ? 'var(--bg)' : 'var(--fg-muted)',
+                                borderColor: active ? 'var(--fg)' : 'var(--line-strong)',
+                              }}
+                            >
+                              {opt.label}
+                            </button>
+                          );
+                        })}
+                      </div>
+
+                      {composerSection === 'admin-share' && (
+                        <div
+                          className="rounded-2xl p-3 border space-y-2 text-xs"
+                          style={{
+                            background: 'var(--accent-soft)',
+                            borderColor: 'var(--line-strong)',
+                          }}
+                        >
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="font-semibold" style={{ color: 'var(--fg)' }}>
+                              {isVi ? 'Loại chia sẻ:' : 'Share type:'}
+                            </span>
+                            {(
+                              [
+                                { id: 'photo' as const, label: isVi ? '📸 Hình ảnh' : '📸 Photo' },
+                                { id: 'code' as const, label: '💻 Code' },
+                                { id: 'activity' as const, label: isVi ? '🚀 Hoạt động F3DN' : '🚀 Activity' },
+                              ] as const
+                            ).map((t) => {
+                              const active = composerActivityType === t.id;
+                              return (
+                                <button
+                                  key={t.id}
+                                  type="button"
+                                  onClick={() => {
+                                    setComposerActivityType(t.id);
+                                    if (t.id === 'code') setShowCodeEditor(true);
+                                    if (t.id === 'photo') setShowFileUploader(true);
+                                  }}
+                                  className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold border cursor-pointer"
+                                  style={{
+                                    background: active ? 'var(--fg)' : 'transparent',
+                                    color: active ? 'var(--bg)' : 'var(--fg)',
+                                    borderColor: 'var(--line-strong)',
+                                  }}
+                                >
+                                  {t.label}
+                                </button>
+                              );
+                            })}
+                          </div>
+
+                          {user?.role !== 'admin' && user?.email?.toLowerCase() !== 'f3dn43.25152@gmail.com' && (
+                            <div className="flex items-center gap-2">
+                              <input
+                                type="password"
+                                value={adminKeyInput}
+                                onChange={(e) => setAdminKeyInput(e.target.value)}
+                                placeholder={
+                                  isVi
+                                    ? 'Nhập Admin Key F3DN (hoặc đăng nhập email Admin)...'
+                                    : 'Enter F3DN Admin Key (or sign in as Admin)...'
+                                }
+                                className="flex-1 px-3 py-1.5 rounded-xl border text-xs outline-none"
+                                style={{
+                                  background: 'var(--bg-raised)',
+                                  borderColor: 'var(--line-strong)',
+                                  color: 'var(--fg)',
+                                }}
+                              />
+                            </div>
+                          )}
+                        </div>
+                      )}
                     </div>
 
                     <input
@@ -1928,6 +2543,20 @@ export const CommunityPage: React.FC = () => {
 
                       <button
                         type="button"
+                        onClick={() => setShowCodeEditor((v) => !v)}
+                        className="inline-flex items-center gap-1 border-0 bg-transparent p-0 text-xs cursor-pointer hover:opacity-100"
+                        style={{ color: showCodeEditor || codeBody.trim() ? 'var(--accent)' : 'var(--fg-faint)' }}
+                        title={isVi ? 'Đính kèm đoạn code' : 'Attach code snippet'}
+                      >
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                          <polyline points="16 18 22 12 16 6" />
+                          <polyline points="8 6 2 12 8 18" />
+                        </svg>
+                        <span>Code</span>
+                      </button>
+
+                      <button
+                        type="button"
                         onClick={() => setShowTagEditor((v) => !v)}
                         className="inline-flex items-center gap-1 border-0 bg-transparent p-0 text-xs cursor-pointer hover:opacity-100"
                         style={{ color: showTagEditor ? 'var(--accent)' : 'var(--fg-faint)' }}
@@ -1977,6 +2606,52 @@ export const CommunityPage: React.FC = () => {
                       </div>
                     )}
 
+                    {showCodeEditor && (
+                      <div
+                        className="pt-2 space-y-2 rounded-2xl p-3 border mt-2"
+                        style={{ background: 'var(--bg)', borderColor: 'var(--line-strong)' }}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-mono text-[11px] font-semibold" style={{ color: 'var(--accent)' }}>
+                            {isVi ? 'Đính kèm mã nguồn' : 'Attach code snippet'}
+                          </span>
+                          <select
+                            value={codeLang}
+                            onChange={(e) => setCodeLang(e.target.value)}
+                            className="px-2 py-1 rounded-lg border font-mono text-[11px] outline-none"
+                            style={{
+                              background: 'var(--bg-raised)',
+                              borderColor: 'var(--line-strong)',
+                              color: 'var(--fg)',
+                            }}
+                          >
+                            <option value="java">Java (FTC)</option>
+                            <option value="kotlin">Kotlin</option>
+                            <option value="typescript">TypeScript</option>
+                            <option value="python">Python</option>
+                            <option value="cpp">C++</option>
+                            <option value="text">Plain text</option>
+                          </select>
+                        </div>
+                        <textarea
+                          rows={5}
+                          value={codeBody}
+                          onChange={(e) => setCodeBody(e.target.value)}
+                          placeholder={
+                            isVi
+                              ? '// Dán đoạn code FTC, PIDF, Odometry hoặc OpMode tại đây...'
+                              : '// Paste FTC Java/Kotlin code snippet here...'
+                          }
+                          className="w-full rounded-xl p-2.5 border font-mono text-xs outline-none resize-y"
+                          style={{
+                            background: 'var(--bg-raised)',
+                            borderColor: 'var(--line)',
+                            color: 'var(--fg)',
+                          }}
+                        />
+                      </div>
+                    )}
+
                     {showTagEditor && (
                       <div className="pt-2">
                         <TagChipsInput
@@ -2006,7 +2681,7 @@ export const CommunityPage: React.FC = () => {
                 </span>
                 <button
                   type="submit"
-                  disabled={!body.trim() && !title.trim()}
+                  disabled={!body.trim() && !title.trim() && attachedFiles.length === 0 && !codeBody.trim()}
                   className="px-5 py-2 rounded-full text-xs font-bold border-0 cursor-pointer transition disabled:opacity-40"
                   style={{
                     background: 'var(--fg)',

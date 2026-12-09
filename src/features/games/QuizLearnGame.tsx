@@ -228,7 +228,7 @@ export const QuizLearnGame: React.FC<QuizLearnGameProps> = ({
             >
               {isVi ? 'KẾT QUẢ LEARN MODE' : 'LEARN MODE SUMMARY'}
             </span>
-            <h3 className="f3-display text-3xl sm:text-4xl m-0">
+            <h3 className="f3-display text-3xl sm:text-4xl">
               {correctCount}/{questions.length}{' '}
               {isVi ? 'câu trả lời chính xác' : 'correct answers'}
             </h3>
@@ -263,7 +263,7 @@ export const QuizLearnGame: React.FC<QuizLearnGameProps> = ({
 
           {missedCards.length > 0 && (
             <div className="space-y-3 pt-2">
-              <h4 className="font-mono text-xs uppercase tracking-wider m-0" style={{ color: 'var(--amber)' }}>
+              <h4 className="font-mono text-xs uppercase tracking-wider" style={{ color: 'var(--amber)' }}>
                 {isVi ? `Cần ôn lại (${missedCards.length} thuật ngữ)` : `Review Missed Terms (${missedCards.length})`}
               </h4>
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
@@ -274,7 +274,7 @@ export const QuizLearnGame: React.FC<QuizLearnGameProps> = ({
                     style={{ borderColor: 'var(--line)', background: 'var(--bg-raised)' }}
                   >
                     <div className="font-semibold text-sm">{pickText(card.term, lang)}</div>
-                    <p className="text-xs m-0 leading-relaxed" style={{ color: 'var(--fg-muted)' }}>
+                    <p className="text-xs leading-relaxed" style={{ color: 'var(--fg-muted)' }}>
                       {pickText(card.shortDef, lang)}
                     </p>
                   </div>
@@ -332,11 +332,11 @@ export const QuizLearnGame: React.FC<QuizLearnGameProps> = ({
             </div>
 
             {currentQ.askDefinition ? (
-              <p className="text-lg sm:text-2xl font-medium leading-relaxed m-0 pt-2">
+              <p className="text-lg sm:text-2xl font-medium leading-relaxed pt-2">
                 {pickText(currentQ.card.shortDef, lang)}
               </p>
             ) : (
-              <h3 className="f3-display text-3xl sm:text-4xl m-0 pt-2">
+              <h3 className="f3-display text-3xl sm:text-4xl pt-2">
                 {pickText(currentQ.card.term, lang)}
               </h3>
             )}
@@ -394,7 +394,7 @@ export const QuizLearnGame: React.FC<QuizLearnGameProps> = ({
                       ? `✕ Chưa đúng — Đáp án: ${pickText(currentQ.card.term, lang)}`
                       : `✕ Not quite — Answer: ${pickText(currentQ.card.term, lang)}`}
                 </div>
-                <p className="text-xs sm:text-sm m-0 leading-relaxed" style={{ color: 'var(--fg-muted)' }}>
+                <p className="text-xs sm:text-sm leading-relaxed" style={{ color: 'var(--fg-muted)' }}>
                   {pickText(currentQ.card.detail, lang)}
                 </p>
               </div>

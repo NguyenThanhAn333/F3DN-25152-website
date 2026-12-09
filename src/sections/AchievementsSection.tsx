@@ -103,11 +103,11 @@ export const AchievementsSection: React.FC = () => {
     >
       <div className="f3-container mb-10">
         <Reveal className="f3-stage-pill text-center space-y-3 max-w-2xl mx-auto">
-          <p className="f3-eyebrow m-0">{content.nav.achievements}</p>
-          <h2 className="f3-display m-0" style={{ fontSize: 'var(--text-3xl)' }}>
+          <p className="f3-eyebrow">{content.nav.achievements}</p>
+          <h2 className="f3-display" style={{ fontSize: 'var(--text-3xl)' }}>
             {data.heading}
           </h2>
-          <p className="text-base m-0" style={{ color: 'var(--fg-muted)' }}>
+          <p className="text-base" style={{ color: 'var(--fg-muted)' }}>
             {data.subheadingPrefix}
             <button
               type="button"
@@ -216,10 +216,10 @@ export const AchievementsSection: React.FC = () => {
 
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pt-1">
               <div className="space-y-1 text-left">
-                <p className="text-lg sm:text-xl font-bold m-0" style={{ color: 'var(--fg)' }}>
+                <p className="text-lg sm:text-xl font-bold" style={{ color: 'var(--fg)' }}>
                   {pickedImage.description}
                 </p>
-                <p className="text-sm m-0" style={{ color: 'var(--fg-muted)' }}>
+                <p className="text-sm" style={{ color: 'var(--fg-muted)' }}>
                   {data.pickedFromPrefix}
                   <strong style={{ color: 'var(--fg)' }}>{pickedCategory.name}</strong>
                   {data.pickedFromSuffix}
@@ -261,13 +261,13 @@ export const AchievementsSection: React.FC = () => {
                 style={{ borderColor: 'var(--line)' }}
               >
                 <div className="space-y-2">
-                  <p className="f3-eyebrow m-0">
+                  <p className="f3-eyebrow">
                     F3DN #25152 · {isEn ? 'ARCHIVE DIRECTORY' : 'DANH MỤC LƯU TRỮ'}
                   </p>
-                  <h3 className="f3-display m-0" style={{ fontSize: 'var(--text-3xl)', color: 'var(--fg)' }}>
+                  <h3 className="f3-display" style={{ fontSize: 'var(--text-3xl)', color: 'var(--fg)' }}>
                     {content.nav.achievements}
                   </h3>
-                  <p className="text-sm m-0 font-mono" style={{ color: 'var(--fg-faint)' }}>
+                  <p className="text-sm font-mono" style={{ color: 'var(--fg-faint)' }}>
                     {data.categories.length} {isEn ? 'collections' : 'danh mục'} · {totalPhotos}{' '}
                     {isEn ? 'photos' : 'bức ảnh'}
                   </p>
@@ -409,8 +409,8 @@ export const AchievementsSection: React.FC = () => {
                 {/* Brand Archive Header */}
                 <div className="hidden md:flex items-center justify-between pb-4 border-b" style={{ borderColor: 'var(--line)' }}>
                   <div>
-                    <p className="f3-eyebrow m-0 text-[10px]">F3DN · #25152</p>
-                    <h4 className="f3-display text-2xl m-0 mt-0.5" style={{ color: 'var(--fg)' }}>
+                    <p className="f3-eyebrow text-[10px]">F3DN · #25152</p>
+                    <h4 className="f3-display text-2xl mt-0.5" style={{ color: 'var(--fg)' }}>
                       {isEn ? 'Archive Vault' : 'Kho lưu trữ'}
                     </h4>
                   </div>
@@ -504,7 +504,7 @@ export const AchievementsSection: React.FC = () => {
                 >
                   <span>← {data.randomSelectionLabel}</span>
                 </button>
-                <p className="font-mono text-[11px] m-0 px-1 flex items-center justify-between" style={{ color: 'var(--fg-faint)' }}>
+                <p className="font-mono text-[11px] px-1 flex items-center justify-between" style={{ color: 'var(--fg-faint)' }}>
                   <span>{isEn ? 'Shortcuts' : 'Phím tắt'}</span>
                   <span>← → · ESC</span>
                 </p>
@@ -539,7 +539,7 @@ export const AchievementsSection: React.FC = () => {
                         </div>
                         <div className="flex items-baseline gap-3.5 flex-wrap">
                           <h3
-                            className="f3-display m-0"
+                            className="f3-display"
                             style={{ fontSize: 'clamp(2rem, 1.5rem + 2vw, 3rem)', color: 'var(--fg)' }}
                           >
                             {activeCategory.name}
@@ -708,13 +708,13 @@ export const AchievementsSection: React.FC = () => {
                             <div className="absolute inset-x-0 bottom-0 p-4 sm:p-5 flex items-end justify-between gap-3">
                               <div className="min-w-0 space-y-0.5">
                                 <p
-                                  className="font-mono text-[10px] uppercase tracking-[0.14em] m-0 opacity-80"
+                                  className="font-mono text-[10px] uppercase tracking-[0.14em] opacity-80"
                                   style={{ color: '#c2cfe2' }}
                                 >
                                   {activeCategory.name}
                                 </p>
                                 <p
-                                  className={`m-0 font-semibold truncate ${
+                                  className={`font-semibold truncate ${
                                     isHero ? 'text-lg sm:text-2xl f3-display' : 'text-sm sm:text-base'
                                   }`}
                                   style={{ color: '#f0ecdd' }}
@@ -868,10 +868,10 @@ export const AchievementsSection: React.FC = () => {
                         }}
                       >
                         <div className="text-left">
-                          <p className="font-mono text-[11px] uppercase tracking-[0.14em] m-0" style={{ color: 'var(--fg-faint)' }}>
+                          <p className="font-mono text-[11px] uppercase tracking-[0.14em]" style={{ color: 'var(--fg-faint)' }}>
                             {activeCategory.name} · #{pad2(detailIndex + 1)}
                           </p>
-                          <p className="text-base sm:text-lg font-semibold m-0 mt-0.5" style={{ color: 'var(--fg)' }}>
+                          <p className="text-base sm:text-lg font-semibold mt-0.5" style={{ color: 'var(--fg)' }}>
                             {activeCategory.images[detailIndex].description}
                           </p>
                         </div>

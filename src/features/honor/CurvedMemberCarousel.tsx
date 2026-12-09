@@ -579,7 +579,7 @@ const PagePeelPhoto: React.FC<PagePeelPhotoProps> = ({ member, isVi }) => {
         })}
       </div>
 
-      <p className="m-0 font-mono text-[11px]" style={{ color: 'var(--fg-faint)' }}>
+      <p className="font-mono text-[11px]" style={{ color: 'var(--fg-faint)' }}>
         {isVi
           ? `Ảnh ${flipped ? '2/2' : '1/2'} · Rê góc trên-phải & kéo mượt để lật ảnh như trang sách`
           : `Photo ${flipped ? '2/2' : '1/2'} · Drag top-right corner smoothly to flip like a book page`}
@@ -929,11 +929,11 @@ export const CurvedMemberCarousel: React.FC = () => {
               <PagePeelPhoto member={inspecting} isVi={isVi} />
 
               <div className="space-y-1">
-                <p className="font-mono text-xs m-0 uppercase tracking-widest" style={{ color: 'var(--accent)' }}>
+                <p className="font-mono text-xs uppercase tracking-widest" style={{ color: 'var(--accent)' }}>
                   F3DN #25152 · {inspecting.id <= 3 ? 'LEADER' : 'MEMBER'} #{String(inspecting.id).padStart(2, '0')}
                 </p>
-                <h3 className="f3-display text-3xl sm:text-4xl m-0">{inspecting.name}</h3>
-                <p className="text-sm m-0" style={{ color: 'var(--fg-muted)' }}>
+                <h3 className="f3-display text-3xl sm:text-4xl">{inspecting.name}</h3>
+                <p className="text-sm" style={{ color: 'var(--fg-muted)' }}>
                   {inspecting.role}
                 </p>
               </div>

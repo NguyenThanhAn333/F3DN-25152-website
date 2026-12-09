@@ -1,0 +1,203 @@
+import type {
+  ChatAttachment,
+  ChatMessage,
+  CommunityComment,
+  CommunityPost,
+  CommunityUser,
+  PostCodeSnippet,
+  ThreadSection,
+} from '../types';
+import type { GamesProgressState } from '../features/games/ftcDeckData';
+
+const CLIENT_ID_KEY = 'f3dn_client_id_v1';
+
+function getClientId(): string {
+  if (typeof window === 'undefined') return 'ssr';
+  try {
+    let id = window.localStorage.getItem(CLIENT_ID_KEY);
+    if (!id) {
+      id = `c_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+      window.localStorage.setItem(CLIENT_ID_KEY, id);
+    }
+    return id;
+  } catch {
+    return 'anon';
+  }
+}
+
+export class ApiError extends Error {
+  status: number;
+  field?: string;
+  networkError: boolean;
+
+  constructor(message: string, status: number, field?: string, networkError = false) {
+    super(message);
+    this.name = 'ApiError';
+    this.status = status;
+    this.field = field;
+    this.networkError = networkError;
+  }
+}
+
+async function requestJson<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const headers: Record<string, string> = {
+    'X-F3DN-Client': getClientId(),
+    ...(init.headers as Record<string, string> | undefined),
+  };
+  if (init.body && !headers['Content-Type']) {
+    headers['Content-Type'] = 'application/json';
+  }
+
+  let res: Response;
+  try {
+    res = await fetch(path, {
+      ...init,
+      headers,
+      credentials: 'same-origin',
+    });
+  } catch {
+    throw new ApiError('Network unavailable', 0, undefined, true);
+  }
+
+  let data: unknown = null;
+  try {
+    data = await res.json();
+  } catch {
+    data = null;
+  }
+
+  if (!res.ok) {
+    const errObj = data && typeof data === 'object' ? (data as { error?: string; field?: string }) : {};
+    throw new ApiError(errObj.error || `HTTP ${res.status}`, res.status, errObj.field, false);
+  }
+
+  return data as T;
+}
+
+export const apiClient = {
+  // Metrics
+  recordVisit: () => requestJson<{ visitors: number }>('/api/metrics/visit', { method: 'POST' }),
+  getMetrics: () =>
+    requestJson<{ visitors: number; postsCount: number; membersCount: number; chatCount: number }>('/api/metrics'),
+
+  // Auth & Profile
+  getMe: () => requestJson<{ user: CommunityUser | null; followedHandles?: string[] }>('/api/auth/me'),
+  register: (payload: { username: string; email: string; password: string; displayName?: string }) =>
+    requestJson<{ user: CommunityUser; followedHandles: string[] }>('/api/auth/register', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  login: (payload: { email?: string; username?: string; password: string }) =>
+    requestJson<{ user: CommunityUser; followedHandles: string[] }>('/api/auth/login', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  updateProfile: (payload: { displayName?: string; bio?: string }) =>
+    requestJson<{ user: CommunityUser }>('/api/auth/profile', {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    }),
+  logout: () => requestJson<{ ok: boolean }>('/api/auth/logout', { method: 'POST' }),
+
+  // Community Posts
+  getPosts: (section?: ThreadSection | 'all') =>
+    requestJson<{ posts: CommunityPost[] }>(
+      section && section !== 'all'
+        ? `/api/community/posts?section=${encodeURIComponent(section)}`
+        : '/api/community/posts'
+    ),
+  createPost: (
+    payload: {
+      section?: ThreadSection;
+      title: string;
+      body: string;
+      tags: string[];
+      attachments?: ChatAttachment[];
+      codeSnippet?: PostCodeSnippet;
+      activityType?: 'photo' | 'code' | 'activity';
+      author?: string;
+      authorHandle?: string;
+    },
+    adminKey?: string
+  ) =>
+    requestJson<{ post: CommunityPost }>('/api/community/posts', {
+      method: 'POST',
+      headers: adminKey ? { 'X-Admin-Key': adminKey } : undefined,
+      body: JSON.stringify(payload),
+    }),
+  deletePost: (postId: string) =>
+    requestJson<{ ok: boolean; id: string }>(`/api/community/posts/${encodeURIComponent(postId)}`, {
+      method: 'DELETE',
+    }),
+  toggleVote: (postId: string) =>
+    requestJson<{ post: CommunityPost }>(`/api/community/posts/${encodeURIComponent(postId)}/vote`, {
+      method: 'POST',
+    }),
+  toggleBookmark: (postId: string) =>
+    requestJson<{ post: CommunityPost }>(`/api/community/posts/${encodeURIComponent(postId)}/bookmark`, {
+      method: 'POST',
+    }),
+  toggleRepost: (postId: string) =>
+    requestJson<{ post: CommunityPost }>(`/api/community/posts/${encodeURIComponent(postId)}/repost`, {
+      method: 'POST',
+    }),
+  addReaction: (postId: string, emoji: string) =>
+    requestJson<{ post: CommunityPost }>(`/api/community/posts/${encodeURIComponent(postId)}/react`, {
+      method: 'POST',
+      body: JSON.stringify({ emoji }),
+    }),
+  addComment: (postId: string, body: string, author?: string) =>
+    requestJson<{ comment: CommunityComment; post: CommunityPost }>(
+      `/api/community/posts/${encodeURIComponent(postId)}/comments`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ body, author }),
+      }
+    ),
+
+  // Follows
+  getFollows: () => requestJson<{ followed: string[] }>('/api/community/follows'),
+  toggleFollow: (handle: string) =>
+    requestJson<{ followed: string[] | null; localOnly?: boolean }>('/api/community/follows/toggle', {
+      method: 'POST',
+      body: JSON.stringify({ handle }),
+    }),
+
+  // Chat
+  getChat: (since?: string) =>
+    requestJson<{ messages: ChatMessage[] }>(
+      since ? `/api/community/chat?since=${encodeURIComponent(since)}` : '/api/community/chat'
+    ),
+  sendChat: (payload: { body: string; attachments?: ChatAttachment[]; author?: string }) =>
+    requestJson<{ message: ChatMessage }>('/api/community/chat', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  // Contact
+  submitContact: (payload: { name: string; email: string; message: string }) =>
+    requestJson<{ ok: boolean; id: string; createdAt: string }>('/api/contact', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  // Games
+  submitGameScore: (payload: {
+    mode: 'quiz' | 'match' | 'blast';
+    score: number;
+    accuracy?: number;
+    durationSec?: number;
+    playerName?: string;
+    playerHandle?: string;
+  }) =>
+    requestJson<{ entry: { id: string } }>('/api/games/score', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  getGameProgress: () => requestJson<{ progress: GamesProgressState | null }>('/api/games/progress'),
+  saveGameProgress: (progress: GamesProgressState) =>
+    requestJson<{ progress: GamesProgressState }>('/api/games/progress', {
+      method: 'PUT',
+      body: JSON.stringify(progress),
+    }),
+};

@@ -298,7 +298,7 @@ export const LegalPage: React.FC<LegalPageProps> = ({ doc }) => {
             </div>
 
             <h1
-              className="f3-display m-0"
+              className="f3-display"
               style={{ fontSize: 'clamp(2.2rem, 1.5rem + 2.6vw, 3.5rem)', color: 'var(--fg)' }}
             >
               {isTerms
@@ -310,7 +310,7 @@ export const LegalPage: React.FC<LegalPageProps> = ({ doc }) => {
                   : 'Privacy Policy'}
             </h1>
 
-            <p className="text-sm sm:text-base m-0 max-w-2xl" style={{ color: 'var(--fg-muted)' }}>
+            <p className="text-sm sm:text-base max-w-2xl" style={{ color: 'var(--fg-muted)' }}>
               {isTerms
                 ? isVi
                   ? 'Quy chuẩn hoạt động, tinh thần Gracious Professionalism® và trách nhiệm khi tham gia website & Cộng đồng F3DN.'
@@ -328,7 +328,7 @@ export const LegalPage: React.FC<LegalPageProps> = ({ doc }) => {
               className="lg:sticky lg:top-24 rounded-2xl p-4 border space-y-4"
               style={{ background: 'var(--bg-raised)', borderColor: 'var(--line)' }}
             >
-              <p className="f3-eyebrow m-0 text-[10px]">
+              <p className="f3-eyebrow text-[10px]">
                 {isVi ? 'Mục lục tài liệu' : 'On this page'}
               </p>
               <nav className="flex flex-col gap-1">
@@ -378,7 +378,7 @@ export const LegalPage: React.FC<LegalPageProps> = ({ doc }) => {
                     <span className="font-mono text-xs font-semibold" style={{ color: 'var(--accent)' }}>
                       {sec.num}
                     </span>
-                    <h2 className="f3-display text-2xl sm:text-3xl m-0" style={{ color: 'var(--fg)' }}>
+                    <h2 className="f3-display text-2xl sm:text-3xl" style={{ color: 'var(--fg)' }}>
                       {sec.title}
                     </h2>
                   </div>
@@ -386,7 +386,7 @@ export const LegalPage: React.FC<LegalPageProps> = ({ doc }) => {
                   {sec.paragraphs.map((p, idx) => (
                     <p
                       key={idx}
-                      className="text-sm sm:text-[15px] leading-relaxed m-0"
+                      className="text-sm sm:text-[15px] leading-relaxed"
                       style={{ color: 'var(--fg-muted)' }}
                     >
                       {p}
@@ -394,7 +394,7 @@ export const LegalPage: React.FC<LegalPageProps> = ({ doc }) => {
                   ))}
 
                   {sec.bullets && sec.bullets.length > 0 && (
-                    <ul className="m-0 pl-5 space-y-2 text-sm sm:text-[15px]" style={{ color: 'var(--fg-muted)' }}>
+                    <ul className="pl-5 space-y-2 text-sm sm:text-[15px]" style={{ color: 'var(--fg-muted)' }}>
                       {sec.bullets.map((b, bIdx) => (
                         <li key={bIdx} className="leading-relaxed">
                           {b}
@@ -414,10 +414,10 @@ export const LegalPage: React.FC<LegalPageProps> = ({ doc }) => {
                 }}
               >
                 <div className="space-y-1">
-                  <p className="font-semibold text-sm m-0" style={{ color: 'var(--fg)' }}>
+                  <p className="font-semibold text-sm" style={{ color: 'var(--fg)' }}>
                     {isVi ? 'Cần hỗ trợ hoặc giải đáp thêm?' : 'Need help or have questions?'}
                   </p>
-                  <p className="text-xs m-0" style={{ color: 'var(--fg-muted)' }}>
+                  <p className="text-xs" style={{ color: 'var(--fg-muted)' }}>
                     {isVi
                       ? 'Liên hệ trực tiếp ban quản trị đội tuyển FPT 3 Da Nang · FTC #25152.'
                       : 'Reach out directly to the FPT 3 Da Nang · FTC #25152 team.'}

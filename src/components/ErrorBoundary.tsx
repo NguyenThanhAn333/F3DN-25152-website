@@ -23,9 +23,9 @@ export class ErrorBoundary extends React.Component<{ children: React.ReactNode }
     return (
       <section className="min-h-[50vh] grid place-items-center p-6" role="alert">
         <div className="f3-surface rounded-2xl p-6 max-w-md w-full space-y-3">
-          <p className="f3-eyebrow m-0">F3DN · Recovery</p>
-          <h2 className="f3-display text-2xl m-0">Something went wrong</h2>
-          <p className="text-sm m-0" style={{ color: 'var(--fg-muted)' }}>
+          <p className="f3-eyebrow">F3DN · Recovery</p>
+          <h2 className="f3-display text-2xl">Something went wrong</h2>
+          <p className="text-sm" style={{ color: 'var(--fg-muted)' }}>
             The interface recovered safely. Try reloading this section.
           </p>
           <button

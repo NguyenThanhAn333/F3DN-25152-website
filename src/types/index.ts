@@ -6,8 +6,10 @@ export type HomeSectionId = 'home' | 'about' | 'achievements' | 'faq' | 'games' 
 export interface CommunityUser {
   id: string;
   username: string;
+  email?: string;
   displayName: string;
-  role: 'member' | 'guest';
+  role: 'member' | 'guest' | 'admin';
+  bio?: string;
 }
 
 export interface CommunityComment {
@@ -17,16 +19,29 @@ export interface CommunityComment {
   createdAt: string;
 }
 
+export type ThreadSection = 'qa' | 'general' | 'admin-share';
+
+export interface PostCodeSnippet {
+  lang: string;
+  code: string;
+}
+
 export interface CommunityPost {
   id: string;
+  section?: ThreadSection;
   title: string;
   body: string;
   author: string;
   authorHandle: string;
   tags: string[];
+  attachments?: ChatAttachment[];
+  codeSnippet?: PostCodeSnippet;
+  activityType?: 'photo' | 'code' | 'activity';
   votes: number;
   voted?: boolean;
   bookmarked?: boolean;
+  reposted?: boolean;
+  reactions?: Record<string, number>;
   comments: CommunityComment[];
   createdAt: string;
 }

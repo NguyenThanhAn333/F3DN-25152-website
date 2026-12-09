@@ -1,6 +1,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { CONTENT } from '../data/content';
+import { ApiError, apiClient } from '../services/apiClient';
 import type {
   AppRoute,
   CommunityUser,
@@ -54,7 +55,9 @@ interface AppContextValue {
   user: CommunityUser | null;
   authModalOpen: boolean;
   setAuthModalOpen: React.Dispatch<React.SetStateAction<boolean>>;
-  signIn: (username: string, displayName: string, password?: string) => Promise<void>;
+  signIn: (emailOrUser: string, password: string, displayName?: string) => Promise<{ ok: boolean; error?: string; field?: string }>;
+  signUp: (username: string, email: string, password: string) => Promise<{ ok: boolean; error?: string; field?: string }>;
+  updateUserProfile: (payload: { displayName?: string; bio?: string }) => Promise<void>;
   continueAsGuest: () => void;
   signOut: () => Promise<void>;
   visitorCount: number | null;
@@ -199,18 +202,23 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       .catch(() => {});
   }, [theme]);
 
-  // Sync optional Vercel API session & visitor metrics (zero-error fallback when offline)
+  // Sync optional Vercel/Node API session & visitor metrics (zero-error fallback when offline)
   useEffect(() => {
-    fetch('/api/metrics/visit', { method: 'POST' })
-      .then((r) => (r.ok ? r.json() : null))
-      .then((data: { visitors?: number } | null) => {
-        if (data && typeof data.visitors === 'number') setVisitorCount(data.visitors);
+    const VISIT_SESSION_KEY = 'f3dn_visit_counted_api_v1';
+    const counted = typeof window !== 'undefined' && window.sessionStorage.getItem(VISIT_SESSION_KEY) === '1';
+
+    (counted ? apiClient.getMetrics() : apiClient.recordVisit())
+      .then((data) => {
+        if (typeof data.visitors === 'number') {
+          setVisitorCount(data.visitors);
+          if (!counted) window.sessionStorage.setItem(VISIT_SESSION_KEY, '1');
+        }
       })
       .catch(() => {});
 
-    fetch('/api/auth/me')
-      .then((r) => (r.ok ? r.json() : null))
-      .then((data: { user?: CommunityUser | null } | null) => {
+    apiClient
+      .getMe()
+      .then((data) => {
         if (data?.user) {
           setUser(data.user);
           window.localStorage.setItem(STORAGE_USER, JSON.stringify(data.user));
@@ -219,31 +227,102 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       .catch(() => {});
   }, []);
 
-  const signIn = useCallback(async (username: string, displayName: string, password?: string) => {
-    const cleanUser = username.trim().toLowerCase().replace(/[^a-z0-9._-]/g, '') || 'member';
-    const cleanName = displayName.trim() || cleanUser;
-    let nextUser: CommunityUser = {
-      id: `u_${cleanUser}`,
-      username: cleanUser,
-      displayName: cleanName,
-      role: 'member',
-    };
-    try {
-      const res = await fetch('/api/auth/login', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ username: cleanUser, displayName: cleanName, password: password ?? '' }),
-      });
-      if (res.ok) {
-        const data = (await res.json()) as { user?: CommunityUser };
-        if (data.user) nextUser = data.user;
+  const signIn = useCallback(
+    async (
+      emailOrUser: string,
+      password: string,
+      displayName?: string
+    ): Promise<{ ok: boolean; error?: string; field?: string }> => {
+      const trimmed = emailOrUser.trim();
+      const isEmail = trimmed.includes('@');
+      const handleBase = (isEmail ? trimmed.split('@')[0] : trimmed)
+        .toLowerCase()
+        .replace(/[^a-z0-9._-]/g, '') || 'member';
+
+      try {
+        const res = await apiClient.login({
+          email: isEmail ? trimmed.toLowerCase() : undefined,
+          username: isEmail ? undefined : handleBase,
+          password,
+        });
+        setUser(res.user);
+        window.localStorage.setItem(STORAGE_USER, JSON.stringify(res.user));
+        setAuthModalOpen(false);
+        return { ok: true };
+      } catch (err) {
+        // Only fall back to local session if the backend API is unreachable (static hosting / offline)
+        if (err instanceof ApiError && !err.networkError && err.status !== 404 && err.status !== 502 && err.status !== 503) {
+          return { ok: false, error: err.message, field: err.field };
+        }
+        const fallbackUser: CommunityUser = {
+          id: `u_${handleBase}`,
+          username: handleBase,
+          email: isEmail ? trimmed.toLowerCase() : undefined,
+          displayName: displayName?.trim() || handleBase,
+          role: 'member',
+        };
+        setUser(fallbackUser);
+        window.localStorage.setItem(STORAGE_USER, JSON.stringify(fallbackUser));
+        setAuthModalOpen(false);
+        return { ok: true };
       }
+    },
+    []
+  );
+
+  const signUp = useCallback(
+    async (
+      username: string,
+      email: string,
+      password: string
+    ): Promise<{ ok: boolean; error?: string; field?: string }> => {
+      const cleanUser = username.trim().toLowerCase().replace(/[^a-z0-9._-]/g, '') || 'member';
+      const cleanEmail = email.trim().toLowerCase();
+
+      try {
+        const res = await apiClient.register({
+          username: cleanUser,
+          email: cleanEmail,
+          password,
+          displayName: username.trim() || cleanUser,
+        });
+        setUser(res.user);
+        window.localStorage.setItem(STORAGE_USER, JSON.stringify(res.user));
+        setAuthModalOpen(false);
+        return { ok: true };
+      } catch (err) {
+        if (err instanceof ApiError && !err.networkError && err.status !== 404 && err.status !== 502 && err.status !== 503) {
+          return { ok: false, error: err.message, field: err.field };
+        }
+        const fallbackUser: CommunityUser = {
+          id: `u_${cleanUser}`,
+          username: cleanUser,
+          email: cleanEmail,
+          displayName: username.trim() || cleanUser,
+          role: 'member',
+        };
+        setUser(fallbackUser);
+        window.localStorage.setItem(STORAGE_USER, JSON.stringify(fallbackUser));
+        setAuthModalOpen(false);
+        return { ok: true };
+      }
+    },
+    []
+  );
+
+  const updateUserProfile = useCallback(async (payload: { displayName?: string; bio?: string }) => {
+    try {
+      const res = await apiClient.updateProfile(payload);
+      setUser(res.user);
+      window.localStorage.setItem(STORAGE_USER, JSON.stringify(res.user));
     } catch {
-      // Offline / static hosting fallback
+      setUser((prev) => {
+        if (!prev) return prev;
+        const next = { ...prev, ...payload };
+        window.localStorage.setItem(STORAGE_USER, JSON.stringify(next));
+        return next;
+      });
     }
-    setUser(nextUser);
-    window.localStorage.setItem(STORAGE_USER, JSON.stringify(nextUser));
-    setAuthModalOpen(false);
   }, []);
 
   const continueAsGuest = useCallback(() => {
@@ -260,7 +339,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const signOut = useCallback(async () => {
     try {
-      await fetch('/api/auth/logout', { method: 'POST' });
+      await apiClient.logout();
     } catch {
       // Ignore
     }
@@ -342,6 +421,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       authModalOpen,
       setAuthModalOpen,
       signIn,
+      signUp,
+      updateUserProfile,
       continueAsGuest,
       signOut,
       visitorCount,
@@ -365,6 +446,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       user,
       authModalOpen,
       signIn,
+      signUp,
+      updateUserProfile,
       continueAsGuest,
       signOut,
       visitorCount,

@@ -18,7 +18,7 @@ export const AppFooter: React.FC = () => {
         <SiteStatsBar />
         <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
         <div>
-          <p className="f3-display text-xl m-0" style={{ color: 'var(--fg)' }}>
+          <p className="f3-display text-xl" style={{ color: 'var(--fg)' }}>
             FPT 3 Da Nang · FTC #25152
           </p>
           <p className="text-xs mt-1 mb-0" style={{ color: 'var(--fg-faint)' }}>

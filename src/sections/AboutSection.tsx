@@ -27,8 +27,8 @@ export const AboutSection: React.FC = () => {
       <div className="f3-container space-y-16 pb-10">
         {/* Header */}
         <Reveal className="f3-stage-pill space-y-2 text-center max-w-2xl mx-auto">
-          <p className="f3-eyebrow m-0">{content.about.eyebrow}</p>
-          <h2 className="f3-display m-0" style={{ fontSize: 'var(--text-3xl)' }}>
+          <p className="f3-eyebrow">{content.about.eyebrow}</p>
+          <h2 className="f3-display" style={{ fontSize: 'var(--text-3xl)' }}>
             {content.about.heading}
           </h2>
         </Reveal>
@@ -54,7 +54,7 @@ export const AboutSection: React.FC = () => {
                 <ScrollFillText
                   key={idx}
                   text={para}
-                  className="m-0 text-base sm:text-lg leading-relaxed"
+                  className="text-base sm:text-lg leading-relaxed"
                   style={{ color: 'var(--fg)' }}
                 />
               ))}
@@ -64,10 +64,10 @@ export const AboutSection: React.FC = () => {
 
         {/* Members Section Header */}
         <Reveal className="f3-stage-pill text-center space-y-2 max-w-2xl mx-auto">
-          <h3 className="f3-display m-0" style={{ fontSize: 'var(--text-2xl)' }}>
+          <h3 className="f3-display" style={{ fontSize: 'var(--text-2xl)' }}>
             {content.about.membersTitle}
           </h3>
-          <p className="text-sm m-0" style={{ color: 'var(--fg-muted)' }}>
+          <p className="text-sm" style={{ color: 'var(--fg-muted)' }}>
             {lang === 'Vietnamese'
               ? `Kéo ngang hoặc bấm vào từng thẻ để xem chi tiết ${visibleMembersCount} thành viên F3DN — bạn có thể cuộn xuống bỏ qua bất cứ lúc nào.`
               : `Drag horizontally or click any card to inspect all ${visibleMembersCount} F3DN members — scroll past freely anytime.`}

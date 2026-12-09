@@ -250,7 +250,7 @@ export const FlashcardsGame: React.FC<FlashcardsGameProps> = ({
             {isVi ? 'HOÀN THÀNH BỘ THẺ' : 'FLASHCARD ROUND COMPLETE'}
           </span>
 
-          <h3 className="f3-display text-3xl sm:text-4xl m-0">
+          <h3 className="f3-display text-3xl sm:text-4xl">
             {isVi ? 'Tuyệt vời! Bạn đã lật hết bộ thẻ.' : 'Great work! You reviewed the whole deck.'}
           </h3>
 
@@ -369,11 +369,11 @@ export const FlashcardsGame: React.FC<FlashcardsGameProps> = ({
 
                 <div className="my-auto text-center px-2 space-y-3">
                   {definitionFirst ? (
-                    <p className="text-xl sm:text-2xl font-medium leading-relaxed m-0">
+                    <p className="text-xl sm:text-2xl font-medium leading-relaxed">
                       {pickText(currentCard.shortDef, lang)}
                     </p>
                   ) : (
-                    <h3 className="f3-display text-3xl sm:text-5xl m-0 leading-tight">
+                    <h3 className="f3-display text-3xl sm:text-5xl leading-tight">
                       {pickText(currentCard.term, lang)}
                     </h3>
                   )}
@@ -413,19 +413,19 @@ export const FlashcardsGame: React.FC<FlashcardsGameProps> = ({
                 <div className="my-auto space-y-4 text-center px-2">
                   {definitionFirst ? (
                     <>
-                      <h3 className="f3-display text-3xl sm:text-4xl m-0">
+                      <h3 className="f3-display text-3xl sm:text-4xl">
                         {pickText(currentCard.term, lang)}
                       </h3>
-                      <p className="text-sm sm:text-base m-0 max-w-2xl mx-auto leading-relaxed" style={{ color: 'var(--fg-muted)' }}>
+                      <p className="text-sm sm:text-base max-w-2xl mx-auto leading-relaxed" style={{ color: 'var(--fg-muted)' }}>
                         {pickText(currentCard.detail, lang)}
                       </p>
                     </>
                   ) : (
                     <>
-                      <p className="text-lg sm:text-2xl font-semibold m-0 leading-snug">
+                      <p className="text-lg sm:text-2xl font-semibold leading-snug">
                         {pickText(currentCard.shortDef, lang)}
                       </p>
-                      <p className="text-sm sm:text-base m-0 max-w-2xl mx-auto leading-relaxed" style={{ color: 'var(--fg-muted)' }}>
+                      <p className="text-sm sm:text-base max-w-2xl mx-auto leading-relaxed" style={{ color: 'var(--fg-muted)' }}>
                         {pickText(currentCard.detail, lang)}
                       </p>
                     </>

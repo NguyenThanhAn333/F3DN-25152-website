@@ -5,6 +5,11 @@ import { GhostTextarea } from '../ui/GhostTextarea';
 import { MentionCommentBox, type MentionPerson } from '../ui/MentionCommentBox';
 import { FileDropzone, type UploadedFileItem } from '../ui/FileDropzone';
 import { EmojiPickerPopover } from '../ui/EmojiPickerPopover';
+import {
+  PaperPlaneSendButton,
+  PaperPlaneSky,
+  usePaperPlaneFlight,
+} from '../ui/PaperPlaneFlight';
 import { ASSET_BASE } from '../data/content';
 import { computeFeedScore } from '../features/community/feedRanking';
 import { moderateText } from '../features/community/moderationFilter';
@@ -190,6 +195,11 @@ export const CommunityPage: React.FC = () => {
   const [repostedIds, setRepostedIds] = useState<Record<string, boolean>>({});
   const [commentDrafts, setCommentDrafts] = useState<Record<string, string>>({});
   const [chatInput, setChatInput] = useState('');
+  const [chatShake, setChatShake] = useState(false);
+  const [lastSentChatId, setLastSentChatId] = useState<string | null>(null);
+  const [chatDelivery, setChatDelivery] = useState<'sending' | 'sent'>('sent');
+  const chatFlight = usePaperPlaneFlight();
+  const chatInputRef = useRef<HTMLInputElement>(null);
   const [profileTab, setProfileTab] = useState<ProfileTab>('threads');
   const [activityTab, setActivityTab] = useState<ActivityTab>('all');
   const [editingBio, setEditingBio] = useState(false);
@@ -408,10 +418,15 @@ export const CommunityPage: React.FC = () => {
     setCommentDrafts((prev) => ({ ...prev, [postId]: '' }));
   };
 
-  const handleSendChat = (e: React.FormEvent) => {
+  const handleSendChat = async (e: React.FormEvent) => {
     e.preventDefault();
     const text = chatInput.trim();
-    if (!text) return;
+    if (!text) {
+      setChatShake(false);
+      window.requestAnimationFrame(() => setChatShake(true));
+      chatInputRef.current?.focus();
+      return;
+    }
     const mod = moderateText(text);
     if (!mod.ok) {
       pushToast({
@@ -421,10 +436,11 @@ export const CommunityPage: React.FC = () => {
       });
       return;
     }
+    const msgId = `chat-${Date.now()}`;
     const next: ChatMessage[] = [
       ...chat,
       {
-        id: `chat-${Date.now()}`,
+        id: msgId,
         author: user?.displayName ?? 'F3DN Member',
         body: text,
         createdAt: new Date().toISOString(),
@@ -433,6 +449,10 @@ export const CommunityPage: React.FC = () => {
     setChat(next);
     broadcast('chat', next);
     setChatInput('');
+    setLastSentChatId(msgId);
+    setChatDelivery('sending');
+    await chatFlight.launch();
+    setChatDelivery('sent');
   };
 
   const toggleFollow = (handle: string) => {
@@ -940,52 +960,85 @@ export const CommunityPage: React.FC = () => {
                       })}
                     </div>
                   ) : (
-                    /* LIVE CHAT ROOM */
-                    <div className="p-5 sm:p-6 space-y-4">
-                      <div className="space-y-3 max-h-[420px] overflow-y-auto pr-1">
-                        {chat.map((msg) => (
-                          <div key={msg.id} className="flex items-start gap-3">
-                            <div
-                              className="w-8 h-8 rounded-full grid place-items-center text-xs font-bold shrink-0"
-                              style={{ background: 'var(--accent-soft)', color: 'var(--fg)' }}
-                            >
-                              {msg.author.slice(0, 1).toUpperCase()}
-                            </div>
-                            <div
-                              className="flex-1 rounded-2xl px-3.5 py-2.5 border"
-                              style={{ background: 'var(--bg-raised)', borderColor: 'var(--line)' }}
-                            >
-                              <div className="flex items-center justify-between gap-2 text-xs">
-                                <span className="font-bold" style={{ color: 'var(--fg)' }}>{msg.author}</span>
-                                <span className="font-mono text-[10px]" style={{ color: 'var(--fg-faint)' }}>
-                                  {formatRelativeTime(msg.createdAt, isVi)}
-                                </span>
-                              </div>
-                              <p className="m-0 mt-1 text-sm" style={{ color: 'var(--fg-muted)' }}>
-                                {msg.body}
-                              </p>
-                            </div>
-                          </div>
-                        ))}
-                      </div>
+                    /* LIVE CHAT ROOM (Lucian #005 Paper Plane Messenger) */
+                    <div className="p-4 sm:p-5">
+                      <div ref={chatFlight.stageRef} className="f3-u005-card">
+                        <PaperPlaneSky controller={chatFlight} />
+                        <div className="f3-u005-hd">
+                          <span className="f3-u005-av" aria-hidden="true">F3</span>
+                          <span>
+                            <b>{isVi ? 'Phòng Chat Cộng đồng F3DN' : 'F3DN Community Live Room'}</b>
+                            <small>{isVi ? 'Đang hoạt động · FTC #25152' : 'Active now · FTC #25152'}</small>
+                          </span>
+                        </div>
 
-                      <form onSubmit={handleSendChat} className="flex gap-2 pt-2 border-t" style={{ borderColor: 'var(--line)' }}>
-                        <input
-                          type="text"
-                          value={chatInput}
-                          onChange={(e) => setChatInput(e.target.value)}
-                          placeholder={isVi ? 'Nhắn tin tới cộng đồng F3DN...' : 'Message the F3DN community...'}
-                          className="flex-1 px-4 py-2.5 rounded-full border text-sm outline-none"
-                          style={{ background: 'var(--bg-raised)', borderColor: 'var(--line-strong)', color: 'var(--fg)' }}
-                        />
-                        <button
-                          type="submit"
-                          className="px-5 py-2.5 rounded-full text-sm font-bold border-0 cursor-pointer"
-                          style={{ background: 'var(--fg)', color: 'var(--bg)' }}
+                        <div
+                          className="f3-u005-th"
+                          role="log"
+                          aria-label={isVi ? 'Hội thoại trực tiếp' : 'Live conversation'}
+                          data-lenis-prevent
                         >
-                          {isVi ? 'Gửi' : 'Send'}
-                        </button>
-                      </form>
+                          {chat.map((msg) => {
+                            const currentAuthor = user?.displayName ?? 'F3DN Member';
+                            const isMine = msg.author === currentAuthor || msg.id === lastSentChatId;
+                            const showReceipt = msg.id === lastSentChatId;
+                            return (
+                              <div
+                                key={msg.id}
+                                className={`f3-u005-msg-group ${isMine ? 'out' : 'in'}`}
+                              >
+                                {!isMine && (
+                                  <span className="f3-u005-author">
+                                    {msg.author} · {formatRelativeTime(msg.createdAt, isVi)}
+                                  </span>
+                                )}
+                                <div className={`f3-u005-bb ${isMine ? 'out pop' : 'in'}`}>
+                                  {msg.body}
+                                </div>
+                                {showReceipt && (
+                                  <div
+                                    className={`f3-u005-st${chatDelivery === 'sent' ? ' ok' : ''}`}
+                                  >
+                                    <span>
+                                      {chatDelivery === 'sent'
+                                        ? isVi
+                                          ? 'Đã gửi'
+                                          : 'Sent'
+                                        : isVi
+                                          ? 'Đang gửi'
+                                          : 'Sending'}
+                                    </span>
+                                    <svg viewBox="0 0 16 10" aria-hidden="true">
+                                      <path d="M1 5.5 4 8.5 9.5 2M7 8.5 15 1" />
+                                    </svg>
+                                  </div>
+                                )}
+                              </div>
+                            );
+                          })}
+                        </div>
+
+                        <form
+                          onSubmit={(e) => void handleSendChat(e)}
+                          className={`f3-u005-cp${chatShake ? ' f3-u005-shake' : ''}`}
+                          onAnimationEnd={() => setChatShake(false)}
+                        >
+                          <input
+                            ref={chatInputRef}
+                            type="text"
+                            value={chatInput}
+                            onChange={(e) => setChatInput(e.target.value)}
+                            placeholder={isVi ? 'Nhắn tin tới cộng đồng F3DN...' : 'Message the F3DN community...'}
+                            className="f3-u005-in"
+                            aria-label={isVi ? 'Tin nhắn' : 'Message'}
+                          />
+                          <PaperPlaneSendButton
+                            controller={chatFlight}
+                            type="submit"
+                            ariaLabel={isVi ? 'Gửi tin nhắn' : 'Send message'}
+                          />
+                        </form>
+                      </div>
                     </div>
                   )}
                 </div>

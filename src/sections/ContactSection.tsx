@@ -4,6 +4,11 @@ import { ASSET_BASE } from '../data/content';
 import { useAppStore } from '../store/appStore';
 import { Reveal } from '../ui/Reveal';
 import { GhostTextarea } from '../ui/GhostTextarea';
+import {
+  PaperPlaneSendButton,
+  PaperPlaneSky,
+  usePaperPlaneFlight,
+} from '../ui/PaperPlaneFlight';
 
 export const ContactSection: React.FC = () => {
   const { content, lang, pushToast, user } = useAppStore();
@@ -46,6 +51,8 @@ export const ContactSection: React.FC = () => {
   const [sending, setSending] = useState(false);
   const [sentDone, setSentDone] = useState(false);
   const [formErr, setFormErr] = useState('');
+  const [shakeSubmit, setShakeSubmit] = useState(false);
+  const contactFlight = usePaperPlaneFlight();
 
   useEffect(() => {
     if (user) {
@@ -95,6 +102,11 @@ export const ContactSection: React.FC = () => {
     return `https://mail.google.com/mail/?view=cm&fs=1&to=${encodeURIComponent(c.email)}&su=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
   };
 
+  const triggerShake = () => {
+    setShakeSubmit(false);
+    window.requestAnimationFrame(() => setShakeSubmit(true));
+  };
+
   const handleSubmitForm = async (e: React.FormEvent) => {
     e.preventDefault();
     setFormErr('');
@@ -105,20 +117,25 @@ export const ContactSection: React.FC = () => {
 
     if (cleanName.length < 2) {
       setFormErr(isVi ? 'Vui lòng nhập họ và tên của bạn.' : 'Please enter your name.');
+      triggerShake();
       return;
     }
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(cleanEmail)) {
       setFormErr(isVi ? 'Vui lòng nhập địa chỉ email hợp lệ.' : 'Please enter a valid email address.');
+      triggerShake();
       return;
     }
     if (cleanMsg.length < 6) {
       setFormErr(isVi ? 'Vui lòng nhập nội dung tin nhắn (ít nhất 6 ký tự).' : 'Please enter a message (at least 6 characters).');
+      triggerShake();
       return;
     }
 
     setSending(true);
+    const flightPromise = contactFlight.launch();
+
     try {
-      const res = await fetch(`https://formsubmit.co/ajax/${encodeURIComponent(c.email)}`, {
+      const mailPromise = fetch(`https://formsubmit.co/ajax/${encodeURIComponent(c.email)}`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -132,9 +149,12 @@ export const ContactSection: React.FC = () => {
           _template: 'table',
           message: cleanMsg,
         }),
+      }).then((res) => {
+        if (!res.ok) throw new Error('FormSubmit failed');
+        return res;
       });
 
-      if (!res.ok) throw new Error('FormSubmit failed');
+      await Promise.all([flightPromise, mailPromise]);
 
       setSentDone(true);
       setMessage('');
@@ -146,6 +166,7 @@ export const ContactSection: React.FC = () => {
           : `Your message has been sent to ${c.email}.`,
       });
     } catch {
+      await flightPromise;
       // Fallback: open pre-filled Gmail compose window so the user never loses their message
       window.open(buildGmailComposeUrl(), '_blank', 'noopener,noreferrer');
       pushToast({
@@ -189,20 +210,22 @@ export const ContactSection: React.FC = () => {
 
           {/* 2-Column Layout: Left Direct Contact Form + Right Quick Copy & Address */}
           <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,0.85fr)] gap-6 lg:gap-8 items-start">
-            {/* Direct Mail Form (Google-Form Style Card) */}
+            {/* Direct Mail Form (Google-Form Style Card + Lucian #005 Paper Plane Flight) */}
             <Reveal delay={0.04}>
               <div
-                className="rounded-3xl p-6 sm:p-7 border relative overflow-hidden"
+                ref={contactFlight.stageRef}
+                className="rounded-3xl p-6 sm:p-7 border relative overflow-visible"
                 style={{
                   background: 'var(--bg-raised)',
                   borderColor: 'var(--line-strong)',
                   boxShadow: 'var(--shadow-2)',
                 }}
               >
+                <PaperPlaneSky controller={contactFlight} />
                 {/* Top accent bar */}
                 <div
                   aria-hidden="true"
-                  className="absolute inset-x-0 top-0 h-1"
+                  className="absolute inset-x-0 top-0 h-1 rounded-t-3xl overflow-hidden"
                   style={{ background: 'linear-gradient(90deg, #7b61ff, #3b82f6 55%, #1fb89a)' }}
                 />
 
@@ -337,19 +360,30 @@ export const ContactSection: React.FC = () => {
                     )}
 
                     <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-                      <button
-                        type="submit"
-                        disabled={sending}
-                        className="f3-btn f3-btn-primary px-6 py-2.5 text-sm disabled:opacity-60"
+                      <div
+                        className={`f3-u005-submit-wrap${shakeSubmit ? ' f3-u005-shake' : ''}`}
+                        onAnimationEnd={() => setShakeSubmit(false)}
                       >
-                        {sending
-                          ? isVi
-                            ? 'Đang gửi tới F3DN...'
-                            : 'Sending...'
-                          : isVi
-                            ? 'Gửi tới mail F3DN →'
-                            : 'Send to F3DN Mail →'}
-                      </button>
+                        <button
+                          type="submit"
+                          disabled={sending}
+                          className="f3-u005-submit-label"
+                        >
+                          {sending
+                            ? isVi
+                              ? 'Đang gửi tới F3DN…'
+                              : 'Sending…'
+                            : isVi
+                              ? 'Gửi tới mail F3DN'
+                              : 'Send to F3DN Mail'}
+                        </button>
+                        <PaperPlaneSendButton
+                          controller={contactFlight}
+                          type="submit"
+                          disabled={sending}
+                          ariaLabel={isVi ? 'Gửi tin nhắn tới F3DN' : 'Send message to F3DN'}
+                        />
+                      </div>
 
                       <a
                         href={buildGmailComposeUrl()}

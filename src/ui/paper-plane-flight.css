@@ -1,0 +1,390 @@
+/* Lucian UX/UI #005 — Paper Plane Flight, Contrail & Messenger (Moonlight & Oxford) */
+
+.f3-u005-sky {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  overflow: visible;
+  z-index: 20;
+}
+
+.f3-u005-tr {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-dasharray: 1.5 6;
+  opacity: 0.78;
+  transition: opacity 0.6s var(--ease-ux);
+}
+
+.f3-u005-fp {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 34px;
+  height: 30px;
+  margin: 0;
+  pointer-events: none;
+  z-index: 25;
+  filter: drop-shadow(0 6px 8px rgba(40, 60, 140, 0.35));
+}
+
+.f3-u005-fp svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.f3-u005-btn {
+  position: relative;
+  flex: none;
+  width: 42px;
+  height: 42px;
+  border: 0;
+  padding: 0;
+  border-radius: 50%;
+  background: linear-gradient(140deg, #7b61ff, #3d8bff);
+  box-shadow: 0 8px 18px -8px rgba(79, 91, 255, 0.72);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  transition:
+    transform 0.35s var(--ease-spring),
+    background 0.35s var(--ease-ux),
+    box-shadow 0.35s var(--ease-ux);
+}
+
+.f3-u005-btn:hover:not(:disabled) {
+  transform: scale(1.05);
+}
+
+.f3-u005-btn:active:not(:disabled) {
+  transform: scale(0.9);
+}
+
+.f3-u005-btn:disabled {
+  cursor: default;
+}
+
+.f3-u005-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+
+.f3-u005-pl {
+  width: 24px;
+  height: 22px;
+  transform: translate(-1px, 1px) rotate(-18deg);
+  transition: transform 0.45s var(--ease-spring), opacity 0.2s var(--ease-ux);
+}
+
+.f3-u005-btn.fly .f3-u005-pl {
+  opacity: 0;
+  transform: translate(10px, -10px) rotate(-30deg) scale(0.6);
+  transition: none;
+}
+
+.f3-u005-btn.back .f3-u005-pl {
+  animation: f3u005-back 0.6s cubic-bezier(0.2, 1.2, 0.4, 1) both;
+}
+
+@keyframes f3u005-back {
+  from {
+    opacity: 0;
+    transform: translate(-26px, 14px) rotate(10deg) scale(0.7);
+  }
+}
+
+.f3-u005-rg {
+  position: absolute;
+  inset: -4px;
+  width: 50px;
+  height: 50px;
+  transform: rotate(-90deg);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.2s var(--ease-ux);
+}
+
+.f3-u005-rg circle {
+  fill: none;
+  stroke: #7b61ff;
+  stroke-width: 2.5;
+  stroke-linecap: round;
+  stroke-dasharray: 145;
+  stroke-dashoffset: 145;
+}
+
+.f3-u005-btn.fly .f3-u005-rg {
+  opacity: 1;
+}
+
+.f3-u005-btn.fly .f3-u005-rg circle {
+  transition: stroke-dashoffset 1.35s cubic-bezier(0.4, 0, 0.3, 1);
+  stroke-dashoffset: 0;
+}
+
+.f3-u005-ck {
+  position: absolute;
+  width: 20px;
+  height: 20px;
+  fill: none;
+  stroke: #ffffff;
+  stroke-width: 2.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-dasharray: 24;
+  stroke-dashoffset: 24;
+  opacity: 0;
+}
+
+.f3-u005-btn.done {
+  background: linear-gradient(140deg, #37b24d, #20c997);
+  box-shadow: 0 8px 18px -8px rgba(43, 138, 62, 0.72);
+}
+
+.f3-u005-btn.done .f3-u005-ck {
+  opacity: 1;
+  stroke-dashoffset: 0;
+  transition: stroke-dashoffset 0.35s 0.05s var(--ease-ux);
+}
+
+.f3-u005-btn.done .f3-u005-pl {
+  opacity: 0;
+}
+
+.f3-u005-shake {
+  animation: f3u005-sh 0.4s;
+}
+
+@keyframes f3u005-sh {
+  25% {
+    transform: translateX(-6px);
+  }
+  50% {
+    transform: translateX(5px);
+  }
+  75% {
+    transform: translateX(-3px);
+  }
+}
+
+/* Contact form paired send pill */
+.f3-u005-submit-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 4px 6px 4px 16px;
+  border-radius: 999px;
+  border: 1px solid var(--line-strong);
+  background: var(--bg-high);
+  box-shadow: var(--shadow-1);
+}
+
+.f3-u005-submit-label {
+  border: 0;
+  background: transparent;
+  padding: 0;
+  font-family: var(--font-ui);
+  font-size: 0.85rem;
+  font-weight: 650;
+  color: var(--fg);
+  cursor: pointer;
+}
+
+.f3-u005-submit-label:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+/* Community Live Chat Messenger Card (Lucian #005) */
+.f3-u005-card {
+  position: relative;
+  border-radius: 26px;
+  background: var(--bg-elev);
+  box-shadow:
+    0 0 0 1px var(--line-strong),
+    var(--shadow-2);
+  overflow: visible;
+  color: var(--fg);
+  display: flex;
+  flex-direction: column;
+}
+
+.f3-u005-hd {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 15px 18px 12px;
+  border-bottom: 1px solid var(--line);
+}
+
+.f3-u005-av {
+  position: relative;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  background: linear-gradient(135deg, #7b61ff, #3d8bff 58%, #20c997);
+  display: grid;
+  place-items: center;
+  color: #ffffff;
+  font-size: 0.72rem;
+  font-weight: 800;
+  flex: none;
+}
+
+.f3-u005-av::after {
+  content: '';
+  position: absolute;
+  right: -1px;
+  bottom: -1px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: #40c057;
+  box-shadow: 0 0 0 2px var(--bg-elev);
+}
+
+.f3-u005-hd b {
+  display: block;
+  font-size: 0.88rem;
+  font-weight: 750;
+  color: var(--fg);
+}
+
+.f3-u005-hd small {
+  display: block;
+  font-size: 0.72rem;
+  color: var(--fg-faint);
+}
+
+.f3-u005-th {
+  padding: 16px 16px 12px;
+  min-height: 240px;
+  max-height: 360px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.f3-u005-msg-group {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.f3-u005-msg-group.out {
+  align-items: flex-end;
+}
+
+.f3-u005-msg-group.in {
+  align-items: flex-start;
+}
+
+.f3-u005-author {
+  font-size: 0.67rem;
+  font-weight: 650;
+  color: var(--fg-faint);
+  padding: 0 6px;
+}
+
+.f3-u005-bb {
+  max-width: 80%;
+  padding: 9px 13px;
+  border-radius: 18px;
+  font-size: 0.84rem;
+  line-height: 1.45;
+  word-break: break-word;
+}
+
+.f3-u005-bb.in {
+  background: var(--bg-high);
+  border: 1px solid var(--line);
+  color: var(--fg);
+  border-bottom-left-radius: 6px;
+}
+
+.f3-u005-bb.out {
+  background: linear-gradient(135deg, #6a57f2, #3d8bff);
+  color: #ffffff;
+  border-bottom-right-radius: 6px;
+  transform-origin: 100% 100%;
+}
+
+.f3-u005-bb.pop {
+  animation: f3u005-pop 0.5s cubic-bezier(0.3, 1.5, 0.5, 1) both;
+}
+
+@keyframes f3u005-pop {
+  from {
+    opacity: 0;
+    transform: translate(10px, 18px) scale(0.6);
+  }
+}
+
+.f3-u005-st {
+  margin: 0 4px 0 0;
+  font-size: 0.68rem;
+  font-weight: 700;
+  color: var(--fg-faint);
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.f3-u005-st svg {
+  width: 16px;
+  height: 10px;
+  fill: none;
+  stroke: #3d8bff;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-dasharray: 24;
+  stroke-dashoffset: 24;
+  transition: stroke-dashoffset 0.5s 0.1s var(--ease-ux);
+}
+
+.f3-u005-st.ok svg {
+  stroke-dashoffset: 0;
+}
+
+.f3-u005-cp {
+  margin: 4px 14px 14px;
+  height: 50px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 4px 0 16px;
+  border-radius: 999px;
+  background: var(--bg-high);
+  box-shadow: inset 0 0 0 1px var(--line-strong);
+}
+
+.f3-u005-in {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: none;
+  font-family: var(--font-ui);
+  font-size: 0.86rem;
+  color: var(--fg);
+  outline: none;
+}
+
+.f3-u005-in::placeholder {
+  color: var(--fg-faint);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .f3-u005-bb.pop,
+  .f3-u005-btn.back .f3-u005-pl,
+  .f3-u005-shake {
+    animation: none !important;
+  }
+}

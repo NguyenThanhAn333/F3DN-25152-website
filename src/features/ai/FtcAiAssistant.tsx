@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useAppStore } from '../../store/appStore';
 import { buildKnowledgeCorpus, retrieveRelevantDocs } from './knowledgeBase';
+import { AiPromptComposer } from '../../ui/AiPromptComposer';
 import { ThinkingTrace } from '../../ui/ThinkingTrace';
 import {
   askFtcAi,
@@ -338,6 +339,7 @@ export const FtcAiAssistant: React.FC = () => {
   // Keyboard shortcuts: Alt+A toggle, Esc close
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (e.defaultPrevented) return;
       if (e.altKey && e.key.toLowerCase() === 'a') {
         e.preventDefault();
         setOpen((prev) => !prev);
@@ -702,6 +704,14 @@ export const FtcAiAssistant: React.FC = () => {
     return config.customModelId.trim() || config.modelId;
   }, [config, isVi]);
 
+  const composerModels = useMemo(() => {
+    const presets = getPresetsForProvider(config.provider);
+    return presets.map((p) => ({
+      modelId: p.modelId,
+      label: p.label.replace(/\s*\([^)]*\)/g, '').trim(),
+    }));
+  }, [config.provider]);
+
   const liveThinkingSteps = useMemo(() => {
     if (!loading) return [];
     const activeTrained = config.useTrainedContext ? trainingEntries : [];
@@ -986,44 +996,31 @@ export const FtcAiAssistant: React.FC = () => {
                 </div>
 
                 <div className="ftc-ai-composer">
-                  <div className="ftc-ai-composer__row">
-                    <textarea
-                      className="ftc-ai-textarea"
-                      rows={1}
-                      value={input}
-                      onChange={(e) => setInput(e.target.value)}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter' && !e.shiftKey) {
-                          e.preventDefault();
-                          void handleSend();
-                        }
-                      }}
-                      placeholder={
-                        isVi
-                          ? 'Hỏi về luật FTC, Mecanum, PIDF, Portfolio, F3DN... (Enter để gửi)'
-                          : 'Ask about FTC rules, Mecanum, PIDF, Portfolio, F3DN... (Enter to send)'
-                      }
-                    />
-                    {loading ? (
-                      <button
-                        type="button"
-                        className="ftc-ai-send-btn"
-                        data-danger="true"
-                        onClick={handleStop}
-                      >
-                        {isVi ? 'Dừng' : 'Stop'}
-                      </button>
-                    ) : (
-                      <button
-                        type="button"
-                        className="ftc-ai-send-btn"
-                        disabled={!input.trim()}
-                        onClick={() => void handleSend()}
-                      >
-                        {isVi ? 'Gửi' : 'Send'}
-                      </button>
-                    )}
-                  </div>
+                  <AiPromptComposer
+                    value={input}
+                    onChange={setInput}
+                    onSubmit={(finalPrompt) => void handleSend(finalPrompt)}
+                    onStop={handleStop}
+                    isGenerating={loading}
+                    placeholder={
+                      isVi
+                        ? 'Hỏi về luật FTC, Mecanum, PIDF, Portfolio, F3DN...'
+                        : 'Ask about FTC rules, Mecanum, PIDF, Portfolio, F3DN...'
+                    }
+                    isVi={isVi}
+                    models={composerModels}
+                    activeModelId={config.customModelId.trim() || config.modelId}
+                    activeFallbackLabel={activeBadgeText}
+                    onSelectModel={(modelId) => {
+                      setConfig((prev) => ({
+                        ...prev,
+                        modelId,
+                        customModelId: '',
+                      }));
+                      setConnStatus(null);
+                    }}
+                    onOpenModelsTab={() => setTab('models')}
+                  />
                   <div className="ftc-ai-composer__foot">
                     <span>
                       {isVi
@@ -1036,7 +1033,7 @@ export const FtcAiAssistant: React.FC = () => {
                         className="ftc-ai-mini-btn"
                         onClick={() => setTab('models')}
                       >
-                        {activeBadgeText}
+                        {isVi ? 'Cài đặt API' : 'API Setup'}
                       </button>
                       {messages.length > 0 && (
                         <button

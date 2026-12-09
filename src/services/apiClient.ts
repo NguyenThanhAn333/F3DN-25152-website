@@ -8,6 +8,7 @@ import type {
   ThreadSection,
 } from '../types';
 import type { GamesProgressState } from '../features/games/ftcDeckData';
+import type { AiChatMessage } from '../features/ai/types';
 
 const CLIENT_ID_KEY = 'f3dn_client_id_v1';
 
@@ -95,6 +96,11 @@ export const apiClient = {
   updateProfile: (payload: { displayName?: string; bio?: string }) =>
     requestJson<{ user: CommunityUser }>('/api/auth/profile', {
       method: 'PATCH',
+      body: JSON.stringify(payload),
+    }),
+  changePassword: (payload: { currentPassword: string; newPassword: string }) =>
+    requestJson<{ ok: boolean; user: CommunityUser }>('/api/auth/change-password', {
+      method: 'POST',
       body: JSON.stringify(payload),
     }),
   logout: () => requestJson<{ ok: boolean }>('/api/auth/logout', { method: 'POST' }),
@@ -200,4 +206,25 @@ export const apiClient = {
       method: 'PUT',
       body: JSON.stringify(progress),
     }),
+
+  // AI Bot History
+  getAiHistory: () => requestJson<{ messages: AiChatMessage[] }>('/api/ai/history'),
+  saveAiHistory: (messages: AiChatMessage[]) =>
+    requestJson<{ ok: boolean; count: number; messages: AiChatMessage[] }>('/api/ai/history', {
+      method: 'PUT',
+      body: JSON.stringify({ messages }),
+    }),
+  clearAiHistory: () => requestJson<{ ok: boolean }>('/api/ai/history', { method: 'DELETE' }),
+
+  // User Full History & Export
+  getUserHistory: () =>
+    requestJson<{
+      likedPosts: CommunityPost[];
+      bookmarkedPosts: CommunityPost[];
+      repostedPosts: CommunityPost[];
+      myPosts: CommunityPost[];
+      activity: Array<{ id: string; type: string; targetId?: string; summary: string; createdAt: string }>;
+      counts: { likes: number; bookmarks: number; reposts: number; posts: number; chat: number; aiMessages: number };
+    }>('/api/user/history'),
+  exportUserData: () => requestJson<Record<string, unknown>>('/api/user/export'),
 };

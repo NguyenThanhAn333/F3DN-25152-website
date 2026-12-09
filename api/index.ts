@@ -430,6 +430,66 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
     );
   }
 
+  if (path === '/api/auth/change-password' && method === 'POST') {
+    if (!session) {
+      return sendJson(res, 401, { error: 'Vui lòng đăng nhập để đổi mật khẩu.' });
+    }
+    const rl = checkRateLimit(`auth_pw:${ip}`, 10, 10 * 60 * 1000);
+    if (!rl.allowed) {
+      return sendJson(res, 429, { error: 'Bạn đã thử đổi mật khẩu quá nhiều lần. Vui lòng đợi vài phút.' });
+    }
+    const body = await parseBodyOrError(req, res);
+    if (!body) return;
+
+    const currentPassword = typeof body.currentPassword === 'string' ? body.currentPassword : '';
+    const newPassword = typeof body.newPassword === 'string' ? body.newPassword : '';
+
+    if (currentPassword.length < 4) {
+      return sendJson(res, 400, { field: 'currentPassword', error: 'Vui lòng nhập mật khẩu hiện tại.' });
+    }
+    if (newPassword.length < 8 || !/\d/.test(newPassword) || !/[^A-Za-z0-9\s]/.test(newPassword)) {
+      return sendJson(res, 400, {
+        field: 'newPassword',
+        error: 'Mật khẩu mới cần ít nhất 8 ký tự, gồm 1 chữ số và 1 ký tự đặc biệt.',
+      });
+    }
+    if (newPassword === currentPassword) {
+      return sendJson(res, 400, {
+        field: 'newPassword',
+        error: 'Mật khẩu mới phải khác mật khẩu hiện tại.',
+      });
+    }
+
+    const result = await mutateDb<{ error?: string; field?: string; user?: DbUser }>((db) => {
+      const user = db.users.find((u) => u.id === session.id || u.username === session.username);
+      if (!user) {
+        return { error: 'Tài khoản này chưa có mật khẩu trên máy chủ (hoặc đăng nhập nhanh).' };
+      }
+      if (!verifyPassword(currentPassword, user.passwordHash, user.passwordSalt)) {
+        return { field: 'currentPassword', error: 'Mật khẩu hiện tại không chính xác.' };
+      }
+      const { hash, salt } = hashPassword(newPassword);
+      user.passwordHash = hash;
+      user.passwordSalt = salt;
+      user.updatedAt = new Date().toISOString();
+      return { user };
+    });
+
+    if (result.error || !result.user) {
+      const status = result.field === 'currentPassword' ? 401 : 404;
+      return sendJson(res, status, { field: result.field, error: result.error || 'Không thể đổi mật khẩu.' });
+    }
+
+    const publicUser = toPublicUser(result.user);
+    const token = createSessionToken(publicUser);
+    return sendJson(
+      res,
+      200,
+      { ok: true, user: publicUser },
+      { 'Set-Cookie': buildSessionCookieHeader(token) }
+    );
+  }
+
   if (path === '/api/auth/logout' && method === 'POST') {
     return sendJson(
       res,

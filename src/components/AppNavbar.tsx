@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { ASSET_BASE } from '../data/content';
+import { ApiError, apiClient } from '../services/apiClient';
 import { useAppStore } from '../store/appStore';
 import { TactileSearchBar } from './TactileSearchBar';
 
@@ -21,6 +22,15 @@ export const AppNavbar: React.FC = () => {
   } = useAppStore();
   const [langOpen, setLangOpen] = useState(false);
   const [accountOpen, setAccountOpen] = useState(false);
+  const [helpOpen, setHelpOpen] = useState(false);
+  const [helpTab, setHelpTab] = useState<'security' | 'guide'>('security');
+  const [curPw, setCurPw] = useState('');
+  const [newPw, setNewPw] = useState('');
+  const [confirmPw, setConfirmPw] = useState('');
+  const [showPw, setShowPw] = useState(false);
+  const [pwError, setPwError] = useState('');
+  const [pwSaving, setPwSaving] = useState(false);
+  const [openHelpIdx, setOpenHelpIdx] = useState<number | null>(0);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsName, setSettingsName] = useState('');
   const [settingsBio, setSettingsBio] = useState('');
@@ -360,8 +370,13 @@ export const AppNavbar: React.FC = () => {
                   tabIndex={-1}
                   style={{ ['--i' as string]: 2 }}
                   onClick={() => {
-                    closeAccount(true);
-                    navigate('home', 'faq');
+                    closeAccount(false);
+                    setHelpTab('security');
+                    setPwError('');
+                    setCurPw('');
+                    setNewPw('');
+                    setConfirmPw('');
+                    setHelpOpen(true);
                   }}
                 >
                   <svg viewBox="0 0 18 18" aria-hidden="true">
@@ -449,6 +464,429 @@ export const AppNavbar: React.FC = () => {
 
       {/* Scroll Progress Hairline */}
       <span ref={progressBarRef} className="f3-header-pg" aria-hidden="true" />
+
+      {helpOpen &&
+        user &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            className="fixed inset-0 z-[95] grid place-items-center p-4"
+            style={{ background: 'rgba(2, 12, 30, 0.72)', backdropFilter: 'blur(6px)' }}
+            onClick={() => setHelpOpen(false)}
+          >
+            <div
+              role="dialog"
+              aria-modal="true"
+              aria-label={isVi ? 'Trợ giúp & Bảo mật tài khoản' : 'Account Help & Security'}
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-[500px] rounded-3xl border overflow-hidden"
+              style={{
+                background: 'var(--bg-raised)',
+                borderColor: 'var(--line-strong)',
+                boxShadow: '0 28px 64px -20px rgba(0, 0, 0, 0.75)',
+              }}
+            >
+              {/* Modal Header */}
+              <div
+                className="flex items-center justify-between px-5 py-4 border-b"
+                style={{ borderColor: 'var(--line)' }}
+              >
+                <div>
+                  <p className="f3-eyebrow text-[10px]">
+                    {isVi ? 'TÀI KHOẢN & BẢO MẬT' : 'ACCOUNT & SECURITY'}
+                  </p>
+                  <h2 className="f3-display text-2xl" style={{ color: 'var(--fg)' }}>
+                    {isVi ? 'Trợ giúp tài khoản' : 'Account Help'}
+                  </h2>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setHelpOpen(false)}
+                  aria-label={isVi ? 'Đóng' : 'Close'}
+                  className="w-8 h-8 rounded-full border grid place-items-center text-sm cursor-pointer"
+                  style={{
+                    background: 'transparent',
+                    borderColor: 'var(--line-strong)',
+                    color: 'var(--fg-muted)',
+                  }}
+                >
+                  ✕
+                </button>
+              </div>
+
+              {/* Tab Switcher */}
+              <div
+                className="grid grid-cols-2 gap-2 px-5 pt-4 pb-2"
+                role="tablist"
+                aria-label={isVi ? 'Mục trợ giúp tài khoản' : 'Account help tabs'}
+              >
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={helpTab === 'security'}
+                  onClick={() => setHelpTab('security')}
+                  className="py-2 px-3 rounded-xl text-xs font-semibold border cursor-pointer transition"
+                  style={{
+                    background: helpTab === 'security' ? 'var(--fg)' : 'transparent',
+                    color: helpTab === 'security' ? 'var(--bg)' : 'var(--fg-muted)',
+                    borderColor: helpTab === 'security' ? 'var(--fg)' : 'var(--line-strong)',
+                  }}
+                >
+                  🔐 {isVi ? 'Bảo mật & Đổi mật khẩu' : 'Security & Password'}
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={helpTab === 'guide'}
+                  onClick={() => setHelpTab('guide')}
+                  className="py-2 px-3 rounded-xl text-xs font-semibold border cursor-pointer transition"
+                  style={{
+                    background: helpTab === 'guide' ? 'var(--fg)' : 'transparent',
+                    color: helpTab === 'guide' ? 'var(--bg)' : 'var(--fg-muted)',
+                    borderColor: helpTab === 'guide' ? 'var(--fg)' : 'var(--line-strong)',
+                  }}
+                >
+                  🛟 {isVi ? 'Hướng dẫn & Hỗ trợ' : 'Guides & Support'}
+                </button>
+              </div>
+
+              <div className="p-5 space-y-4 max-h-[72vh] overflow-y-auto">
+                {helpTab === 'security' ? (
+                  <>
+                    {/* Account Security Status Card */}
+                    <div
+                      className="rounded-2xl p-3.5 border space-y-2 text-xs"
+                      style={{
+                        background: 'var(--bg)',
+                        borderColor: 'var(--line-strong)',
+                      }}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-semibold" style={{ color: 'var(--fg)' }}>
+                          {user.displayName} (@{user.username})
+                        </span>
+                        <span
+                          className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full font-mono text-[10px] border"
+                          style={{
+                            background: 'var(--accent-soft)',
+                            borderColor: 'var(--line-strong)',
+                            color: 'var(--fg)',
+                          }}
+                        >
+                          <span className="w-1.5 h-1.5 rounded-full" style={{ background: 'var(--green)' }} />
+                          {user.role === 'admin'
+                            ? 'Admin F3DN'
+                            : user.role === 'guest'
+                              ? isVi
+                                ? 'Tài khoản nhanh'
+                                : 'Quick guest'
+                              : isVi
+                                ? 'Thành viên'
+                                : 'Member'}
+                        </span>
+                      </div>
+                      <div className="flex flex-wrap items-center justify-between gap-2" style={{ color: 'var(--fg-faint)' }}>
+                        <span>{user.email || (isVi ? 'Chưa liên kết email' : 'No email linked')}</span>
+                        <span className="font-mono text-[10px]">
+                          {isVi ? 'Phiên bảo mật HttpOnly' : 'HttpOnly session active'}
+                        </span>
+                      </div>
+                    </div>
+
+                    {/* Change Password Form */}
+                    <form
+                      className="space-y-3"
+                      onSubmit={async (e) => {
+                        e.preventDefault();
+                        setPwError('');
+                        if (!curPw) {
+                          setPwError(isVi ? 'Vui lòng nhập mật khẩu hiện tại.' : 'Please enter your current password.');
+                          return;
+                        }
+                        if (newPw.length < 8 || !/\d/.test(newPw) || !/[^A-Za-z0-9\s]/.test(newPw)) {
+                          setPwError(
+                            isVi
+                              ? 'Mật khẩu mới cần ít nhất 8 ký tự, gồm 1 chữ số và 1 ký tự đặc biệt.'
+                              : 'New password must be 8+ chars with 1 digit and 1 special character.'
+                          );
+                          return;
+                        }
+                        if (newPw !== confirmPw) {
+                          setPwError(
+                            isVi ? 'Mật khẩu xác nhận không khớp.' : 'Confirmation password does not match.'
+                          );
+                          return;
+                        }
+                        setPwSaving(true);
+                        try {
+                          await apiClient.changePassword({
+                            currentPassword: curPw,
+                            newPassword: newPw,
+                          });
+                          setCurPw('');
+                          setNewPw('');
+                          setConfirmPw('');
+                          pushToast({
+                            title: isVi ? 'Đổi mật khẩu thành công!' : 'Password updated!',
+                            message: isVi
+                              ? 'Phiên đăng nhập bảo mật của bạn đã được làm mới.'
+                              : 'Your secure session has been refreshed.',
+                            type: 'success',
+                          });
+                        } catch (err) {
+                          if (err instanceof ApiError) {
+                            setPwError(err.message);
+                          } else {
+                            setPwError(
+                              isVi
+                                ? 'Không thể kết nối máy chủ để đổi mật khẩu.'
+                                : 'Unable to reach server to change password.'
+                            );
+                          }
+                        } finally {
+                          setPwSaving(false);
+                        }
+                      }}
+                    >
+                      <div className="flex items-center justify-between">
+                        <h3 className="text-sm font-bold" style={{ color: 'var(--fg)' }}>
+                          {isVi ? 'Đổi mật khẩu' : 'Change password'}
+                        </h3>
+                        <button
+                          type="button"
+                          onClick={() => setShowPw((v) => !v)}
+                          className="border-0 bg-transparent p-0 text-xs font-mono cursor-pointer underline underline-offset-4"
+                          style={{ color: 'var(--accent)' }}
+                        >
+                          {showPw ? (isVi ? 'Ẩn mật khẩu' : 'Hide') : isVi ? 'Hiện mật khẩu' : 'Show'}
+                        </button>
+                      </div>
+
+                      <div className="space-y-1.5">
+                        <label
+                          htmlFor="f3-pw-cur"
+                          className="block text-xs font-semibold"
+                          style={{ color: 'var(--fg-muted)' }}
+                        >
+                          {isVi ? 'Mật khẩu hiện tại' : 'Current password'}
+                        </label>
+                        <input
+                          id="f3-pw-cur"
+                          type={showPw ? 'text' : 'password'}
+                          value={curPw}
+                          onChange={(e) => setCurPw(e.target.value)}
+                          autoComplete="current-password"
+                          placeholder="••••••••"
+                          className="w-full px-3.5 py-2 rounded-xl border text-sm outline-none"
+                          style={{
+                            background: 'var(--bg)',
+                            borderColor: 'var(--line-strong)',
+                            color: 'var(--fg)',
+                          }}
+                        />
+                      </div>
+
+                      <div className="space-y-1.5">
+                        <label
+                          htmlFor="f3-pw-new"
+                          className="block text-xs font-semibold"
+                          style={{ color: 'var(--fg-muted)' }}
+                        >
+                          {isVi ? 'Mật khẩu mới' : 'New password'}
+                        </label>
+                        <input
+                          id="f3-pw-new"
+                          type={showPw ? 'text' : 'password'}
+                          value={newPw}
+                          onChange={(e) => setNewPw(e.target.value)}
+                          autoComplete="new-password"
+                          placeholder={isVi ? 'Ít nhất 8 ký tự, có số & ký tự đặc biệt' : '8+ chars, 1 digit & 1 symbol'}
+                          className="w-full px-3.5 py-2 rounded-xl border text-sm outline-none"
+                          style={{
+                            background: 'var(--bg)',
+                            borderColor: 'var(--line-strong)',
+                            color: 'var(--fg)',
+                          }}
+                        />
+                      </div>
+
+                      <div className="space-y-1.5">
+                        <label
+                          htmlFor="f3-pw-confirm"
+                          className="block text-xs font-semibold"
+                          style={{ color: 'var(--fg-muted)' }}
+                        >
+                          {isVi ? 'Xác nhận mật khẩu mới' : 'Confirm new password'}
+                        </label>
+                        <input
+                          id="f3-pw-confirm"
+                          type={showPw ? 'text' : 'password'}
+                          value={confirmPw}
+                          onChange={(e) => setConfirmPw(e.target.value)}
+                          autoComplete="new-password"
+                          placeholder={isVi ? 'Nhập lại mật khẩu mới' : 'Re-enter new password'}
+                          className="w-full px-3.5 py-2 rounded-xl border text-sm outline-none"
+                          style={{
+                            background: 'var(--bg)',
+                            borderColor: 'var(--line-strong)',
+                            color: 'var(--fg)',
+                          }}
+                        />
+                      </div>
+
+                      {/* Live Password Checklist */}
+                      <div className="flex flex-wrap gap-2 pt-0.5 text-[11px] font-mono">
+                        <span style={{ color: newPw.length >= 8 ? 'var(--green)' : 'var(--fg-faint)' }}>
+                          {newPw.length >= 8 ? '✓' : '○'} ≥8 {isVi ? 'ký tự' : 'chars'}
+                        </span>
+                        <span style={{ color: /\d/.test(newPw) ? 'var(--green)' : 'var(--fg-faint)' }}>
+                          {/\d/.test(newPw) ? '✓' : '○'} {isVi ? 'Có chữ số' : '1 digit'}
+                        </span>
+                        <span style={{ color: /[^A-Za-z0-9\s]/.test(newPw) ? 'var(--green)' : 'var(--fg-faint)' }}>
+                          {/[^A-Za-z0-9\s]/.test(newPw) ? '✓' : '○'} {isVi ? 'Ký tự đặc biệt' : '1 symbol'}
+                        </span>
+                        <span style={{ color: confirmPw && newPw === confirmPw ? 'var(--green)' : 'var(--fg-faint)' }}>
+                          {confirmPw && newPw === confirmPw ? '✓' : '○'} {isVi ? 'Khớp xác nhận' : 'Matches'}
+                        </span>
+                      </div>
+
+                      {pwError && (
+                        <p className="text-xs font-medium" style={{ color: '#f87171' }} role="alert">
+                          {pwError}
+                        </p>
+                      )}
+
+                      <div className="flex items-center justify-between gap-2 pt-2">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setHelpOpen(false);
+                            signOut();
+                            pushToast({
+                              title: isVi ? 'Đã đăng xuất khỏi phiên hiện tại' : 'Signed out of this session',
+                              type: 'info',
+                            });
+                          }}
+                          className="text-xs font-semibold border-0 bg-transparent p-0 cursor-pointer hover:underline"
+                          style={{ color: '#f87171' }}
+                        >
+                          {isVi ? 'Đăng xuất phiên này' : 'Sign out this session'}
+                        </button>
+                        <button
+                          type="submit"
+                          disabled={pwSaving}
+                          className="f3-btn f3-btn-primary text-xs py-2 px-4 disabled:opacity-50"
+                        >
+                          {pwSaving
+                            ? isVi
+                              ? 'Đang cập nhật...'
+                              : 'Updating...'
+                            : isVi
+                              ? 'Cập nhật mật khẩu'
+                              : 'Update password'}
+                        </button>
+                      </div>
+                    </form>
+                  </>
+                ) : (
+                  <div className="space-y-3">
+                    {(isVi
+                      ? [
+                          {
+                            q: 'Quên mật khẩu hoặc không đăng nhập được?',
+                            a: 'Nếu bạn quên mật khẩu tài khoản thành viên F3DN, hãy gửi email từ địa chỉ đã đăng ký tới f3dn43.25152@gmail.com kèm @username để Admin hỗ trợ đặt lại mật khẩu an toàn.',
+                          },
+                          {
+                            q: 'Tài khoản đăng nhập nhanh / Google có đổi mật khẩu được không?',
+                            a: 'Mật khẩu chỉ áp dụng cho tài khoản đăng ký bằng Email & Mật khẩu trên máy chủ F3DN. Với tài khoản Google/nhanh, bạn nên quản lý bảo mật trực tiếp qua Google hoặc đăng ký tài khoản thành viên chính thức.',
+                          },
+                          {
+                            q: 'Cách bảo vệ tài khoản khi dùng máy tính chung',
+                            a: 'Luôn nhấn "Đăng xuất" sau khi sử dụng tại phòng lab hoặc máy tính công cộng, đặt mật khẩu có ít nhất 8 ký tự gồm chữ số và ký tự đặc biệt, và không chia sẻ Admin Key F3DN.',
+                          },
+                          {
+                            q: 'Đổi tên hiển thị, tiểu sử hoặc yêu cầu xóa tài khoản',
+                            a: 'Bạn có thể cập nhật tên hiển thị & tiểu sử ngay trong mục Cài đặt. Nếu cần xóa hoàn toàn tài khoản & dữ liệu bài viết, hãy liên hệ Admin qua email chính thức của đội.',
+                          },
+                        ]
+                      : [
+                          {
+                            q: 'Forgot your password or locked out?',
+                            a: 'Email f3dn43.25152@gmail.com from your registered address with your @username so an F3DN Admin can safely reset your access.',
+                          },
+                          {
+                            q: 'Can quick/Google accounts change passwords here?',
+                            a: 'Password changes apply to accounts registered with Email & Password on the F3DN backend. For Google/quick sessions, manage security directly in Google or register a member account.',
+                          },
+                          {
+                            q: 'Keeping your account safe on shared lab computers',
+                            a: 'Always click Log out after using a shared PC, use an 8+ character password with digits and symbols, and never share the F3DN Admin Key.',
+                          },
+                          {
+                            q: 'Updating profile info or requesting account deletion',
+                            a: 'You can edit your display name and bio anytime in Settings. For full account and data deletion, contact the team Admin email below.',
+                          },
+                        ]
+                    ).map((item, idx) => {
+                      const open = openHelpIdx === idx;
+                      return (
+                        <div
+                          key={item.q}
+                          className="rounded-2xl border overflow-hidden"
+                          style={{ background: 'var(--bg)', borderColor: 'var(--line-strong)' }}
+                        >
+                          <button
+                            type="button"
+                            onClick={() => setOpenHelpIdx(open ? null : idx)}
+                            className="w-full flex items-center justify-between gap-3 px-4 py-3 text-left text-xs sm:text-sm font-semibold border-0 bg-transparent cursor-pointer"
+                            style={{ color: 'var(--fg)' }}
+                          >
+                            <span>{item.q}</span>
+                            <span className="font-mono text-xs shrink-0" style={{ color: 'var(--accent)' }}>
+                              {open ? '−' : '+'}
+                            </span>
+                          </button>
+                          {open && (
+                            <div
+                              className="px-4 pb-3.5 text-xs leading-relaxed border-t pt-2.5"
+                              style={{ borderColor: 'var(--line)', color: 'var(--fg-muted)' }}
+                            >
+                              {item.a}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+
+                    <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setHelpOpen(false);
+                          setSettingsName(user.displayName);
+                          setSettingsBio(
+                            user.bio || 'FPT 3 Da Nang · FTC Team #25152 — Robotics, STEM & Innovation'
+                          );
+                          setSettingsOpen(true);
+                        }}
+                        className="f3-btn f3-btn-line text-xs py-2 px-3.5"
+                      >
+                        ⚙️ {isVi ? 'Mở Cài đặt hồ sơ' : 'Open Settings'}
+                      </button>
+                      <a
+                        href="mailto:f3dn43.25152@gmail.com?subject=%5BF3DN%20Account%20Help%5D%20H%E1%BB%97%20tr%E1%BB%A3%20t%C3%A0i%20kho%E1%BA%A3n"
+                        className="f3-btn f3-btn-primary text-xs py-2 px-3.5"
+                      >
+                        ✉ {isVi ? 'Liên hệ Admin F3DN' : 'Email F3DN Admin'}
+                      </a>
+                    </div>
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>,
+          document.body
+        )}
 
       {settingsOpen &&
         user &&

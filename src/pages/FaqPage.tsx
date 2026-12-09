@@ -2,6 +2,7 @@ import React, { useRef, useState } from 'react';
 import { useAppStore } from '../store/appStore';
 import { Reveal } from '../ui/Reveal';
 import { QuickAiPromptCard } from '../ui/QuickAiPromptCard';
+import { LiquidGlassButton } from '../ui/LiquidGlassButton';
 
 export const FaqPage: React.FC = () => {
   const { content, lang, navigate } = useAppStore();
@@ -111,19 +112,12 @@ export const FaqPage: React.FC = () => {
                   ? 'Không gian trao đổi của cộng đồng robotics FPT 3 Da Nang tích hợp kiểm duyệt AI, đồng bộ thời gian thực và kết nối trực tiếp cùng đội tuyển FTC #25152.'
                   : 'The FPT 3 Da Nang robotics community hub featuring AI moderation, real-time sync, and direct Q&A with FTC Team #25152.'}
               </p>
-              <div className="pt-1 flex flex-wrap items-center gap-3">
-                <button
-                  type="button"
-                  onClick={() => navigate('community')}
-                  className="inline-flex items-center justify-center rounded-full px-6 py-2.5 text-sm font-semibold border-0 cursor-pointer transition hover:brightness-110 active:scale-95"
-                  style={{
-                    background: 'var(--accent)',
-                    color: 'var(--fg-inverse)',
-                    boxShadow: '0 10px 26px -10px var(--accent)',
-                  }}
-                >
-                  {isVi ? 'Mở Cộng đồng F3DN' : 'Open F3DN Community'}
-                </button>
+              <div className="pt-1">
+                <LiquidGlassButton
+                  label={isVi ? 'Mở Cộng đồng F3DN' : 'Open F3DN Community'}
+                  doneLabel={isVi ? 'Đang mở!' : 'Opening!'}
+                  onAction={() => navigate('community')}
+                />
               </div>
             </aside>
           </Reveal>

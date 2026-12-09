@@ -15,14 +15,7 @@ export interface AiPromptComposerProps {
   isVi: boolean;
   models: ComposerModelOption[];
   activeModelId: string;
-  activeFallbackLabel: string;
   onSelectModel: (modelId: string) => void;
-  onOpenModelsTab: () => void;
-}
-
-interface AttachedFile {
-  name: string;
-  content: string;
 }
 
 const LINE_HEIGHT = 22;
@@ -38,29 +31,23 @@ export const AiPromptComposer: React.FC<AiPromptComposerProps> = ({
   isVi,
   models,
   activeModelId,
-  activeFallbackLabel,
   onSelectModel,
-  onOpenModelsTab,
 }) => {
   const rootRef = useRef<HTMLDivElement | null>(null);
   const boxRef = useRef<HTMLDivElement | null>(null);
   const taRef = useRef<HTMLTextAreaElement | null>(null);
   const sendRef = useRef<HTMLButtonElement | null>(null);
   const mvRef = useRef<HTMLSpanElement | null>(null);
-  const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const prevReadyRef = useRef(false);
   const prevGenRef = useRef(isGenerating);
   const prevLabelRef = useRef<string>('');
 
-  const [attachedFile, setAttachedFile] = useState<AttachedFile | null>(null);
   const [liveText, setLiveText] = useState('');
 
   const activeIdx = models.findIndex((m) => m.modelId === activeModelId);
   const resolvedLabel =
-    activeIdx >= 0
-      ? models[activeIdx].label
-      : models[0]?.label || activeFallbackLabel;
+    activeIdx >= 0 ? models[activeIdx].label : models[0]?.label || 'GPT-6 Fast';
 
   const isReducedMotion = () =>
     typeof window !== 'undefined' &&
@@ -129,14 +116,12 @@ export const AiPromptComposer: React.FC<AiPromptComposerProps> = ({
     }
   }, []);
 
-  // Re-measure textarea height when value changes
   useEffect(() => {
     grow();
   }, [value, grow]);
 
-  const canSend = Boolean(value.trim() || attachedFile);
+  const canSend = Boolean(value.trim());
 
-  // Micro-bounce send button when transitioning from empty -> ready
   useEffect(() => {
     if (canSend && !prevReadyRef.current && !isGenerating) {
       bump(0.86);
@@ -144,7 +129,6 @@ export const AiPromptComposer: React.FC<AiPromptComposerProps> = ({
     prevReadyRef.current = canSend;
   }, [canSend, isGenerating, bump]);
 
-  // Micro-bounce and live status when generation finishes
   useEffect(() => {
     if (prevGenRef.current && !isGenerating) {
       bump(0.9);
@@ -155,7 +139,6 @@ export const AiPromptComposer: React.FC<AiPromptComposerProps> = ({
     prevGenRef.current = isGenerating;
   }, [isGenerating, isVi, bump]);
 
-  // Lucian #452 vertical rolling model switcher + animated width
   const fitModelWidth = useCallback((el?: HTMLElement | null) => {
     const mv = mvRef.current;
     if (!mv) return;
@@ -206,30 +189,11 @@ export const AiPromptComposer: React.FC<AiPromptComposerProps> = ({
   }, [resolvedLabel, fitModelWidth]);
 
   const handleModelPillClick = () => {
-    if (models.length <= 1) {
-      onOpenModelsTab();
-      return;
-    }
+    if (models.length <= 1) return;
     const nextIdx = (activeIdx >= 0 ? activeIdx + 1 : 0) % models.length;
     const next = models[nextIdx];
     onSelectModel(next.modelId);
-    setLiveText(`${isVi ? 'Model: ' : 'Model: '}${next.label}`);
-  };
-
-  const handleAttachFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    e.target.value = '';
-    if (!file) return;
-    try {
-      const text = await file.text();
-      setAttachedFile({
-        name: file.name,
-        content: text.slice(0, 8000),
-      });
-      taRef.current?.focus({ preventScroll: true });
-    } catch {
-      // Ignore unreadable file
-    }
+    setLiveText(`Model: ${next.label}`);
   };
 
   const handleTriggerSubmit = () => {
@@ -239,32 +203,13 @@ export const AiPromptComposer: React.FC<AiPromptComposerProps> = ({
       onStop();
       return;
     }
-    if (!canSend) return;
+    const trimmed = value.trim();
+    if (!trimmed) return;
 
-    const rawInput = value.trim();
-    const ext = attachedFile?.name.split('.').pop()?.toLowerCase() || '';
-    const langTag =
-      ext === 'java' || ext === 'kt' || ext === 'json' || ext === 'xml' || ext === 'md'
-        ? ext
-        : '';
-
-    let finalPrompt = rawInput;
-    if (attachedFile) {
-      const lead =
-        rawInput ||
-        (isVi
-          ? `Hãy phân tích tệp đính kèm \`${attachedFile.name}\`:`
-          : `Please analyze the attached file \`${attachedFile.name}\`:`);
-      finalPrompt = `${lead}\n\n\`\`\`${langTag}\n// File: ${attachedFile.name}\n${attachedFile.content}\n\`\`\``;
-    }
-
-    if (rawInput) {
-      fly(rawInput);
-    }
-    setAttachedFile(null);
+    fly(trimmed);
     onChange('');
     bump(0.82);
-    onSubmit(finalPrompt);
+    onSubmit(trimmed);
   };
 
   return (
@@ -280,22 +225,6 @@ export const AiPromptComposer: React.FC<AiPromptComposerProps> = ({
         }}
       >
         <i className="f3-u452-glow" aria-hidden="true" />
-
-        {attachedFile && (
-          <div className="f3-u452-file">
-            <span className="f3-u452-file__name" title={attachedFile.name}>
-              {attachedFile.name}
-            </span>
-            <button
-              type="button"
-              className="f3-u452-file__rm"
-              aria-label={isVi ? 'Bỏ tệp đính kèm' : 'Remove attachment'}
-              onClick={() => setAttachedFile(null)}
-            >
-              ×
-            </button>
-          </div>
-        )}
 
         <textarea
           ref={taRef}
@@ -318,40 +247,12 @@ export const AiPromptComposer: React.FC<AiPromptComposerProps> = ({
           }}
         />
 
-        <input
-          ref={fileInputRef}
-          type="file"
-          accept=".java,.kt,.txt,.md,.json,.csv,.xml,.gradle"
-          hidden
-          onChange={(e) => void handleAttachFile(e)}
-        />
-
         <div className="f3-u452-bar">
-          <button
-            type="button"
-            className="f3-u452-add"
-            aria-label={isVi ? 'Đính kèm file code / ghi chú' : 'Attach code or notes file'}
-            title={isVi ? 'Đính kèm file (.java, .kt, .txt, .md, .json)' : 'Attach file (.java, .kt, .txt, .md, .json)'}
-            onClick={() => fileInputRef.current?.click()}
-          >
-            <svg viewBox="0 0 24 24" aria-hidden="true">
-              <path d="M12 5v14M5 12h14" />
-            </svg>
-          </button>
-
           <button
             type="button"
             className="f3-u452-md"
             aria-label={`Model: ${resolvedLabel}`}
-            title={
-              models.length > 1
-                ? isVi
-                  ? 'Bấm để đổi nhanh model AI'
-                  : 'Click to cycle AI model'
-                : isVi
-                  ? 'Mở cài đặt Models & API'
-                  : 'Open Models & API settings'
-            }
+            title={isVi ? 'Bấm để đổi model miễn phí' : 'Click to switch free model'}
             onClick={handleModelPillClick}
           >
             <span ref={mvRef} className="f3-u452-mv" />

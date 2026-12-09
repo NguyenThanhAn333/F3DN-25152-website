@@ -1,11 +1,11 @@
 import { CONTENT } from '../../data/content';
 import { FTC_CARDS } from '../games/ftcDeckData';
 import type { Language } from '../../types';
-import type { KnowledgeDoc, RagMatch, TrainingCategory, TrainingEntry } from './types';
+import type { KnowledgeCategory, KnowledgeDoc, RagMatch } from './types';
 
 interface PlaybookItem {
   id: string;
-  category: TrainingCategory;
+  category: KnowledgeCategory;
   tags: string[];
   title: Record<Language, string>;
   content: Record<Language, string>;
@@ -206,6 +206,119 @@ const FTC_PLAYBOOK: PlaybookItem[] = [
         '- **Contact**: Email `f3dn43.25152@gmail.com` or reach out via the official Facebook, Instagram, YouTube, and TikTok links in the Contact section.',
     },
   },
+  {
+    id: 'pb-ftc-seasons',
+    category: 'rules',
+    tags: ['INTO THE DEEP', 'DECODE', '2024-2025', '2025-2026', 'Season', 'Scoring', 'Coopertition'],
+    title: {
+      Vietnamese: 'Mùa giải FTC: INTO THE DEEP (2024–2025) & DECODE (2025–2026)',
+      English: 'FTC Seasons: INTO THE DEEP (2024–2025) & DECODE (2025–2026)',
+    },
+    content: {
+      Vietnamese:
+        'Hai mùa giải FTC gần nhất mang tính chiến thuật cao và đề cao tốc độ chu kỳ (cycle time) cùng sự phối hợp liên minh:\n' +
+        '- **INTO THE DEEP (2024–2025)**: Chủ đề đại dương — robot thu thập **Sample** đặt vào rổ thấp/cao, kẹp **Specimen** treo lên thanh **Submersible Chamber**, và thực hiện leo xà **Ascent Level 1–3** trong Endgame.\n' +
+        '- **DECODE (2025–2026)**: Chủ đề khảo cổ học & giải mã hiện vật — nhấn mạnh khả năng phân loại/xử lý vật thể chính xác, tự hành linh hoạt bằng Vision/Odometry và tinh thần **Coopertition** giữa hai liên minh.\n' +
+        '- **Lưu ý**: Luật chi tiết và cách tính điểm có thể cập nhật trong các bản Competition Manual chính thức suốt mùa giải.',
+      English:
+        'Recent FIRST Tech Challenge seasons emphasize fast cycle times, reliable mechanisms, and alliance synergy:\n' +
+        '- **INTO THE DEEP (2024–2025)**: Ocean exploration — teams score **Samples** into baskets, clip **Specimens** onto the **Submersible Chamber**, and perform **Level 1–3 Ascents** during Endgame.\n' +
+        '- **DECODE (2025–2026)**: Archaeology & artifact decoding — focuses on precision object handling, Vision/Odometry-assisted Autonomous routines, and **Coopertition**.\n' +
+        '- **Note**: Always verify exact scoring values and penalties against the latest official FTC Competition Manual.',
+    },
+  },
+  {
+    id: 'pb-java-sdk',
+    category: 'programming',
+    tags: ['Java', 'SDK', 'LinearOpMode', 'TeleOp', 'DcMotorEx', 'Servo', 'Gamepad', 'Android Studio'],
+    title: {
+      Vietnamese: 'Cấu trúc lập trình Java FTC SDK (LinearOpMode, DcMotorEx, Gamepad)',
+      English: 'FTC Java SDK Fundamentals (LinearOpMode, DcMotorEx, Gamepad)',
+    },
+    content: {
+      Vietnamese:
+        'Khung code chuẩn cho một `@TeleOp` dùng `LinearOpMode` trong FTC SDK:\n' +
+        '```java\n' +
+        '@TeleOp(name = "F3DN TeleOp")\n' +
+        'public class F3dnTeleOp extends LinearOpMode {\n' +
+        '  @Override\n' +
+        '  public void runOpMode() {\n' +
+        '    DcMotorEx lift = hardwareMap.get(DcMotorEx.class, "lift");\n' +
+        '    lift.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.BRAKE);\n' +
+        '    waitForStart();\n' +
+        '    while (opModeIsActive()) {\n' +
+        '      // Điều khiển cơ cấu & cập nhật telemetry\n' +
+        '      telemetry.addData("Lift Pos", lift.getCurrentPosition());\n' +
+        '      telemetry.update();\n' +
+        '    }\n' +
+        '  }\n' +
+        '}\n' +
+        '```\n' +
+        'Mẹo hay: Dùng `gamepad1.crossWasPressed()` (hoặc so sánh trạng thái nút trước/sau) để bật tắt kẹp servo không bị nhấp nháy, và dùng `DcMotorEx` để đọc vận tốc/vị trí chính xác hơn.',
+      English:
+        'Standard `@TeleOp` template using `LinearOpMode` in the FTC Java SDK:\n' +
+        '```java\n' +
+        '@TeleOp(name = "F3DN TeleOp")\n' +
+        'public class F3dnTeleOp extends LinearOpMode {\n' +
+        '  @Override\n' +
+        '  public void runOpMode() {\n' +
+        '    DcMotorEx lift = hardwareMap.get(DcMotorEx.class, "lift");\n' +
+        '    lift.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.BRAKE);\n' +
+        '    waitForStart();\n' +
+        '    while (opModeIsActive()) {\n' +
+        '      telemetry.addData("Lift Pos", lift.getCurrentPosition());\n' +
+        '      telemetry.update();\n' +
+        '    }\n' +
+        '  }\n' +
+        '}\n' +
+        '```\n' +
+        'Tip: Use edge-detection (`wasPressed` or previous-button state) for clean servo toggles, and prefer `DcMotorEx` for velocity/position control.',
+    },
+  },
+  {
+    id: 'pb-mechanisms-cad',
+    category: 'hardware',
+    tags: ['CAD', 'goBILDA', 'REV', 'Linear Slides', 'Intake', 'V4B', 'Claw', 'Mechanical'],
+    title: {
+      Vietnamese: 'Thiết kế cơ khí FTC: Khung gầm, Ray trượt (Linear Slides), Intake & Virtual 4-Bar',
+      English: 'FTC Mechanical Design: Chassis, Linear Slides, Intake & Virtual 4-Bar',
+    },
+    content: {
+      Vietnamese:
+        'Các cụm cơ khí hiệu quả và phổ biến nhất trong FTC hiện đại:\n' +
+        '- **Khung gầm (Drivetrain)**: Khung **goBILDA Strafer** hoặc tấm nhôm **CNC Custom** đi kèm bánh Mecanum 96mm và động cơ 312 RPM / 435 RPM (tỉ số truyền cân bằng giữa tốc độ và mô-men xoắn).\n' +
+        '- **Ray trượt (Linear Slides)**: Dùng Misumi SAR2/SAR3 hoặc goBILDA Viper Slides. Kiểu đi dây **Continuous Rigging** cho lực đều và mượt; kiểu **Cascade Rigging** cho tốc độ vươn nhanh hơn.\n' +
+        '- **Intake & Outtake**: Kết hợp **Active Roller Intake** (hút nhanh không cần căn chuẩn từng milimet) với **Claw / Virtual 4-Bar (V4B)** giúp giữ góc kẹp ổn định và rút ngắn thời gian mỗi chu kỳ ghi điểm.',
+      English:
+        'High-performing FTC mechanical architectures:\n' +
+        '- **Drivetrain**: **goBILDA Strafer** or custom CNC aluminum plates with 96mm Mecanum wheels powered by 312 RPM or 435 RPM motors for an ideal speed/torque balance.\n' +
+        '- **Linear Slides**: Misumi SAR2/SAR3 or goBILDA Viper Slides. **Continuous rigging** gives smooth uniform load; **cascade rigging** extends faster with higher torque demand.\n' +
+        '- **Intake & Outtake**: Pair an **active roller intake** (high driver forgiveness) with a **claw / Virtual 4-Bar (V4B)** deposit to minimize cycle times.',
+    },
+  },
+  {
+    id: 'pb-f3sim-website',
+    category: 'team',
+    tags: ['F3Sim', 'Simulator', 'Honor Gallery', 'Community', 'Website', '25152'],
+    title: {
+      Vietnamese: 'F3Sim 1.0 & Hệ sinh thái trên Website F3DN #25152',
+      English: 'F3Sim 1.0 & F3DN #25152 Website Ecosystem',
+    },
+    content: {
+      Vietnamese:
+        'Website chính thức của đội **F3DN #25152** tích hợp nhiều trải nghiệm tương tác dành cho cộng đồng Robotics:\n' +
+        '- **F3Sim 1.0 (`#games` / `https://sim.25152.vn/`)**: Trình mô phỏng sân đấu & vận hành robot trực tiếp ngay trên trình duyệt.\n' +
+        '- **3D Honor Gallery (`#/honor`)**: Không gian vinh danh các thành viên & mentor F3DN với hiệu ứng lật trang 3D.\n' +
+        '- **Kho Tư Liệu Thành Tích**: Hơn 90 hình ảnh hành trình thi đấu tại FTC Vietnam, ENJOY AI 2025 Global Final và FanRoC.\n' +
+        '- **Cộng đồng STEM (`#/community`) & Liên hệ (`#contact`)**: Nơi giao lưu, đặt câu hỏi và kết nối hợp tác qua `f3dn43.25152@gmail.com`.',
+      English:
+        'The official **Team F3DN #25152** website offers interactive Robotics tools and archives:\n' +
+        '- **F3Sim 1.0 (`#games` / `https://sim.25152.vn/`)**: Browser-based FTC robot simulation embedded directly on the site.\n' +
+        '- **3D Honor Gallery (`#/honor`)**: Interactive 3D showcase of F3DN members and mentors.\n' +
+        '- **Achievements Archive**: 90+ photos documenting FTC Vietnam, ENJOY AI 2025 Global Final, and FanRoC.\n' +
+        '- **STEM Community (`#/community`) & Contact (`#contact`)**: Connect and collaborate via `f3dn43.25152@gmail.com`.',
+    },
+  },
 ];
 
 const STOP_WORDS = new Set([
@@ -247,25 +360,10 @@ function buildBigrams(tokens: string[]): string[] {
   return bigrams;
 }
 
-export function buildKnowledgeCorpus(lang: Language, trainingEntries: TrainingEntry[]): KnowledgeDoc[] {
+export function buildKnowledgeCorpus(lang: Language): KnowledgeDoc[] {
   const docs: KnowledgeDoc[] = [];
 
-  // 1. User Self-Trained Knowledge (highest priority weight)
-  for (const entry of trainingEntries) {
-    docs.push({
-      id: entry.id,
-      title: entry.title,
-      content: entry.question && entry.question !== entry.title
-        ? `${entry.question}\n${entry.answer}`
-        : entry.answer,
-      category: entry.category,
-      tags: entry.tags,
-      origin: 'trained',
-      weight: 1.68,
-    });
-  }
-
-  // 2. Curated FTC Playbook
+  // 1. Pre-Trained Curated FTC & F3DN Playbook
   for (const item of FTC_PLAYBOOK) {
     docs.push({
       id: item.id,
@@ -274,11 +372,11 @@ export function buildKnowledgeCorpus(lang: Language, trainingEntries: TrainingEn
       category: item.category,
       tags: item.tags,
       origin: item.category === 'team' ? 'team' : 'playbook',
-      weight: 1.15,
+      weight: 1.2,
     });
   }
 
-  // 3. All 30 FTC Deck Cards (bilingual searchable!)
+  // 2. All 30 FTC Deck Cards (bilingual searchable)
   for (const card of FTC_CARDS) {
     const otherLang: Language = lang === 'Vietnamese' ? 'English' : 'Vietnamese';
     docs.push({
@@ -292,7 +390,7 @@ export function buildKnowledgeCorpus(lang: Language, trainingEntries: TrainingEn
     });
   }
 
-  // 4. Site FAQ items
+  // 3. Site FAQ items
   const faqItems = CONTENT[lang].faqPage.items;
   faqItems.forEach((item, idx) => {
     docs.push({
@@ -386,19 +484,11 @@ export function formatRagContextForPrompt(matches: RagMatch[], lang: Language): 
   if (matches.length === 0) return '';
   const header =
     lang === 'Vietnamese'
-      ? 'KIẾN THỨC NỀN & DỮ LIỆU TỰ TRAIN ĐƯỢC TRUY XUẤT (ưu tiên tuyệt đối các mục [TỰ TRAIN] nếu có):'
-      : 'RETRIEVED KNOWLEDGE & SELF-TRAINED DATA (strictly prioritize [USER TRAINED] entries when relevant):';
+      ? 'KIẾN THỨC NỀN FTC & F3DN ĐƯỢC TRUY XUẤT:'
+      : 'RETRIEVED FTC & F3DN KNOWLEDGE:';
 
   const body = matches
-    .map((m, i) => {
-      const badge =
-        m.doc.origin === 'trained'
-          ? lang === 'Vietnamese'
-            ? '[TỰ TRAIN]'
-            : '[USER TRAINED]'
-          : `[${m.doc.origin.toUpperCase()}]`;
-      return `${i + 1}. ${badge} ${m.doc.title}\n${m.doc.content}`;
-    })
+    .map((m, i) => `${i + 1}. ${m.doc.title}\n${m.doc.content}`)
     .join('\n\n');
 
   return `${header}\n\n${body}`;
@@ -407,77 +497,44 @@ export function formatRagContextForPrompt(matches: RagMatch[], lang: Language): 
 export function generateOfflineFtcAnswer(
   query: string,
   matches: RagMatch[],
-  lang: Language,
-  fallbackReason?: string
+  lang: Language
 ): string {
   const isVi = lang === 'Vietnamese';
   const greetingPattern = /^(hi|hello|hey|xin chao|chao|alo|yo|test)\b/i;
 
   if (greetingPattern.test(stripDiacritics(query)) && matches.length === 0) {
     return isVi
-      ? 'Xin chào! Mình là **F3DN FTC AI** — trợ lý hỏi đáp chuyên sâu về **FIRST Tech Challenge (FTC)** và đội **FPT 3 Da Nang #25152**.\n\n' +
+      ? 'Xin chào! Mình là **F3DN FTC AI** — trợ lý hỏi đáp về **FIRST Tech Challenge (FTC)** và đội **FPT 3 Da Nang #25152**.\n\n' +
           'Bạn có thể hỏi mình về:\n' +
           '- Luật thi đấu, cấu trúc trận 2:30, kiểm định robot (18×18×18", 42 lb)\n' +
-          '- Phần cứng: Control Hub, Expansion Hub, Mecanum, Odometry, chống ESD\n' +
-          '- Lập trình: Java OpMode, PID/PIDF, Road Runner / Pedro Pathing, AprilTags\n' +
-          '- Giải thưởng: Engineering Portfolio, Inspire Award, phỏng vấn Judges\n' +
-          '- Hoặc mở tab **Tự Train AI** để nạp thêm luật mùa giải & ghi chú riêng của đội!'
-      : 'Hello! I am **F3DN FTC AI** — your dedicated assistant for **FIRST Tech Challenge (FTC)** and **Team F3DN #25152**.\n\n' +
+          '- Phần cứng & cơ khí: Control Hub, Mecanum, Linear Slides, Odometry, chống ESD\n' +
+          '- Lập trình Java FTC: LinearOpMode, PID/PIDF, Road Runner / Pedro Pathing, AprilTags\n' +
+          '- Giải thưởng: Engineering Portfolio, Inspire Award, phỏng vấn Judges và thông tin đội F3DN #25152'
+      : 'Hello! I am **F3DN FTC AI** — your Q&A assistant for **FIRST Tech Challenge (FTC)** and **Team F3DN #25152**.\n\n' +
           'Ask me about:\n' +
           '- Match rules, 2:30 structure, Robot Inspection (18×18×18", 42 lb)\n' +
-          '- Hardware: Control Hub, Expansion Hub, Mecanum, Odometry, ESD wiring\n' +
-          '- Programming: Java OpMode, PID/PIDF, Road Runner / Pedro Pathing, AprilTags\n' +
-          '- Awards: Engineering Portfolio, Inspire Award, Judges Interview\n' +
-          '- Or open the **Self-Train AI** tab to teach me your team notes & season rules!';
+          '- Hardware & CAD: Control Hub, Mecanum, Linear Slides, Odometry, ESD wiring\n' +
+          '- FTC Java SDK: LinearOpMode, PID/PIDF, Road Runner / Pedro Pathing, AprilTags\n' +
+          '- Awards: Engineering Portfolio, Inspire Award, Judges Interview, and Team F3DN #25152';
   }
 
   if (matches.length === 0 || matches[0].score < 2.2) {
     return isVi
-      ? 'Hiện tại mình chưa tìm thấy kiến thức trùng khớp trực tiếp trong kho dữ liệu offline cho câu hỏi này.\n\n' +
-          '**Gợi ý nhanh:**\n' +
-          '1. Thử hỏi cụ thể hơn với từ khóa FTC như: `Mecanum`, `PIDF`, `Inspection`, `Inspire Award`, `AprilTags`, `Control Hub`, `F3DN`.\n' +
-          '2. Mở tab **Tự Train AI** để nạp kiến thức mới — ngay sau khi lưu, mình sẽ trả lời chính xác câu hỏi này ở cả chế độ Online lẫn Offline!\n' +
-          '3. Hoặc chọn model Online miễn phí (Pollinations / Gemini / OpenRouter / Groq) trong tab **Models & API**.'
-      : 'I could not find an exact offline knowledge match for that question yet.\n\n' +
-          '**Quick tips:**\n' +
-          '1. Try specific FTC keywords like `Mecanum`, `PIDF`, `Inspection`, `Inspire Award`, `AprilTags`, `Control Hub`, or `F3DN`.\n' +
-          '2. Open the **Self-Train AI** tab to add this knowledge — it immediately powers both Online and Offline answers!\n' +
-          '3. Or switch to a free online model (Pollinations / Gemini / OpenRouter / Groq) in the **Models & API** tab.';
+      ? 'Mình chưa rõ ý câu hỏi này lắm. Bạn hãy hỏi cụ thể hơn về các chủ đề FTC như `luật kiểm định`, `Mecanum`, `PIDF`, `Linear Slides`, `Pedro Pathing`, `AprilTags`, `Inspire Award`, `INTO THE DEEP / DECODE`, hoặc về đội `F3DN #25152` nhé!'
+      : 'Could you share a bit more detail? Feel free to ask about FTC topics like `Robot Inspection`, `Mecanum`, `PIDF`, `Linear Slides`, `Pedro Pathing`, `AprilTags`, `Inspire Award`, `INTO THE DEEP / DECODE`, or `Team F3DN #25152`!';
   }
 
   const top = matches[0];
   const secondary = matches.slice(1, 3).filter((m) => m.score >= top.score * 0.42);
-  const lines: string[] = [];
-
-  if (top.doc.origin === 'trained') {
-    lines.push(
-      isVi
-        ? `**Theo dữ liệu bạn đã Tự Train — ${top.doc.title}**`
-        : `**From Your Self-Trained Knowledge — ${top.doc.title}**`
-    );
-  } else {
-    lines.push(`**${top.doc.title}**`);
-  }
-
-  lines.push(top.doc.content);
+  const lines: string[] = [`**${top.doc.title}**`, top.doc.content];
 
   if (secondary.length > 0) {
     lines.push('');
     lines.push(isVi ? '**Thông tin liên quan:**' : '**Related FTC Context:**');
     for (const item of secondary) {
-      const tag = item.doc.origin === 'trained' ? (isVi ? ' *(Tự train)*' : ' *(Trained)*') : '';
       const snippet = item.doc.content.length > 260 ? `${item.doc.content.slice(0, 260).trim()}…` : item.doc.content;
-      lines.push(`- **${item.doc.title}**${tag}: ${snippet.replace(/\n+/g, ' ')}`);
+      lines.push(`- **${item.doc.title}**: ${snippet.replace(/\n+/g, ' ')}`);
     }
-  }
-
-  if (fallbackReason) {
-    lines.push('');
-    lines.push(
-      isVi
-        ? `_⚡ Đã tự động chuyển sang bộ máy F3DN FTC Offline RAG (${fallbackReason}) để trả lời ngay không gián đoạn._`
-        : `_⚡ Automatically switched to F3DN FTC Offline RAG (${fallbackReason}) for uninterrupted answers._`
-    );
   }
 
   return lines.join('\n');

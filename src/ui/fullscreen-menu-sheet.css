@@ -1,0 +1,280 @@
+/* Lucian UX/UI Prompt #045 · Circular Clip-Path Full-Screen Morphing Menu */
+.f3-u045-ham {
+  position: relative;
+  width: 38px;
+  height: 38px;
+  border: 1px solid var(--line-strong);
+  padding: 0;
+  border-radius: 50%;
+  background: var(--bg-glass);
+  color: var(--fg);
+  cursor: pointer;
+  flex: none;
+  z-index: 120;
+  transition:
+    transform 0.4s cubic-bezier(0.34, 1.45, 0.64, 1),
+    background-color 0.35s ease,
+    border-color 0.35s ease,
+    color 0.35s ease;
+}
+
+.f3-u045-ham:hover {
+  transform: scale(1.06);
+}
+
+.f3-u045-ham:active {
+  transform: scale(0.9);
+}
+
+.f3-u045-ham.is-open {
+  background: rgba(240, 236, 221, 0.14);
+  border-color: rgba(240, 236, 221, 0.28);
+  color: #f0ecdd;
+}
+
+.f3-u045-ham i {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 16px;
+  height: 1.8px;
+  margin: -0.9px 0 0 -8px;
+  border-radius: 2px;
+  background: currentColor;
+  transition:
+    transform 0.55s cubic-bezier(0.34, 1.45, 0.64, 1),
+    opacity 0.25s ease,
+    width 0.4s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.f3-u045-ham i:nth-child(1) {
+  transform: translateY(-5px);
+}
+
+.f3-u045-ham i:nth-child(2) {
+  width: 11px;
+  margin-left: -3px;
+}
+
+.f3-u045-ham i:nth-child(3) {
+  transform: translateY(5px);
+}
+
+.f3-u045-ham.is-open i:nth-child(1) {
+  transform: rotate(45deg);
+}
+
+.f3-u045-ham.is-open i:nth-child(2) {
+  opacity: 0;
+  transform: translateX(8px);
+}
+
+.f3-u045-ham.is-open i:nth-child(3) {
+  transform: rotate(-45deg);
+}
+
+/* Full-screen circular clip-path sheet */
+.f3-u045-sheet {
+  position: fixed;
+  inset: 0;
+  z-index: 110;
+  padding: clamp(82px, 11vh, 112px) clamp(24px, 6vw, 72px) clamp(24px, 5vh, 44px);
+  display: flex;
+  flex-direction: column;
+  background:
+    radial-gradient(85% 65% at 100% 0%, rgba(73, 91, 125, 0.52), transparent 62%),
+    radial-gradient(75% 60% at 0% 100%, rgba(139, 163, 197, 0.28), transparent 65%),
+    #02122f;
+  color: #f0ecdd;
+  clip-path: circle(0px at var(--cx, 92vw) var(--cy, 36px));
+  visibility: hidden;
+  pointer-events: none;
+  overflow-y: auto;
+  transition:
+    clip-path 0.68s cubic-bezier(0.2, 0.8, 0.2, 1),
+    visibility 0s linear 0.68s;
+}
+
+.f3-u045-sheet.is-open {
+  clip-path: circle(var(--r, 160vmax) at var(--cx, 92vw) var(--cy, 36px));
+  visibility: visible;
+  pointer-events: auto;
+  transition:
+    clip-path 0.78s cubic-bezier(0.2, 0.8, 0.2, 1),
+    visibility 0s;
+}
+
+.f3-u045-inner {
+  width: 100%;
+  max-width: 960px;
+  margin-inline: auto;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+}
+
+.f3-u045-top-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.f3-u045-kicker {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: rgba(240, 236, 221, 0.48);
+}
+
+.f3-u045-close {
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  border: 1px solid rgba(240, 236, 221, 0.24);
+  background: rgba(240, 236, 221, 0.08);
+  color: #f0ecdd;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  transition: transform 0.35s cubic-bezier(0.34, 1.45, 0.64, 1), background-color 0.25s ease;
+}
+
+.f3-u045-close:hover {
+  background: rgba(240, 236, 221, 0.16);
+  transform: scale(1.06);
+}
+
+.f3-u045-nav {
+  margin: clamp(18px, 3vh, 32px) 0 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.f3-u045-ln {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 14px;
+  padding: 6px 0;
+  border: 0;
+  background: none;
+  font-family: var(--font-display);
+  font-size: clamp(28px, 4.8vw, 48px);
+  font-weight: 600;
+  line-height: 1.16;
+  letter-spacing: -0.025em;
+  color: #f0ecdd;
+  text-align: left;
+  cursor: pointer;
+  opacity: 0;
+  transform: translateY(24px);
+  transition:
+    opacity 0.25s ease,
+    transform 0.3s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.f3-u045-ln em {
+  font-style: normal;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: rgba(139, 163, 197, 0.62);
+  font-variant-numeric: tabular-nums;
+}
+
+.f3-u045-ln span {
+  background: linear-gradient(90deg, #8ba3c5, #f0ecdd 65%, #7ee8c0) no-repeat 0 100% / 0 2.5px;
+  padding-bottom: 3px;
+  transition: background-size 0.42s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.f3-u045-ln:hover span,
+.f3-u045-ln:focus-visible span {
+  background-size: 100% 2.5px;
+}
+
+.f3-u045-ln:focus-visible {
+  outline: none;
+}
+
+.f3-u045-ln[aria-current='page'] em {
+  color: #7ee8c0;
+}
+
+.f3-u045-sheet.is-open .f3-u045-ln {
+  opacity: 1;
+  transform: none;
+  transition:
+    opacity 0.4s cubic-bezier(0.2, 0.8, 0.2, 1) calc(0.18s + var(--i, 0) * 55ms),
+    transform 0.68s cubic-bezier(0.34, 1.45, 0.64, 1) calc(0.18s + var(--i, 0) * 55ms);
+}
+
+.f3-u045-foot {
+  margin-top: auto;
+  padding-top: 24px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  opacity: 0;
+  transform: translateY(14px);
+  transition: opacity 0.25s ease, transform 0.3s ease;
+}
+
+.f3-u045-sheet.is-open .f3-u045-foot {
+  opacity: 1;
+  transform: none;
+  transition:
+    opacity 0.4s ease 0.46s,
+    transform 0.6s cubic-bezier(0.34, 1.45, 0.64, 1) 0.46s;
+}
+
+.f3-u045-foot-pill {
+  height: 40px;
+  padding: 0 16px;
+  border-radius: 999px;
+  border: 0;
+  background: transparent;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 600;
+  color: #f0ecdd;
+  text-decoration: none;
+  cursor: pointer;
+  box-shadow: inset 0 0 0 1px rgba(240, 236, 221, 0.22);
+  transition: background-color 0.25s ease, transform 0.25s ease;
+}
+
+.f3-u045-foot-pill:hover {
+  background: rgba(240, 236, 221, 0.1);
+}
+
+.f3-u045-foot-pill.is-go {
+  margin-left: auto;
+  background: #f0ecdd;
+  color: #02122f;
+  box-shadow: none;
+}
+
+.f3-u045-foot-pill.is-go:hover {
+  background: #ffffff;
+  transform: translateY(-1px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .f3-u045-sheet,
+  .f3-u045-ln,
+  .f3-u045-foot,
+  .f3-u045-ham i {
+    transition-duration: 0.01ms !important;
+    transition-delay: 0ms !important;
+  }
+}

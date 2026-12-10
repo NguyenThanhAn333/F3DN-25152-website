@@ -10,6 +10,7 @@ import {
   USERNAME_COOLDOWN_DAYS,
 } from '../utils/profileUtils';
 import { TactileSearchBar } from './TactileSearchBar';
+import { FullScreenMenuSheet } from '../ui/FullScreenMenuSheet';
 
 export const AppNavbar: React.FC = () => {
   const {
@@ -28,6 +29,7 @@ export const AppNavbar: React.FC = () => {
   } = useAppStore();
   const [langOpen, setLangOpen] = useState(false);
   const [accountOpen, setAccountOpen] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
   const [helpTab, setHelpTab] = useState<'security' | 'guide'>('security');
   const [curPw, setCurPw] = useState('');
@@ -69,7 +71,7 @@ export const AppNavbar: React.FC = () => {
 
       setHeaderSolid(y > 20 || route !== 'home');
 
-      if (y < 80 || langOpen || accountOpen) {
+      if (y < 80 || langOpen || accountOpen || menuOpen) {
         setHeaderHidden(false);
       } else if (acc > 10) {
         setHeaderHidden(true);
@@ -484,6 +486,9 @@ export const AppNavbar: React.FC = () => {
               <span>{isVi ? 'Đăng nhập' : 'Sign in'}</span>
             </button>
           )}
+
+          {/* Lucian #045 Full-Screen Circular Clip-Path Menu */}
+          <FullScreenMenuSheet onOpenChange={setMenuOpen} />
         </div>
       </div>
 

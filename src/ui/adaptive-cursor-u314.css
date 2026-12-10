@@ -1,0 +1,88 @@
+/* Lucian #314 Context-Aware Adaptive Spring Cursor — F3DN themed */
+
+@media (hover: hover) and (pointer: fine) {
+  html.f3-u314-active,
+  html.f3-u314-active body,
+  html.f3-u314-active a,
+  html.f3-u314-active button,
+  html.f3-u314-active [role='button'],
+  html.f3-u314-active input,
+  html.f3-u314-active textarea {
+    cursor: none !important;
+  }
+
+  html.f3-u314-active iframe,
+  html.f3-u314-active canvas {
+    cursor: auto !important;
+  }
+}
+
+.f3-u314-cur {
+  position: fixed;
+  left: 0;
+  top: 0;
+  width: 14px;
+  height: 14px;
+  margin: 0;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--fg) 88%, transparent);
+  pointer-events: none;
+  z-index: 9999;
+  display: grid;
+  place-items: center;
+  color: var(--bg);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 800;
+  opacity: 0;
+  will-change: transform, width, height, border-radius;
+  transition:
+    width 0.26s cubic-bezier(0.3, 1.4, 0.5, 1),
+    height 0.26s cubic-bezier(0.3, 1.4, 0.5, 1),
+    border-radius 0.26s,
+    background-color 0.2s,
+    box-shadow 0.2s,
+    opacity 0.18s;
+}
+
+.f3-u314-cur.is-on {
+  opacity: 1;
+}
+
+.f3-u314-cur.is-btn {
+  background: color-mix(in srgb, var(--fg) 11%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--fg) 22%, transparent);
+}
+
+.f3-u314-cur.is-text {
+  background: #60a5fa;
+}
+
+.f3-u314-cur.is-img {
+  background: rgba(240, 236, 221, 0.94);
+  color: #02122f;
+  box-shadow: 0 10px 26px -8px rgba(0, 0, 0, 0.5);
+}
+
+.f3-u314-cur.is-link {
+  background: #3b6cf0;
+  color: #ffffff;
+  box-shadow: 0 8px 20px -6px rgba(59, 108, 240, 0.55);
+}
+
+.f3-u314-cur span {
+  opacity: 0;
+  transition: opacity 0.18s;
+  white-space: nowrap;
+}
+
+.f3-u314-cur.is-img span,
+.f3-u314-cur.is-link span {
+  opacity: 1;
+}
+
+@media (hover: none), (pointer: coarse), (prefers-reduced-motion: reduce) {
+  .f3-u314-cur {
+    display: none !important;
+  }
+}

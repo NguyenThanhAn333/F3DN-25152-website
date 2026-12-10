@@ -14,6 +14,7 @@ import { ErrorBoundary } from './components/ErrorBoundary';
 import { FloatingSidebar } from './components/FloatingSidebar';
 import { GlobalRouteLoader } from './components/GlobalRouteLoader';
 import { ToastStack } from './components/ToastStack';
+import { AdaptiveSpringCursor } from './ui/AdaptiveSpringCursor';
 import { HomePage } from './pages/HomePage';
 import { FaqPage } from './pages/FaqPage';
 import { CommunityPage } from './pages/CommunityPage';
@@ -105,6 +106,7 @@ const AppShell: React.FC = () => {
         <AuthModal />
         <CommandPalette />
         <ToastStack />
+        <AdaptiveSpringCursor />
       </div>
     </MotionConfig>
   );

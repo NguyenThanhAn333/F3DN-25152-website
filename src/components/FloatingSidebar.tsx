@@ -78,6 +78,19 @@ export const FloatingSidebar: React.FC = () => {
         ),
       },
       {
+        key: 'community',
+        label: isVi ? 'Cộng đồng' : 'Community',
+        shortLabel: isVi ? 'Cộng đồng' : 'Community',
+        targetRoute: 'home',
+        section: 'community',
+        active: route === 'home' && activeSection === 'community',
+        icon: (
+          <svg viewBox="0 0 24 24">
+            <path d="M21 11.5a8.4 8.4 0 0 1-8.5 8.5 8.6 8.6 0 0 1-3.8-.9L3 21l1.9-5.7a8.4 8.4 0 1 1 16.1-3.8Z" />
+          </svg>
+        ),
+      },
+      {
         key: 'games',
         label: content.nav.games,
         shortLabel: 'Game',

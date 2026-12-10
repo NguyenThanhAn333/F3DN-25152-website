@@ -1988,7 +1988,7 @@ html[data-lang-phase] :is(.f3-btn, label, .f3-eyebrow, .f3-u041-t, button > span
   bottom: calc(14px + env(safe-area-inset-bottom));
   transform: translateX(-50%);
   z-index: 50;
-  width: min(560px, calc(100vw - 24px));
+  width: min(640px, calc(100vw - 20px));
   height: 74px;
   display: flex;
   align-items: flex-end;
@@ -2094,6 +2094,7 @@ html[data-lang-phase] :is(.f3-btn, label, .f3-eyebrow, .f3-u041-t, button > span
   font-size: 10.5px;
   font-weight: 700;
   text-align: center;
+  white-space: nowrap;
   color: var(--fg);
   opacity: 0;
   transform: translateY(6px);

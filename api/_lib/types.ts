@@ -183,6 +183,12 @@ export interface StoredDirectMessage {
   toDisplayName: string;
   toAvatar?: string;
   body: string;
+  attachments?: ChatAttachment[];
+  sticker?: {
+    id: string;
+    label: string;
+  };
+  gifUrl?: string;
   voice?: {
     duration: string;
     bars: number[];

@@ -298,6 +298,9 @@ export const apiClient = {
         toDisplayName: string;
         toAvatar?: string;
         body: string;
+        attachments?: ChatAttachment[];
+        sticker?: { id: string; label: string };
+        gifUrl?: string;
         voice?: { duration: string; bars: number[] };
         readByRecipient: boolean;
         createdAt: string;
@@ -315,7 +318,12 @@ export const apiClient = {
   sendDmMessage: (
     toUserId: string,
     body: string,
-    voice?: { duration: string; bars: number[] }
+    options?: {
+      voice?: { duration: string; bars: number[] };
+      attachments?: ChatAttachment[];
+      sticker?: { id: string; label: string };
+      gifUrl?: string;
+    }
   ) =>
     requestJson<{
       message: {
@@ -329,12 +337,15 @@ export const apiClient = {
         toDisplayName: string;
         toAvatar?: string;
         body: string;
+        attachments?: ChatAttachment[];
+        sticker?: { id: string; label: string };
+        gifUrl?: string;
         voice?: { duration: string; bars: number[] };
         readByRecipient: boolean;
         createdAt: string;
       };
     }>('/api/dm/messages', {
       method: 'POST',
-      body: JSON.stringify({ toUserId, body, voice }),
+      body: JSON.stringify({ toUserId, body, ...(options || {}) }),
     }),
 };

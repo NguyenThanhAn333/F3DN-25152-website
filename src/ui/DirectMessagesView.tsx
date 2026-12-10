@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { apiClient } from '../services/apiClient';
-import type { CommunityUser } from '../types';
+import type { ChatAttachment, CommunityUser } from '../types';
+import { DmMediaPicker, F3dnStickerArt } from './DmMediaPicker';
 import './direct-messages.css';
 import './peek-messages-u358.css';
 
@@ -25,6 +26,9 @@ interface DmMessage {
   toDisplayName: string;
   toAvatar?: string;
   body: string;
+  attachments?: ChatAttachment[];
+  sticker?: { id: string; label: string };
+  gifUrl?: string;
   voice?: { duration: string; bars: number[] };
   readByRecipient: boolean;
   createdAt: string;
@@ -77,6 +81,9 @@ export const DirectMessagesView: React.FC<DirectMessagesViewProps> = ({
   const [loadingMsgs, setLoadingMsgs] = useState(false);
   const [draft, setDraft] = useState('');
   const [sending, setSending] = useState(false);
+  const [pickerTab, setPickerTab] = useState<'emoji' | 'sticker' | 'gif' | null>(null);
+  const [pendingFiles, setPendingFiles] = useState<Array<ChatAttachment & { id: string }>>([]);
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
   // User-resizable Inbox width & DM container height (drag freely + double-click to reset)
   const shellRef = useRef<HTMLDivElement>(null);
@@ -251,13 +258,23 @@ export const DirectMessagesView: React.FC<DirectMessagesViewProps> = ({
     };
   }, []);
 
-  const sendPayload = async (text: string, voice?: { duration: string; bars: number[] }) => {
+  const sendPayload = async (
+    text: string,
+    options?: {
+      voice?: { duration: string; bars: number[] };
+      attachments?: ChatAttachment[];
+      sticker?: { id: string; label: string };
+      gifUrl?: string;
+    }
+  ) => {
     if (!activePeer || !user || sending) return;
     setSending(true);
     try {
-      const res = await apiClient.sendDmMessage(activePeer.id, text, voice);
+      const res = await apiClient.sendDmMessage(activePeer.id, text, options);
       setMessages((prev) => [...prev, res.message]);
       setDraft('');
+      setPendingFiles([]);
+      setPickerTab(null);
       void loadThreads();
     } catch (err) {
       onNotify?.(
@@ -272,11 +289,41 @@ export const DirectMessagesView: React.FC<DirectMessagesViewProps> = ({
     }
   };
 
+  const handleFilePick = (fileList: FileList | null) => {
+    if (!fileList || fileList.length === 0) return;
+    Array.from(fileList)
+      .slice(0, 4)
+      .forEach((file) => {
+        const id = `dmf-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+        const ext = (file.name.split('.').pop() || 'file').toLowerCase();
+        const pushEntry = (previewUrl?: string) => {
+          setPendingFiles((prev) =>
+            [...prev, { id, name: file.name, size: file.size || 1024, ext, previewUrl }].slice(-4)
+          );
+        };
+        if (file.type.startsWith('image/') && file.size < 3.5 * 1024 * 1024) {
+          const reader = new FileReader();
+          reader.onload = () =>
+            pushEntry(typeof reader.result === 'string' ? reader.result : undefined);
+          reader.onerror = () => pushEntry(undefined);
+          reader.readAsDataURL(file);
+        } else {
+          pushEntry(undefined);
+        }
+      });
+  };
+
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     const text = draft.trim();
-    if (!text) return;
-    void sendPayload(text);
+    if (!text && pendingFiles.length === 0) return;
+    const atts = pendingFiles.map(({ name, size, ext, previewUrl }) => ({
+      name,
+      size,
+      ext,
+      ...(previewUrl ? { previewUrl } : {}),
+    }));
+    void sendPayload(text, atts.length > 0 ? { attachments: atts } : undefined);
   };
 
   // Lucian #333 voice helpers
@@ -334,7 +381,7 @@ export const DirectMessagesView: React.FC<DirectMessagesViewProps> = ({
       const durLabel = fmtSec(dur);
       void sendPayload(
         isVi ? `Tin nhắn thoại (${durLabel})` : `Voice message (${durLabel})`,
-        { duration: durLabel, bars }
+        { voice: { duration: durLabel, bars } }
       );
     }
   };
@@ -700,8 +747,39 @@ export const DirectMessagesView: React.FC<DirectMessagesViewProps> = ({
                             </span>
                             <span className="t">{m.voice.duration}</span>
                           </button>
+                        ) : m.sticker ? (
+                          <div className="f3-dm-sticker-msg" title={m.sticker.label}>
+                            <F3dnStickerArt id={m.sticker.id} size={116} />
+                          </div>
+                        ) : m.gifUrl ? (
+                          <img src={m.gifUrl} alt="GIF" className="f3-dm-gif-msg" loading="lazy" />
                         ) : (
-                          <div className="f3-dm-bubble">{m.body}</div>
+                          <>
+                            {m.body && !m.body.startsWith('[Tệp đính kèm:') && (
+                              <div className="f3-dm-bubble">{m.body}</div>
+                            )}
+                            {m.attachments && m.attachments.length > 0 && (
+                              <div className="f3-dm-att-grid">
+                                {m.attachments.map((att, ai) =>
+                                  att.previewUrl ? (
+                                    <img
+                                      key={`${att.name}-${ai}`}
+                                      src={att.previewUrl}
+                                      alt={att.name}
+                                      className="f3-dm-att-img"
+                                    />
+                                  ) : (
+                                    <div key={`${att.name}-${ai}`} className="f3-dm-att-file">
+                                      <span className="f3-dm-pchip-ext">
+                                        {att.ext.slice(0, 4).toUpperCase()}
+                                      </span>
+                                      <span className="truncate max-w-[150px]">{att.name}</span>
+                                    </div>
+                                  )
+                                )}
+                              </div>
+                            )}
+                          </>
                         )}
                         <span className="f3-dm-meta">
                           {formatDmTime(m.createdAt, isVi)}
@@ -714,83 +792,188 @@ export const DirectMessagesView: React.FC<DirectMessagesViewProps> = ({
                 <div ref={streamEndRef} />
               </div>
 
-              {/* Composer bar with Text + Lucian #333 Hold-to-Record Voice */}
-              <form
-                ref={formRef}
-                className={`f3-u358-form ${isRecording ? 'is-rec' : ''} ${isTrashing ? 'is-trash' : ''}`}
-                onSubmit={handleSubmit}
-              >
-                <div className="f3-u358-bar">
+              {/* Composer bar with Photo/Files + Emoji/Stickers/GIF + Text + Lucian #333 Voice */}
+              <div className="f3-dm-composer-wrap">
+                {pickerTab && (
+                  <DmMediaPicker
+                    isVi={isVi}
+                    initialTab={pickerTab}
+                    onPickEmoji={(em) => setDraft((prev) => `${prev}${em}`)}
+                    onPickSticker={(st) => void sendPayload('', { sticker: st })}
+                    onPickGif={(url) => void sendPayload('', { gifUrl: url })}
+                    onClose={() => setPickerTab(null)}
+                  />
+                )}
+
+                {pendingFiles.length > 0 && (
+                  <div className="f3-dm-pending" aria-label={isVi ? 'Tệp chuẩn bị gửi' : 'Files to send'}>
+                    {pendingFiles.map((f) => (
+                      <span key={f.id} className="f3-dm-pchip">
+                        {f.previewUrl ? (
+                          <img src={f.previewUrl} alt={f.name} />
+                        ) : (
+                          <span className="f3-dm-pchip-ext">{f.ext.slice(0, 4).toUpperCase()}</span>
+                        )}
+                        <span className="f3-dm-pchip-nm">{f.name}</span>
+                        <button
+                          type="button"
+                          aria-label={isVi ? `Bỏ ${f.name}` : `Remove ${f.name}`}
+                          onClick={() =>
+                            setPendingFiles((prev) => prev.filter((item) => item.id !== f.id))
+                          }
+                        >
+                          ×
+                        </button>
+                      </span>
+                    ))}
+                  </div>
+                )}
+
+                <form
+                  ref={formRef}
+                  className={`f3-u358-form ${isRecording ? 'is-rec' : ''} ${isTrashing ? 'is-trash' : ''}`}
+                  onSubmit={handleSubmit}
+                >
                   <input
-                    type="text"
-                    className="f3-u358-in"
-                    value={draft}
-                    onChange={(e) => setDraft(e.target.value)}
-                    placeholder={isVi ? 'Nhắn tin...' : 'Message...'}
-                    aria-label={isVi ? 'Nhập tin nhắn riêng' : 'Type a direct message'}
+                    ref={fileInputRef}
+                    type="file"
+                    multiple
+                    hidden
+                    aria-hidden="true"
+                    onChange={(e) => {
+                      handleFilePick(e.target.files);
+                      e.target.value = '';
+                    }}
                   />
 
-                  <div className="f3-u333-rec" aria-hidden="true">
-                    <i className="f3-u333-dot" />
-                    <span className="f3-u333-tm">{recDuration}</span>
-                    <div className="f3-u333-wv">
-                      {recWave.map((h, wi) => (
-                        <b key={wi} style={{ height: `${h}px` }} />
-                      ))}
-                    </div>
-                  </div>
-                  <span className="f3-u333-cx" aria-hidden="true">
-                    {isVi ? '‹ Trượt để huỷ' : '‹ Slide to cancel'}
-                  </span>
-                  <span ref={trashRef} className="f3-u333-trash" aria-hidden="true">
-                    <svg viewBox="0 0 28 30">
-                      <path className="bd" d="M6 11h16l-1.3 14.2a2 2 0 0 1-2 1.8H9.3a2 2 0 0 1-2-1.8z" />
-                      <path d="M11.5 15v8M16.5 15v8" />
-                      <g ref={lidRef} className="lid">
-                        <path d="M3.5 8h21M10.5 8V5.8a1 1 0 0 1 1-1h5a1 1 0 0 1 1 1V8" />
-                      </g>
-                    </svg>
-                  </span>
-                  <span ref={blobRef} className="f3-u333-bl" aria-hidden="true" />
-
-                  {draft.trim() ? (
-                    <button type="submit" className="f3-u358-send" disabled={sending}>
-                      {isVi ? 'Gửi' : 'Send'}
-                    </button>
-                  ) : (
+                  <div className="f3-u358-bar" style={{ paddingLeft: 6 }}>
+                    {/* Upload Photo / Files */}
                     <button
-                      ref={micBtnRef}
                       type="button"
-                      className="f3-u333-mic"
-                      aria-label={isVi ? 'Giữ để ghi âm tin nhắn thoại' : 'Hold to record voice message'}
-                      onPointerDown={(e) => {
-                        e.preventDefault();
-                        try {
-                          e.currentTarget.setPointerCapture(e.pointerId);
-                        } catch {
-                          // ignore
-                        }
-                        startRec(e.clientX);
-                      }}
-                      onPointerMove={(e) => {
-                        const st = recStateRef.current;
-                        if (!st.active) return;
-                        const dx = Math.min(0, (e.clientX - st.sx) * st.k);
-                        formRef.current?.style.setProperty('--dx', `${Math.max(-120, dx).toFixed(0)}px`);
-                        formRef.current?.style.setProperty('--o', Math.max(0, 1 + dx / 90).toFixed(2));
-                        if (dx < -95) cancelRec();
-                      }}
-                      onPointerUp={() => stopRec(true)}
-                      onPointerCancel={() => stopRec(false)}
+                      className="f3-dm-ic-btn"
+                      aria-label={isVi ? 'Gửi ảnh hoặc tệp' : 'Attach photos or files'}
+                      title={isVi ? 'Gửi ảnh / tệp' : 'Attach photos / files'}
+                      onClick={() => fileInputRef.current?.click()}
                     >
-                      <svg viewBox="0 0 24 24" aria-hidden="true">
-                        <rect x="9" y="3" width="6" height="11" rx="3" />
-                        <path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21" />
+                      <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                        <rect x="3" y="3" width="18" height="18" rx="3" />
+                        <circle cx="8.5" cy="8.5" r="1.5" />
+                        <path d="m21 15-5-5L5 21" />
                       </svg>
                     </button>
-                  )}
-                </div>
-              </form>
+
+                    {/* Emoji Picker */}
+                    <button
+                      type="button"
+                      className={`f3-dm-ic-btn ${pickerTab === 'emoji' ? 'is-on' : ''}`}
+                      aria-label="Emoji"
+                      title="Emoji"
+                      onClick={() => setPickerTab((cur) => (cur === 'emoji' ? null : 'emoji'))}
+                    >
+                      <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                        <circle cx="12" cy="12" r="9" />
+                        <path d="M8.5 14.5a4 4 0 0 0 7 0M9.5 9.5h.01M14.5 9.5h.01" />
+                      </svg>
+                    </button>
+
+                    {/* F3DN Stickers */}
+                    <button
+                      type="button"
+                      className={`f3-dm-ic-btn ${pickerTab === 'sticker' ? 'is-on' : ''}`}
+                      aria-label={isVi ? 'Sticker F3DN' : 'F3DN Stickers'}
+                      title={isVi ? 'Sticker F3DN' : 'F3DN Stickers'}
+                      onClick={() => setPickerTab((cur) => (cur === 'sticker' ? null : 'sticker'))}
+                    >
+                      <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                        <path d="M15.5 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V8.5L15.5 3Z" />
+                        <path d="M15 3v6h6" />
+                      </svg>
+                    </button>
+
+                    {/* GIF */}
+                    <button
+                      type="button"
+                      className={`f3-dm-ic-btn ${pickerTab === 'gif' ? 'is-on' : ''}`}
+                      aria-label="GIF"
+                      title="GIF"
+                      onClick={() => setPickerTab((cur) => (cur === 'gif' ? null : 'gif'))}
+                    >
+                      <span className="font-mono text-[9.5px] font-extrabold tracking-tighter border rounded px-1 py-0.5 leading-none" style={{ borderColor: 'currentColor' }}>
+                        GIF
+                      </span>
+                    </button>
+
+                    <input
+                      type="text"
+                      className="f3-u358-in"
+                      value={draft}
+                      onChange={(e) => setDraft(e.target.value)}
+                      placeholder={isVi ? 'Nhắn tin...' : 'Message...'}
+                      aria-label={isVi ? 'Nhập tin nhắn riêng' : 'Type a direct message'}
+                    />
+
+                    <div className="f3-u333-rec" aria-hidden="true">
+                      <i className="f3-u333-dot" />
+                      <span className="f3-u333-tm">{recDuration}</span>
+                      <div className="f3-u333-wv">
+                        {recWave.map((h, wi) => (
+                          <b key={wi} style={{ height: `${h}px` }} />
+                        ))}
+                      </div>
+                    </div>
+                    <span className="f3-u333-cx" aria-hidden="true">
+                      {isVi ? '‹ Trượt để huỷ' : '‹ Slide to cancel'}
+                    </span>
+                    <span ref={trashRef} className="f3-u333-trash" aria-hidden="true">
+                      <svg viewBox="0 0 28 30">
+                        <path className="bd" d="M6 11h16l-1.3 14.2a2 2 0 0 1-2 1.8H9.3a2 2 0 0 1-2-1.8z" />
+                        <path d="M11.5 15v8M16.5 15v8" />
+                        <g ref={lidRef} className="lid">
+                          <path d="M3.5 8h21M10.5 8V5.8a1 1 0 0 1 1-1h5a1 1 0 0 1 1 1V8" />
+                        </g>
+                      </svg>
+                    </span>
+                    <span ref={blobRef} className="f3-u333-bl" aria-hidden="true" />
+
+                    {draft.trim() || pendingFiles.length > 0 ? (
+                      <button type="submit" className="f3-u358-send" disabled={sending}>
+                        {isVi ? 'Gửi' : 'Send'}
+                      </button>
+                    ) : (
+                      <button
+                        ref={micBtnRef}
+                        type="button"
+                        className="f3-u333-mic"
+                        aria-label={isVi ? 'Giữ để ghi âm tin nhắn thoại' : 'Hold to record voice message'}
+                        onPointerDown={(e) => {
+                          e.preventDefault();
+                          try {
+                            e.currentTarget.setPointerCapture(e.pointerId);
+                          } catch {
+                            // ignore
+                          }
+                          startRec(e.clientX);
+                        }}
+                        onPointerMove={(e) => {
+                          const st = recStateRef.current;
+                          if (!st.active) return;
+                          const dx = Math.min(0, (e.clientX - st.sx) * st.k);
+                          formRef.current?.style.setProperty('--dx', `${Math.max(-120, dx).toFixed(0)}px`);
+                          formRef.current?.style.setProperty('--o', Math.max(0, 1 + dx / 90).toFixed(2));
+                          if (dx < -95) cancelRec();
+                        }}
+                        onPointerUp={() => stopRec(true)}
+                        onPointerCancel={() => stopRec(false)}
+                      >
+                        <svg viewBox="0 0 24 24" aria-hidden="true">
+                          <rect x="9" y="3" width="6" height="11" rx="3" />
+                          <path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21" />
+                        </svg>
+                      </button>
+                    )}
+                  </div>
+                </form>
+              </div>
             </>
           )}
         </div>

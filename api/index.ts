@@ -1767,11 +1767,41 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
               .map((n) => Math.max(3, Math.min(24, Number(n) || 6))),
           }
         : undefined;
+    const rawSticker = body.sticker as { id?: unknown; label?: unknown } | undefined;
+    const sticker =
+      rawSticker && typeof rawSticker.id === 'string'
+        ? {
+            id: sanitizeString(rawSticker.id, 40),
+            label: sanitizeString(rawSticker.label, 80),
+          }
+        : undefined;
+    const rawGif = sanitizeString(body.gifUrl, 500);
+    const gifUrl = /^https:\/\//i.test(rawGif) ? rawGif : undefined;
+    const attachments: ChatAttachment[] | undefined = Array.isArray(body.attachments)
+      ? body.attachments
+          .slice(0, 4)
+          .map((a) => {
+            const obj = a as Record<string, unknown>;
+            const preview = typeof obj.previewUrl === 'string' ? obj.previewUrl : undefined;
+            const safePreview =
+              preview &&
+              preview.length < 450_000 &&
+              (/^(data:image\/(png|jpeg|jpg|webp|gif);base64,|https:\/\/)/i.test(preview))
+                ? preview
+                : undefined;
+            return {
+              name: sanitizeString(obj.name, 120) || 'file',
+              size: Math.max(0, Math.min(50_000_000, Number(obj.size) || 0)),
+              ext: sanitizeString(obj.ext, 12) || 'file',
+              ...(safePreview ? { previewUrl: safePreview } : {}),
+            };
+          })
+      : undefined;
 
     if (!toUserId) {
       return sendJson(res, 400, { error: 'Thiếu người nhận.' });
     }
-    if (!text && !voice) {
+    if (!text && !voice && !sticker && !gifUrl && (!attachments || attachments.length === 0)) {
       return sendJson(res, 400, { error: 'Nội dung tin nhắn không được để trống.' });
     }
     if (toUserId === session.id) {
@@ -1793,6 +1823,15 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
         notFound = true;
         return;
       }
+      const fallbackBody = voice
+        ? `Tin nhắn thoại (${voice.duration || '0:01'})`
+        : sticker
+          ? `[Sticker] ${sticker.label || sticker.id}`
+          : gifUrl
+            ? '[GIF]'
+            : attachments && attachments.length > 0
+              ? `[Tệp đính kèm: ${attachments[0].name}]`
+              : '';
       const msg: StoredDirectMessage = {
         id: `dm_${crypto.randomBytes(6).toString('hex')}`,
         fromUserId: session.id,
@@ -1803,8 +1842,11 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
         toUsername: recipient.username,
         toDisplayName: recipient.displayName,
         toAvatar: recipient.avatarUrl,
-        body: text || `Tin nhắn thoại (${voice?.duration || '0:01'})`,
-        voice,
+        body: text || fallbackBody,
+        ...(attachments && attachments.length > 0 ? { attachments } : {}),
+        ...(sticker ? { sticker } : {}),
+        ...(gifUrl ? { gifUrl } : {}),
+        ...(voice ? { voice } : {}),
         readByRecipient: false,
         createdAt: new Date().toISOString(),
       };

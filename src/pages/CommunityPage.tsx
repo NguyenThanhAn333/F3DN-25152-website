@@ -10,6 +10,7 @@ import { HeartBurstButton } from '../ui/HeartBurstButton';
 import { BookmarkBurstButton } from '../ui/BookmarkBurstButton';
 import { ActivityNotificationPanel } from '../ui/ActivityNotificationPanel';
 import { F3dnProfileCard } from '../ui/F3dnProfileCard';
+import { HoldToDeleteModal } from '../ui/HoldToDeleteModal';
 import { PeekMessagesPanel } from '../ui/PeekMessagesPanel';
 import { PostContextMenu } from '../ui/PostContextMenu';
 import {
@@ -252,6 +253,7 @@ export const CommunityPage: React.FC = () => {
   const chatFileInputRef = useRef<HTMLInputElement>(null);
   const [profileTab, setProfileTab] = useState<ProfileTab>('threads');
   const [activityTab, setActivityTab] = useState<ActivityTab>('all');
+  const [deleteCandidate, setDeleteCandidate] = useState<{ post: CommunityPost; index: number } | null>(null);
   const [editingBio, setEditingBio] = useState(false);
   const [editDisplayName, setEditDisplayName] = useState(user?.displayName ?? '');
   const [editUsername, setEditUsername] = useState(user?.username ?? '');
@@ -3725,12 +3727,8 @@ export const CommunityPage: React.FC = () => {
             const canDel =
               isAdminUser || (!!user && p.authorHandle.toLowerCase() === user.username.toLowerCase());
             if (canDel) {
-              setPosts((prev) => prev.filter((item) => item.id !== p.id));
-              void apiClient.deletePost(p.id).catch(() => {});
-              pushToast({
-                title: isVi ? 'Đã xóa bài viết' : 'Thread deleted',
-                type: 'info',
-              });
+              const idx = posts.findIndex((item) => item.id === p.id);
+              setDeleteCandidate({ post: p, index: idx < 0 ? 0 : idx });
             } else {
               setHiddenPostIds((prev) => ({ ...prev, [p.id]: true }));
               pushToast({
@@ -3741,6 +3739,55 @@ export const CommunityPage: React.FC = () => {
           }}
         />
       )}
+
+      {/* Lucian #003 Hold-to-Delete Confirmation Modal with Undo */}
+      <HoldToDeleteModal
+        open={!!deleteCandidate}
+        isVi={isVi}
+        badgeText={
+          deleteCandidate?.post.codeSnippet
+            ? 'CODE'
+            : deleteCandidate?.post.attachments && deleteCandidate.post.attachments.length > 0
+              ? 'FILE'
+              : 'POST'
+        }
+        title={
+          deleteCandidate?.post.title ||
+          deleteCandidate?.post.body.slice(0, 52) ||
+          (isVi ? 'Bài viết cộng đồng' : 'Community thread')
+        }
+        subtitle={
+          deleteCandidate
+            ? `@${deleteCandidate.post.authorHandle} · ${deleteCandidate.post.votes} ${
+                isVi ? 'lượt thích' : 'likes'
+              } · ${deleteCandidate.post.comments.length} ${isVi ? 'bình luận' : 'replies'}`
+            : ''
+        }
+        onConfirmDelete={() => {
+          if (!deleteCandidate) return;
+          setPosts((prev) => prev.filter((item) => item.id !== deleteCandidate.post.id));
+        }}
+        onUndoDelete={() => {
+          if (!deleteCandidate) return;
+          setPosts((prev) => {
+            if (prev.some((item) => item.id === deleteCandidate.post.id)) return prev;
+            const copy = [...prev];
+            copy.splice(Math.min(deleteCandidate.index, copy.length), 0, deleteCandidate.post);
+            return copy;
+          });
+        }}
+        onClose={(committed) => {
+          const target = deleteCandidate;
+          setDeleteCandidate(null);
+          if (committed && target) {
+            void apiClient.deletePost(target.post.id).catch(() => {});
+            pushToast({
+              title: isVi ? 'Đã xóa bài viết' : 'Thread deleted',
+              type: 'info',
+            });
+          }
+        }}
+      />
     </section>
   );
 };

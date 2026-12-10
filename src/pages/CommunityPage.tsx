@@ -9,6 +9,7 @@ import { ComposerFormattingToolbar } from '../ui/ComposerFormattingToolbar';
 import { HeartBurstButton } from '../ui/HeartBurstButton';
 import { BookmarkBurstButton } from '../ui/BookmarkBurstButton';
 import { ActivityNotificationPanel } from '../ui/ActivityNotificationPanel';
+import { PostContextMenu } from '../ui/PostContextMenu';
 import {
   PaperPlaneSendButton,
   PaperPlaneSky,
@@ -216,6 +217,8 @@ export const CommunityPage: React.FC = () => {
   const [showComposerEmoji, setShowComposerEmoji] = useState(false);
   const [attachedFiles, setAttachedFiles] = useState<UploadedFileItem[]>([]);
   const [copiedCodePostId, setCopiedCodePostId] = useState<string | null>(null);
+  const [hiddenPostIds, setHiddenPostIds] = useState<Record<string, boolean>>({});
+  const [ctxMenu, setCtxMenu] = useState<{ post: CommunityPost; x: number; y: number } | null>(null);
   const isAdminUser =
     user?.role === 'admin' ||
     user?.username?.toLowerCase() === 'lebathiennhan2010' ||
@@ -547,6 +550,7 @@ export const CommunityPage: React.FC = () => {
   const visiblePosts = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     const filtered = posts.filter((p) => {
+      if (hiddenPostIds[p.id]) return false;
       if (navView === 'for-you' && threadSection !== 'all' && getPostSection(p) !== threadSection) {
         return false;
       }
@@ -594,7 +598,7 @@ export const CommunityPage: React.FC = () => {
       );
       return scoreB - scoreA;
     });
-  }, [posts, navView, threadSection, activeTag, searchQuery, sortMode, followed, user]);
+  }, [posts, hiddenPostIds, navView, threadSection, activeTag, searchQuery, sortMode, followed, user]);
 
   const handleCreatePost = (e: React.FormEvent) => {
     e.preventDefault();
@@ -2325,6 +2329,10 @@ export const CommunityPage: React.FC = () => {
                         return (
                           <article
                             key={post.id}
+                            onContextMenu={(e) => {
+                              e.preventDefault();
+                              setCtxMenu({ post, x: e.clientX, y: e.clientY });
+                            }}
                             className="px-5 py-4 border-b last:border-b-0 transition-colors"
                             style={{ borderColor: 'var(--line)' }}
                           >
@@ -2458,11 +2466,34 @@ export const CommunityPage: React.FC = () => {
                                       </span>
                                     </div>
 
-                                    <BookmarkBurstButton
-                                      bookmarked={!!post.bookmarked}
-                                      onToggle={() => toggleBookmark(post.id)}
-                                      ariaLabel={isVi ? 'Lưu bài viết' : 'Save thread'}
-                                    />
+                                    <div className="flex items-center gap-1 shrink-0">
+                                      <BookmarkBurstButton
+                                        bookmarked={!!post.bookmarked}
+                                        onToggle={() => toggleBookmark(post.id)}
+                                        ariaLabel={isVi ? 'Lưu bài viết' : 'Save thread'}
+                                      />
+                                      <button
+                                        type="button"
+                                        className="f3-u038-more"
+                                        aria-label={isVi ? 'Tùy chọn bài viết' : 'More options'}
+                                        aria-expanded={ctxMenu?.post.id === post.id}
+                                        onClick={(e) => {
+                                          e.stopPropagation();
+                                          const r = e.currentTarget.getBoundingClientRect();
+                                          setCtxMenu((prev) =>
+                                            prev?.post.id === post.id
+                                              ? null
+                                              : { post, x: r.right, y: r.bottom + 6 }
+                                          );
+                                        }}
+                                      >
+                                        <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+                                          <circle cx="3.5" cy="8" r="1.4" />
+                                          <circle cx="8" cy="8" r="1.4" />
+                                          <circle cx="12.5" cy="8" r="1.4" />
+                                        </svg>
+                                      </button>
+                                    </div>
                                   </div>
 
                                   {/* Title & Body */}
@@ -3681,6 +3712,52 @@ export const CommunityPage: React.FC = () => {
           </motion.div>
         )}
       </AnimatePresence>
+
+      {/* Lucian #038 2-Level Sliding Context Menu for Threads */}
+      {ctxMenu && (
+        <PostContextMenu
+          post={ctxMenu.post}
+          isVi={isVi}
+          canDelete={
+            isAdminUser ||
+            (!!user && ctxMenu.post.authorHandle.toLowerCase() === user.username.toLowerCase())
+          }
+          isReposted={!!repostedIds[ctxMenu.post.id]}
+          x={ctxMenu.x}
+          y={ctxMenu.y}
+          onClose={() => setCtxMenu(null)}
+          onToggleBookmark={() => toggleBookmark(ctxMenu.post.id)}
+          onToggleRepost={() => toggleRepost(ctxMenu.post.id)}
+          onCopyLink={() => handleSharePost(ctxMenu.post)}
+          onCopyText={() => {
+            const text = `${ctxMenu.post.title ? `${ctxMenu.post.title}\n` : ''}${ctxMenu.post.body}`;
+            navigator.clipboard?.writeText(text).catch(() => {});
+            pushToast({
+              title: isVi ? 'Đã sao chép nội dung bài viết' : 'Copied thread text',
+              type: 'success',
+            });
+          }}
+          onDeleteOrHide={() => {
+            const p = ctxMenu.post;
+            const canDel =
+              isAdminUser || (!!user && p.authorHandle.toLowerCase() === user.username.toLowerCase());
+            if (canDel) {
+              setPosts((prev) => prev.filter((item) => item.id !== p.id));
+              void apiClient.deletePost(p.id).catch(() => {});
+              pushToast({
+                title: isVi ? 'Đã xóa bài viết' : 'Thread deleted',
+                type: 'info',
+              });
+            } else {
+              setHiddenPostIds((prev) => ({ ...prev, [p.id]: true }));
+              pushToast({
+                title: isVi ? 'Đã ẩn bài viết khỏi bảng tin' : 'Thread hidden from feed',
+                type: 'info',
+              });
+            }
+          }}
+        />
+      )}
     </section>
   );
 };

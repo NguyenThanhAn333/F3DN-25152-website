@@ -9,6 +9,7 @@ import { ComposerFormattingToolbar } from '../ui/ComposerFormattingToolbar';
 import { HeartBurstButton } from '../ui/HeartBurstButton';
 import { BookmarkBurstButton } from '../ui/BookmarkBurstButton';
 import { ActivityNotificationPanel } from '../ui/ActivityNotificationPanel';
+import { PeekMessagesPanel } from '../ui/PeekMessagesPanel';
 import { PostContextMenu } from '../ui/PostContextMenu';
 import {
   PaperPlaneSendButton,
@@ -135,7 +136,7 @@ const SUGGESTED_ACCOUNTS = [
 
 type NavView = 'for-you' | 'search' | 'following' | 'saved' | 'liked' | 'activity' | 'profile' | 'insights' | 'admin-users';
 type ProfileTab = 'threads' | 'replies' | 'saved' | 'reposts';
-type ActivityTab = 'all' | 'chat';
+type ActivityTab = 'all' | 'messages' | 'chat';
 
 const TOPIC_PILLS = [
   'FTC',
@@ -1417,6 +1418,18 @@ export const CommunityPage: React.FC = () => {
                     </button>
                     <button
                       type="button"
+                      onClick={() => setActivityTab('messages')}
+                      className="px-3.5 py-1.5 rounded-full text-xs font-bold border cursor-pointer"
+                      style={{
+                        background: activityTab === 'messages' ? 'var(--fg)' : 'transparent',
+                        color: activityTab === 'messages' ? 'var(--bg)' : 'var(--fg-muted)',
+                        borderColor: 'var(--line-strong)',
+                      }}
+                    >
+                      {isVi ? 'Tin nhắn' : 'Messages'}
+                    </button>
+                    <button
+                      type="button"
                       onClick={() => setActivityTab('chat')}
                       className="px-3.5 py-1.5 rounded-full text-xs font-bold border cursor-pointer inline-flex items-center gap-1.5"
                       style={{
@@ -1436,6 +1449,8 @@ export const CommunityPage: React.FC = () => {
                       followed={followed}
                       onToggleFollow={toggleFollow}
                     />
+                  ) : activityTab === 'messages' ? (
+                    <PeekMessagesPanel isVi={isVi} />
                   ) : (
                     /* LIVE CHAT ROOM (Lucian #005 Paper Plane Messenger) */
                     <div className="p-4 sm:p-5">

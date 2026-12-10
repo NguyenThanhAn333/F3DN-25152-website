@@ -1044,11 +1044,11 @@ export const CommunityPage: React.FC = () => {
   return (
     <section className="min-h-screen pt-24 pb-32">
       <div className="f3-container max-w-[1260px]">
-        {/* 3-Column Threads Shell */}
+        {/* 3-Column Threads Shell (expands to 2-column full-width workspace for Tin nhắn) */}
         <div
           className={`grid grid-cols-1 ${
             navView === 'messages'
-              ? 'lg:grid-cols-[auto_minmax(0,740px)_280px]'
+              ? 'lg:grid-cols-[auto_minmax(0,1fr)]'
               : 'lg:grid-cols-[auto_minmax(0,620px)_300px]'
           } justify-center gap-6 items-start`}
         >
@@ -2656,7 +2656,8 @@ export const CommunityPage: React.FC = () => {
             </div>
           </div>
 
-          {/* RIGHT SIDEBAR — Search, Trending ("Đang thịnh hành"), Suggested Follows ("Gợi ý theo dõi") */}
+          {/* RIGHT SIDEBAR — Hidden in full-width Direct Messages view so DM has full breathing room */}
+          {navView !== 'messages' && (
           <aside className="hidden lg:block sticky top-24 space-y-4">
             {/* Search pill */}
             <div
@@ -2807,6 +2808,7 @@ export const CommunityPage: React.FC = () => {
               </div>
             )}
           </aside>
+          )}
         </div>
       </div>
 

@@ -78,6 +78,79 @@ export const DirectMessagesView: React.FC<DirectMessagesViewProps> = ({
   const [draft, setDraft] = useState('');
   const [sending, setSending] = useState(false);
 
+  // User-resizable Inbox width & DM container height (drag freely + double-click to reset)
+  const shellRef = useRef<HTMLDivElement>(null);
+  const [inboxW, setInboxW] = useState<number>(() => {
+    try {
+      const saved = Number(window.localStorage.getItem('f3dn_dm_inbox_w'));
+      return Number.isFinite(saved) && saved >= 190 && saved <= 460 ? saved : 300;
+    } catch {
+      return 300;
+    }
+  });
+  const [boxH, setBoxH] = useState<number | null>(() => {
+    try {
+      const saved = Number(window.localStorage.getItem('f3dn_dm_box_h'));
+      return Number.isFinite(saved) && saved >= 460 && saved <= 960 ? saved : null;
+    } catch {
+      return null;
+    }
+  });
+  const [isResizing, setIsResizing] = useState(false);
+
+  const startResizeInbox = (e: React.PointerEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    const startX = e.clientX;
+    const startW = inboxW;
+    const shellW = shellRef.current?.offsetWidth || 860;
+    const maxW = Math.min(460, Math.max(240, shellW - 320));
+    setIsResizing(true);
+
+    const onMove = (ev: PointerEvent) => {
+      const next = Math.max(190, Math.min(maxW, Math.round(startW + (ev.clientX - startX))));
+      setInboxW(next);
+    };
+    const onUp = () => {
+      setIsResizing(false);
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      try {
+        window.localStorage.setItem('f3dn_dm_inbox_w', String(inboxW));
+      } catch {
+        // ignore
+      }
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+  };
+
+  const startResizeHeight = (e: React.PointerEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    const startY = e.clientY;
+    const startH = shellRef.current?.offsetHeight || 640;
+    const maxH = Math.round(window.innerHeight * 0.86);
+    setIsResizing(true);
+
+    const onMove = (ev: PointerEvent) => {
+      const next = Math.max(460, Math.min(maxH, Math.round(startH + (ev.clientY - startY))));
+      setBoxH(next);
+    };
+    const onUp = () => {
+      setIsResizing(false);
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      try {
+        if (shellRef.current) {
+          window.localStorage.setItem('f3dn_dm_box_h', String(shellRef.current.offsetHeight));
+        }
+      } catch {
+        // ignore
+      }
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+  };
+
   // Lucian #333 voice recorder refs/state
   const formRef = useRef<HTMLFormElement>(null);
   const micBtnRef = useRef<HTMLButtonElement>(null);
@@ -345,7 +418,16 @@ export const DirectMessagesView: React.FC<DirectMessagesViewProps> = ({
 
   return (
     <div className="p-3 sm:p-4">
-      <div className={`f3-dm-shell ${activePeer ? 'has-active' : ''}`}>
+      <div
+        ref={shellRef}
+        className={`f3-dm-shell ${activePeer ? 'has-active' : ''} ${isResizing ? 'is-resizing' : ''}`}
+        style={
+          {
+            '--dm-inbox-w': `${inboxW}px`,
+            ...(boxH ? { '--dm-h': `${boxH}px` } : {}),
+          } as React.CSSProperties
+        }
+      >
         {/* LEFT PANE: INBOX & MEMBER DIRECTORY */}
         <div className="f3-dm-inbox">
           <div className="f3-dm-in-hd">
@@ -483,6 +565,24 @@ export const DirectMessagesView: React.FC<DirectMessagesViewProps> = ({
             )}
           </div>
         </div>
+
+        {/* DRAGGABLE VERTICAL SPLITTER */}
+        <div
+          role="separator"
+          aria-orientation="vertical"
+          aria-label={isVi ? 'Kéo để điều chỉnh độ rộng hộp thư' : 'Drag to resize inbox width'}
+          title={isVi ? 'Kéo trái/phải để mở rộng (nhấp đúp để đặt lại)' : 'Drag to resize (double-click to reset)'}
+          className="f3-dm-resizer"
+          onPointerDown={startResizeInbox}
+          onDoubleClick={() => {
+            setInboxW(300);
+            try {
+              window.localStorage.removeItem('f3dn_dm_inbox_w');
+            } catch {
+              // ignore
+            }
+          }}
+        />
 
         {/* RIGHT PANE: ACTIVE 1-ON-1 CHAT */}
         <div className="f3-dm-pane">
@@ -694,6 +794,24 @@ export const DirectMessagesView: React.FC<DirectMessagesViewProps> = ({
             </>
           )}
         </div>
+
+        {/* DRAGGABLE BOTTOM HEIGHT GRIP */}
+        <div
+          role="separator"
+          aria-orientation="horizontal"
+          aria-label={isVi ? 'Kéo để điều chỉnh chiều cao khung tin nhắn' : 'Drag to resize height'}
+          title={isVi ? 'Kéo lên/xuống để thay đổi chiều cao (nhấp đúp để đặt lại)' : 'Drag to resize height (double-click to reset)'}
+          className="f3-dm-h-grip"
+          onPointerDown={startResizeHeight}
+          onDoubleClick={() => {
+            setBoxH(null);
+            try {
+              window.localStorage.removeItem('f3dn_dm_box_h');
+            } catch {
+              // ignore
+            }
+          }}
+        />
       </div>
     </div>
   );

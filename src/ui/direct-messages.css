@@ -1,10 +1,12 @@
-/* Instagram-style Private Direct Messages (DM) — F3DN themed */
+/* Instagram-style Private Direct Messages (DM) with Draggable Resizers — F3DN themed */
 
 .f3-dm-shell {
+  position: relative;
   display: grid;
   grid-template-columns: 1fr;
-  height: min(680px, calc(100vh - 160px));
-  min-height: 520px;
+  height: var(--dm-h, min(680px, calc(100vh - 165px)));
+  min-height: 460px;
+  max-height: 86vh;
   border-radius: 24px;
   background: var(--bg-raised);
   border: 1px solid var(--line-strong);
@@ -14,15 +16,100 @@
 
 @media (min-width: 768px) {
   .f3-dm-shell {
-    grid-template-columns: 292px minmax(0, 1fr);
+    grid-template-columns: var(--dm-inbox-w, 300px) 8px minmax(0, 1fr);
   }
+}
+
+.f3-dm-shell.is-resizing {
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+/* Draggable vertical splitter between Inbox and Chat pane */
+.f3-dm-resizer {
+  display: none;
+  position: relative;
+  cursor: col-resize;
+  background: transparent;
+  align-items: center;
+  justify-content: center;
+  z-index: 6;
+  touch-action: none;
+}
+
+@media (min-width: 768px) {
+  .f3-dm-resizer {
+    display: flex;
+  }
+}
+
+.f3-dm-resizer::before {
+  content: '';
+  width: 2px;
+  height: 100%;
+  background: var(--line);
+  transition: background-color 0.2s, width 0.2s;
+}
+
+.f3-dm-resizer::after {
+  content: '';
+  position: absolute;
+  width: 4px;
+  height: 42px;
+  border-radius: 999px;
+  background: var(--fg-faint);
+  opacity: 0.45;
+  transition: opacity 0.2s, height 0.2s, background-color 0.2s;
+}
+
+.f3-dm-resizer:hover::before,
+.f3-dm-shell.is-resizing .f3-dm-resizer::before {
+  background: var(--accent);
+}
+
+.f3-dm-resizer:hover::after,
+.f3-dm-shell.is-resizing .f3-dm-resizer::after {
+  opacity: 1;
+  height: 60px;
+  background: var(--accent);
+}
+
+/* Draggable bottom height handle */
+.f3-dm-h-grip {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 10px;
+  cursor: ns-resize;
+  display: grid;
+  place-items: center;
+  z-index: 12;
+  touch-action: none;
+}
+
+.f3-dm-h-grip::after {
+  content: '';
+  width: 46px;
+  height: 3.5px;
+  border-radius: 999px;
+  background: var(--fg-faint);
+  opacity: 0.35;
+  transition: opacity 0.2s, width 0.2s, background-color 0.2s;
+}
+
+.f3-dm-h-grip:hover::after,
+.f3-dm-shell.is-resizing .f3-dm-h-grip::after {
+  opacity: 0.95;
+  width: 72px;
+  background: var(--accent);
 }
 
 /* Left Pane — Inbox */
 .f3-dm-inbox {
   display: flex;
   flex-direction: column;
-  border-right: 1px solid var(--line);
+  min-width: 0;
   min-height: 0;
   background: var(--bg-raised);
 }

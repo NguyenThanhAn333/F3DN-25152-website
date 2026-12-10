@@ -3,6 +3,7 @@ import { AnimatePresence, motion } from 'motion/react';
 import { apiClient } from '../services/apiClient';
 import { useAppStore } from '../store/appStore';
 import { TermsConsentChecklist } from '../ui/TermsConsentChecklist';
+import '../ui/auth-u062.css';
 
 type FieldKey = 'username' | 'email' | 'password' | 'terms';
 
@@ -20,6 +21,11 @@ export const AuthModal: React.FC = () => {
   const [emailFocused, setEmailFocused] = useState(false);
   const [passFocused, setPassFocused] = useState(false);
   const [showPass, setShowPass] = useState(false);
+  const [capsLockOn, setCapsLockOn] = useState(false);
+  const [cardShake, setCardShake] = useState(false);
+  const [welcomeUser, setWelcomeUser] = useState<{ name: string; handle: string } | null>(null);
+  const [showWelcome, setShowWelcome] = useState(false);
+  const welcomeTimerRef = useRef<number | null>(null);
 
   // Validation & 3-stage morphing submit (idle -> busy spinner -> green checkmark)
   const [tried, setTried] = useState(false);
@@ -120,6 +126,8 @@ export const AuthModal: React.FC = () => {
     if (!result.ok) {
       setSubmitState('idle');
       setShakeTick((t) => t + 1);
+      setCardShake(false);
+      window.requestAnimationFrame(() => setCardShake(true));
       if (targetMode === 'signin') {
         setSignInErr(result.error || (isVi ? 'Đăng nhập thất bại' : 'Sign in failed'));
         setSignInErrField(result.field === 'password' ? 'password' : 'email');
@@ -134,8 +142,12 @@ export const AuthModal: React.FC = () => {
     }
 
     setSubmitState('ok');
-    const handle = targetMode === 'signup' ? username.trim() : email.split('@')[0] || 'member';
+    const handle = (targetMode === 'signup' ? username.trim() : email.split('@')[0] || 'member').toLowerCase();
+    const displayName = targetMode === 'signup' ? username.trim() : email.split('@')[0] || 'F3DN Member';
+    setWelcomeUser({ name: displayName, handle });
+
     window.setTimeout(() => {
+      setShowWelcome(true);
       pushToast({
         title:
           targetMode === 'signup'
@@ -145,13 +157,19 @@ export const AuthModal: React.FC = () => {
             : isVi
               ? 'Đăng nhập thành công'
               : 'Signed in successfully',
-        message: `@${handle.trim().toLowerCase()}`,
+        message: `@${handle}`,
         type: 'success',
       });
+    }, 420);
+
+    if (welcomeTimerRef.current) window.clearTimeout(welcomeTimerRef.current);
+    welcomeTimerRef.current = window.setTimeout(() => {
+      setShowWelcome(false);
+      setWelcomeUser(null);
       setSubmitState('idle');
       setPassword('');
       setTried(false);
-    }, 520);
+    }, 1850);
   };
 
   const handleSubmit = (e: React.FormEvent) => {
@@ -165,6 +183,8 @@ export const AuthModal: React.FC = () => {
         setSignInErrField('email');
         setSignInErr(fieldMeta.email.err);
         setShakeTick((t) => t + 1);
+        setCardShake(false);
+        window.requestAnimationFrame(() => setCardShake(true));
         emailRef.current?.focus();
         return;
       }
@@ -172,6 +192,8 @@ export const AuthModal: React.FC = () => {
         setSignInErrField('password');
         setSignInErr(isVi ? 'Mật khẩu cần ít nhất 4 ký tự' : 'Password must be at least 4 characters');
         setShakeTick((t) => t + 1);
+        setCardShake(false);
+        window.requestAnimationFrame(() => setCardShake(true));
         passRef.current?.focus();
         return;
       }
@@ -191,14 +213,22 @@ export const AuthModal: React.FC = () => {
     void completeAuth('signup');
   };
 
+  const closeModal = () => {
+    if (welcomeTimerRef.current) window.clearTimeout(welcomeTimerRef.current);
+    setShowWelcome(false);
+    setWelcomeUser(null);
+    setSubmitState('idle');
+    setAuthModalOpen(false);
+  };
+
   return (
     <AnimatePresence>
-      {authModalOpen && (
+      {(authModalOpen || welcomeUser) && (
         <motion.div
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
-          onClick={() => setAuthModalOpen(false)}
+          onClick={closeModal}
           className="fixed inset-0 z-[90] grid place-items-center p-4 overflow-y-auto"
           style={{ background: 'rgba(2, 18, 47, 0.68)', backdropFilter: 'blur(12px)' }}
         >
@@ -207,12 +237,16 @@ export const AuthModal: React.FC = () => {
             animate={{ opacity: 1, scale: 1, y: 0 }}
             exit={{ opacity: 0, scale: 0.95, y: 8 }}
             onClick={(e) => e.stopPropagation()}
-            className={`f3-surface f3-u404 f3-u244 rounded-3xl p-6 sm:p-7 max-w-md w-full space-y-4 ${
+            onAnimationEnd={(e) => {
+              if (e.animationName === 'f3-u062-no') setCardShake(false);
+            }}
+            className={`f3-surface f3-u404 f3-u244 f3-u062-card rounded-3xl p-6 sm:p-7 max-w-md w-full ${
               mode === 'signup' && tried && signupBad.length > 0 ? 'is-err' : ''
-            }`}
+            } ${cardShake ? 'is-card-shake' : ''} ${showWelcome ? 'is-welcome' : ''}`}
             data-lv={strength}
           >
-            {/* Header */}
+            <div className="f3-u062-main space-y-4">
+              {/* Header */}
             <div className="flex items-start justify-between gap-3">
               <div>
                 <p className="f3-eyebrow">F3DN · #25152</p>
@@ -386,7 +420,7 @@ export const AuthModal: React.FC = () => {
                 </div>
               )}
 
-              {/* Floating-label Password + Blinking Eyelid Toggle */}
+              {/* Floating-label Password + Caps Lock + Animated Slash-Eye (Lucian #062) */}
               <div
                 key={`p-${shakeTick}`}
                 className={`f3-u244-fd ${
@@ -395,6 +429,14 @@ export const AuthModal: React.FC = () => {
                     : ''
                 }`}
               >
+                <div className="flex items-center justify-end mb-1 min-h-[16px]">
+                  <span
+                    className={`f3-u062-caps ${capsLockOn ? 'is-on' : ''}`}
+                    aria-live="polite"
+                  >
+                    {isVi ? 'Caps Lock đang bật' : 'Caps Lock is on'}
+                  </span>
+                </div>
                 <div className="f3-u244-bx">
                   <div
                     className={`f3-u404-f ${passFocused ? 'is-f' : ''} ${
@@ -409,7 +451,15 @@ export const AuthModal: React.FC = () => {
                       autoComplete={mode === 'signin' ? 'current-password' : 'new-password'}
                       value={password}
                       onFocus={() => setPassFocused(true)}
-                      onBlur={() => setPassFocused(false)}
+                      onBlur={() => {
+                        setPassFocused(false);
+                        setCapsLockOn(false);
+                      }}
+                      onKeyUp={(e) => {
+                        if (typeof e.getModifierState === 'function') {
+                          setCapsLockOn(e.getModifierState('CapsLock'));
+                        }
+                      }}
                       onChange={(e) => {
                         setPassword(e.target.value);
                         if (signInErrField === 'password') {
@@ -426,23 +476,30 @@ export const AuthModal: React.FC = () => {
                       aria-pressed={showPass}
                       onClick={() => setShowPass((prev) => !prev)}
                     >
-                      <svg viewBox="0 0 20 20" aria-hidden="true">
-                        <g className="lid">
-                          <path d="M2 10s3-5.2 8-5.2S18 10 18 10s-3 5.2-8 5.2S2 10 2 10z" />
-                          <circle cx="10" cy="10" r="2.4" />
+                      <svg viewBox="0 0 24 24" aria-hidden="true">
+                        <g className="f3-u062-eye-lid">
+                          <path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z" />
+                          <circle cx="12" cy="12" r="3" />
                         </g>
-                        <g className="lash">
-                          <path d="M3 10.4c2 2.4 4.4 3.4 7 3.4s5-1 7-3.4M6 13l-1 1.6M10 14v1.8M14 13l1 1.6" />
-                        </g>
+                        <path className="f3-u062-eye-slash" d="M4 4l16 16" />
                       </svg>
                     </button>
                   </div>
                 </div>
 
-                {mode === 'signin' && signInErr && (
-                  <p className="mt-1.5 mb-0 text-xs font-semibold" style={{ color: 'var(--danger)' }}>
-                    {signInErr}
-                  </p>
+                {mode === 'signin' && (
+                  <div className="flex items-center justify-between gap-2 mt-1.5">
+                    <span className="text-xs font-semibold" style={{ color: 'var(--danger)' }}>
+                      {signInErr}
+                    </span>
+                    <a
+                      href="mailto:f3dn43.25152@gmail.com?subject=%5BF3DN%20Password%20Reset%5D%20Y%C3%AAu%20c%E1%BA%A7u%20c%E1%BA%A5p%20l%E1%BA%A1i%20m%E1%BA%ADt%20kh%E1%BA%A9u"
+                      className="text-xs font-semibold hover:underline shrink-0"
+                      style={{ color: 'var(--accent)' }}
+                    >
+                      {isVi ? 'Quên mật khẩu?' : 'Forgot password?'}
+                    </a>
+                  </div>
                 )}
 
                 {mode === 'signup' && (
@@ -594,6 +651,30 @@ export const AuthModal: React.FC = () => {
                 </button>
               </div>
             </form>
+            </div>
+
+            {/* Lucian #062 Slide-In Welcome Confirmation Pane */}
+            <div className="f3-u062-hi" aria-hidden={!showWelcome}>
+              <span className="f3-u062-av" aria-hidden="true">
+                {(welcomeUser?.name || 'F').slice(0, 1).toUpperCase()}
+              </span>
+              <h3 className="f3-display text-3xl mt-5" style={{ color: 'var(--fg)' }}>
+                {isVi
+                  ? `Chào mừng, ${welcomeUser?.name || 'F3DN'}`
+                  : `Welcome in, ${welcomeUser?.name || 'F3DN'}`}
+              </h3>
+              <p className="font-mono text-xs mt-1.5" style={{ color: 'var(--fg-faint)' }}>
+                @{welcomeUser?.handle || 'f3dn.member'} · F3DN #25152
+              </p>
+              <button
+                type="button"
+                tabIndex={showWelcome ? 0 : -1}
+                onClick={closeModal}
+                className="f3-btn f3-btn-primary text-xs py-2 px-5 mt-5"
+              >
+                {isVi ? 'Tiếp tục' : 'Continue'}
+              </button>
+            </div>
           </motion.div>
         </motion.div>
       )}

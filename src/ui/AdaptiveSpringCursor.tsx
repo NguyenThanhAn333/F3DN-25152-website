@@ -159,14 +159,21 @@ export const AdaptiveSpringCursor: React.FC = () => {
       pos.x = e.clientX;
       pos.y = e.clientY;
 
+      const detected = detectTarget(hitEl);
+      if (!detected.mode) {
+        if (visible) hide();
+        return;
+      }
+
       if (!visible) {
         visible = true;
         sp.x = pos.x;
         sp.y = pos.y;
+        vel.x = 0;
+        vel.y = 0;
         document.documentElement.classList.add('f3-u314-active');
       }
 
-      const detected = detectTarget(hitEl);
       if (detected.mode !== mode || (detected.mode === 'btn' && detected.el !== lastEl)) {
         lastEl = detected.el;
         setMode(detected.mode, detected.el);

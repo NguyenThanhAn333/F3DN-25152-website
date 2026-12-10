@@ -22,6 +22,7 @@ export interface CommunityUser {
 
 export interface CommunityComment {
   id: string;
+  parentId?: string;
   author: string;
   body: string;
   createdAt: string;

@@ -1192,11 +1192,13 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
       }
 
       const author = session?.username || normalizeHandle(sanitizeString(body.author, 32)) || 'f3dn.member';
+      const parentId = sanitizeString(body.parentId, 80) || undefined;
       const result = await mutateDb<{ post: StoredCommunityPost; comment: StoredCommunityPost['comments'][number] } | null>((db) => {
         const post = db.posts.find((p) => p.id === postId);
         if (!post) return null;
         const comment = {
           id: `c-${Date.now()}-${crypto.randomBytes(2).toString('hex')}`,
+          ...(parentId ? { parentId } : {}),
           author,
           authorId: session?.id,
           body: text,

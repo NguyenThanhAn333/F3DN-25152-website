@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { TagChipsInput } from '../components/TagChipsInput';
 import { GhostTextarea } from '../ui/GhostTextarea';
-import { MentionCommentBox, type MentionPerson } from '../ui/MentionCommentBox';
+import { ThreadRepliesSection } from '../ui/ThreadRepliesSection';
 import { FileDropzone, type UploadedFileItem } from '../ui/FileDropzone';
 import { EmojiPickerPopover } from '../ui/EmojiPickerPopover';
 import { ComposerFormattingToolbar } from '../ui/ComposerFormattingToolbar';
@@ -757,7 +757,7 @@ export const CommunityPage: React.FC = () => {
     });
   };
 
-  const submitCommentText = (postId: string, rawText: string) => {
+  const submitCommentText = (postId: string, rawText: string, parentId?: string) => {
     const text = rawText.trim();
     if (!text) return;
     const mod = moderateText(text);
@@ -777,6 +777,7 @@ export const CommunityPage: React.FC = () => {
               ...p.comments,
               {
                 id: `c-${Date.now()}`,
+                ...(parentId ? { parentId } : {}),
                 author: user?.username ?? 'f3dn.member',
                 body: text,
                 createdAt: new Date().toISOString(),
@@ -787,9 +788,11 @@ export const CommunityPage: React.FC = () => {
     );
     setPosts(next);
     broadcast('posts', next);
-    setCommentDrafts((prev) => ({ ...prev, [postId]: '' }));
+    if (!parentId) {
+      setCommentDrafts((prev) => ({ ...prev, [postId]: '' }));
+    }
     void apiClient
-      .addComment(postId, text, user?.username ?? 'f3dn.member')
+      .addComment(postId, text, user?.username ?? 'f3dn.member', parentId)
       .then((res) => setPosts((prev) => prev.map((p) => (p.id === postId ? res.post : p))))
       .catch(() => {});
   };
@@ -2612,60 +2615,33 @@ export const CommunityPage: React.FC = () => {
                                     )}
                                   </div>
 
-                                  {/* Inline Thread Replies */}
+                                  {/* Threads-style Nested Replies */}
                                   {(post.comments.length > 0 || isReplyOpen) && (
-                                    <div className="pt-2 space-y-2">
-                                      {post.comments.map((c) => (
-                                        <div
-                                          key={c.id}
-                                          className="rounded-2xl px-3 py-2 text-xs border"
-                                          style={{ background: 'var(--bg-raised)', borderColor: 'var(--line)' }}
-                                        >
-                                          <span className="font-bold mr-1.5" style={{ color: 'var(--fg)' }}>
-                                            {c.author}
-                                          </span>
-                                          <span style={{ color: 'var(--fg-muted)' }}>{c.body}</span>
-                                        </div>
-                                      ))}
-
-                                      {isReplyOpen && (
-                                        <div className="pt-1.5">
-                                          <MentionCommentBox
-                                            value={commentDrafts[post.id] ?? ''}
-                                            onChange={(val) =>
-                                              setCommentDrafts((prev) => ({ ...prev, [post.id]: val }))
-                                            }
-                                            onSubmit={(txt) => submitCommentText(post.id, txt)}
-                                            placeholder={
-                                              isVi
-                                                ? `Trả lời @${post.authorHandle}... (gõ @ để nhắc tên)`
-                                                : `Reply to @${post.authorHandle}... (type @ to mention)`
-                                            }
-                                            people={(() => {
-                                              const base: MentionPerson[] = [
-                                                { handle: 'F3DN', role: 'FTC #25152', gradA: '#7CCBFF', gradB: '#3B6CF0' },
-                                              ];
-                                              const authorHandle = (post.authorHandle || '').trim();
-                                              const lowerAuthor = authorHandle.toLowerCase();
-                                              const isUnifiedF3dn =
-                                                !lowerAuthor ||
-                                                lowerAuthor === 'f3dn' ||
-                                                lowerAuthor === 'f3dn.25152' ||
-                                                lowerAuthor.startsWith('f3dn.');
-                                              if (!isUnifiedF3dn) {
-                                                base.unshift({
-                                                  handle: authorHandle,
-                                                  role: 'Author',
-                                                  gradA: '#8BA3C5',
-                                                  gradB: '#495B7D',
-                                                });
-                                              }
-                                              return base;
-                                            })()}
-                                          />
-                                        </div>
-                                      )}
-                                    </div>
+                                    <ThreadRepliesSection
+                                      post={post}
+                                      isVi={isVi}
+                                      user={user}
+                                      draft={commentDrafts[post.id] ?? ''}
+                                      onDraftChange={(val) =>
+                                        setCommentDrafts((prev) => ({ ...prev, [post.id]: val }))
+                                      }
+                                      onSubmitReply={(txt, parentId) =>
+                                        submitCommentText(post.id, txt, parentId)
+                                      }
+                                      onShareComment={(c) => {
+                                        navigator.clipboard
+                                          ?.writeText(`${c.author}: ${c.body}`)
+                                          .catch(() => {});
+                                        pushToast({
+                                          title: isVi
+                                            ? 'Đã sao chép bình luận'
+                                            : 'Reply copied',
+                                          type: 'success',
+                                        });
+                                      }}
+                                      onViewActivity={() => setNavView('activity')}
+                                      formatTime={formatRelativeTime}
+                                    />
                                   )}
                                 </div>
                               </div>

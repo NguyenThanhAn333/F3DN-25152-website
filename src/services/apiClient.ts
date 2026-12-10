@@ -162,12 +162,12 @@ export const apiClient = {
       method: 'POST',
       body: JSON.stringify({ emoji }),
     }),
-  addComment: (postId: string, body: string, author?: string) =>
+  addComment: (postId: string, body: string, author?: string, parentId?: string) =>
     requestJson<{ comment: CommunityComment; post: CommunityPost }>(
       `/api/community/posts/${encodeURIComponent(postId)}/comments`,
       {
         method: 'POST',
-        body: JSON.stringify({ body, author }),
+        body: JSON.stringify({ body, author, ...(parentId ? { parentId } : {}) }),
       }
     ),
 

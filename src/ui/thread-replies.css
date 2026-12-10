@@ -1,0 +1,269 @@
+/* Threads-style Nested Replies with Curved Connector Line — F3DN themed */
+
+.f3-rep-wrap {
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+}
+
+.f3-rep-topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.f3-rep-sort {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border: 0;
+  background: transparent;
+  padding: 2px 4px;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--fg);
+  cursor: pointer;
+}
+
+.f3-rep-sort:hover {
+  opacity: 0.8;
+}
+
+.f3-rep-act-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border: 0;
+  background: transparent;
+  padding: 2px 4px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--fg-faint);
+  cursor: pointer;
+}
+
+.f3-rep-act-link:hover {
+  color: var(--fg-muted);
+}
+
+/* Inline Rounded Pill Reply Bar */
+.f3-rep-pill {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 6px 10px;
+  border-radius: 22px;
+  background: var(--bg);
+  border: 1px solid var(--line-strong);
+  margin-bottom: 12px;
+}
+
+.f3-rep-pill-av {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  margin-top: 4px;
+  background: linear-gradient(140deg, #3b6cf0, #1d4e89);
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 800;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  border: 1px solid var(--line-strong);
+}
+
+.f3-rep-pill-av img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.f3-rep-pill-box {
+  flex: 1;
+  min-width: 0;
+}
+
+/* Comment Tree */
+.f3-rep-list {
+  display: flex;
+  flex-direction: column;
+}
+
+.f3-rep-thread {
+  padding: 12px 0;
+  border-top: 1px solid var(--line);
+}
+
+.f3-rep-thread:first-child {
+  border-top: 0;
+  padding-top: 4px;
+}
+
+.f3-rep-node {
+  display: grid;
+  grid-template-columns: 34px minmax(0, 1fr);
+  gap: 10px;
+}
+
+.f3-rep-left {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.f3-rep-av {
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  background: linear-gradient(140deg, #3b6cf0, #1d4e89);
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 800;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  border: 1px solid var(--line-strong);
+}
+
+.f3-rep-av.is-sm {
+  width: 26px;
+  height: 26px;
+  font-size: 10px;
+}
+
+.f3-rep-av img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+/* Vertical + Curved L-Connector matching Threads screenshot */
+.f3-rep-stem {
+  width: 1.5px;
+  flex: 1;
+  min-height: 18px;
+  margin-top: 6px;
+  background: var(--line-strong);
+  border-radius: 999px;
+}
+
+.f3-rep-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.f3-rep-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+}
+
+.f3-rep-author {
+  font-size: 13px;
+  font-weight: 750;
+  color: var(--fg);
+}
+
+.f3-rep-time {
+  font-size: 12px;
+  color: var(--fg-faint);
+}
+
+.f3-rep-badge {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--fg-faint);
+}
+
+.f3-rep-body {
+  margin: 3px 0 0;
+  font-size: 13.5px;
+  line-height: 1.48;
+  color: var(--fg);
+  word-break: break-word;
+  white-space: pre-line;
+}
+
+.f3-rep-actions {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  margin-top: 8px;
+}
+
+.f3-rep-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border: 0;
+  background: transparent;
+  padding: 2px 0;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--fg-muted);
+  cursor: pointer;
+  transition: color 0.18s, transform 0.18s;
+}
+
+.f3-rep-btn:hover {
+  color: var(--fg);
+}
+
+.f3-rep-btn:active {
+  transform: scale(0.92);
+}
+
+.f3-rep-btn.is-liked {
+  color: #f43f5e;
+}
+
+.f3-rep-btn.is-reposted {
+  color: #22c55e;
+}
+
+/* Nested Children with curved L-branch */
+.f3-rep-children {
+  margin-top: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.f3-rep-child {
+  position: relative;
+  display: grid;
+  grid-template-columns: 34px 28px minmax(0, 1fr);
+  gap: 8px;
+  align-items: start;
+}
+
+.f3-rep-curve {
+  position: relative;
+  height: 22px;
+}
+
+.f3-rep-curve::before {
+  content: '';
+  position: absolute;
+  left: 16px;
+  top: -10px;
+  width: 18px;
+  height: 24px;
+  border-left: 1.5px solid var(--line-strong);
+  border-bottom: 1.5px solid var(--line-strong);
+  border-bottom-left-radius: 12px;
+}
+
+.f3-rep-nested-input {
+  margin-top: 8px;
+  margin-left: 42px;
+}

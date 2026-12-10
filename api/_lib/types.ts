@@ -44,6 +44,7 @@ export interface PublicUser {
 
 export interface CommunityComment {
   id: string;
+  parentId?: string;
   author: string;
   authorId?: string;
   body: string;

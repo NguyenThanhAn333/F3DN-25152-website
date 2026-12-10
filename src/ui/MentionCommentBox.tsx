@@ -28,14 +28,20 @@ export const MentionCommentBox: React.FC<MentionCommentBoxProps> = ({
 }) => {
   const uid = useId();
   const rootRef = useRef<HTMLDivElement>(null);
+  const boxRef = useRef<HTMLDivElement>(null);
+  const edRef = useRef<HTMLDivElement>(null);
   const taRef = useRef<HTMLTextAreaElement>(null);
   const hlRef = useRef<HTMLDivElement>(null);
+  const mzRef = useRef<HTMLDivElement>(null);
+  const popRef = useRef<HTMLDivElement>(null);
 
   const [open, setOpen] = useState(false);
   const [anchor, setAnchor] = useState(-1);
   const [query, setQuery] = useState('');
   const [activeIdx, setActiveIdx] = useState(0);
   const [popAt, setPopAt] = useState(-1);
+  const [popPos, setPopPos] = useState<{ left: number; top: number; origin: string } | null>(null);
+  const [liveMsg, setLiveMsg] = useState('');
   const dismissedRef = useRef(-1);
 
   const handles = useMemo(() => people.map((p) => p.handle), [people]);
@@ -64,6 +70,42 @@ export const MentionCommentBox: React.FC<MentionCommentBoxProps> = ({
     }
   }, [activeIdx, filtered.length]);
 
+  const placePopover = (text: string, anchorIdx: number, visibleCount: number) => {
+    const root = rootRef.current;
+    const box = boxRef.current;
+    const ed = edRef.current;
+    const mz = mzRef.current;
+    const ta = taRef.current;
+    const pop = popRef.current;
+    if (!root || !box || !ed || !mz || !ta || !pop) return;
+
+    mz.textContent = text.slice(0, Math.max(0, anchorIdx));
+    const marker = document.createElement('span');
+    marker.textContent = '@';
+    mz.appendChild(marker);
+
+    const ax = box.offsetLeft + ed.offsetLeft + marker.offsetLeft;
+    const ay = box.offsetTop + ed.offsetTop + marker.offsetTop - ta.scrollTop;
+    const popW = pop.offsetWidth || 216;
+    const x = Math.max(6, Math.min(Math.max(6, root.offsetWidth - popW - 6), ax - 12));
+    const h = 10 + Math.max(1, visibleCount) * ROW_H;
+    const yDown = ay + 22 + 6;
+    const flipUp = yDown + h > Math.max(root.offsetHeight + 160, 240);
+    const y = flipUp ? Math.max(4, ay - h - 6) : yDown;
+
+    setPopPos({
+      left: x,
+      top: y,
+      origin: `${Math.max(12, ax - x + 6)}px ${flipUp ? '100%' : '0%'}`,
+    });
+  };
+
+  useEffect(() => {
+    if (open && anchor >= 0 && filtered.length > 0) {
+      placePopover(value, anchor, filtered.length);
+    }
+  }, [open, anchor, filtered.length, value]);
+
   const detectMention = (text: string, caret: number) => {
     const slice = text.slice(0, caret);
     const m = /(^|\s)@([^\s@]{0,20})$/.exec(slice);
@@ -75,13 +117,14 @@ export const MentionCommentBox: React.FC<MentionCommentBoxProps> = ({
     const a = caret - m[2].length - 1;
     if (a === dismissedRef.current) return;
     const nextQ = m[2];
-    const hasMatches = people.some(
+    const matches = people.filter(
       (p) =>
         p.handle.toLowerCase().includes(nextQ.toLowerCase()) ||
         p.role.toLowerCase().includes(nextQ.toLowerCase())
     );
-    if (!hasMatches) {
+    if (matches.length === 0) {
       setOpen(false);
+      setLiveMsg('No matching members');
       return;
     }
     if (!open || a !== anchor) {
@@ -90,6 +133,8 @@ export const MentionCommentBox: React.FC<MentionCommentBoxProps> = ({
     setAnchor(a);
     setQuery(nextQ);
     setOpen(true);
+    setLiveMsg(`${matches.length} members`);
+    window.requestAnimationFrame(() => placePopover(text, a, matches.length));
   };
 
   const pickPerson = (person: MentionPerson) => {
@@ -134,7 +179,25 @@ export const MentionCommentBox: React.FC<MentionCommentBoxProps> = ({
     const clean = value.trim();
     if (!clean) return;
     setOpen(false);
-    onSubmit(clean);
+    const finish = () => {
+      setLiveMsg('Comment posted');
+      onSubmit(clean);
+    };
+    const reduced =
+      typeof window !== 'undefined' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (hlRef.current && typeof hlRef.current.animate === 'function' && !reduced) {
+      const anim = hlRef.current.animate(
+        [
+          { opacity: 1, transform: 'none' },
+          { opacity: 0, transform: 'translateY(-10px)' },
+        ],
+        { duration: 220, easing: 'cubic-bezier(.4,0,.6,1)' }
+      );
+      anim.onfinish = finish;
+    } else {
+      finish();
+    }
   };
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
@@ -193,7 +256,13 @@ export const MentionCommentBox: React.FC<MentionCommentBoxProps> = ({
         parts.push(<React.Fragment key={`t-${last}`}>{value.slice(last, m.index)}</React.Fragment>);
       }
       parts.push(
-        <span key={`m-${m.index}`} className={`f3-u451-m ${m.index === popAt ? 'is-pop' : ''}`}>
+        <span
+          key={`m-${m.index}`}
+          className={`f3-u451-m ${m.index === popAt ? 'is-pop' : ''}`}
+          onAnimationEnd={() => {
+            if (m && m.index === popAt) setPopAt(-1);
+          }}
+        >
           {m[0]}
         </span>
       );
@@ -208,18 +277,20 @@ export const MentionCommentBox: React.FC<MentionCommentBoxProps> = ({
   return (
     <div ref={rootRef} className={`f3-u451 ${open ? 'is-open' : ''}`}>
       <div
+        ref={boxRef}
         className="f3-u451-box"
         onMouseDown={(e) => {
-          if (e.target === e.currentTarget) {
+          if (e.target === e.currentTarget || e.target === edRef.current) {
             e.preventDefault();
             taRef.current?.focus({ preventScroll: true });
           }
         }}
       >
-        <div className="f3-u451-ed">
+        <div ref={edRef} className="f3-u451-ed">
           <div ref={hlRef} className="f3-u451-hl" aria-hidden="true">
             {renderedHighlight}
           </div>
+          <div ref={mzRef} className="f3-u451-mz" aria-hidden="true" />
           <textarea
             ref={taRef}
             rows={2}
@@ -232,6 +303,9 @@ export const MentionCommentBox: React.FC<MentionCommentBoxProps> = ({
             onScroll={() => {
               if (hlRef.current && taRef.current) {
                 hlRef.current.scrollTop = taRef.current.scrollTop;
+              }
+              if (open && anchor >= 0) {
+                placePopover(value, anchor, filtered.length);
               }
             }}
             onClick={(e) => detectMention(value, e.currentTarget.selectionStart)}
@@ -279,9 +353,15 @@ export const MentionCommentBox: React.FC<MentionCommentBoxProps> = ({
         </div>
       </div>
 
-      {/* Floating @mention spring popover */}
+      {/* Floating @mention spring popover anchored to @ caret */}
       <div
+        ref={popRef}
         className="f3-u451-pop"
+        style={
+          popPos
+            ? { left: `${popPos.left}px`, top: `${popPos.top}px`, transformOrigin: popPos.origin }
+            : undefined
+        }
         onMouseDown={(e) => e.preventDefault()}
       >
         <i
@@ -290,28 +370,46 @@ export const MentionCommentBox: React.FC<MentionCommentBoxProps> = ({
           style={{ '--u451-py': `${activeIdx * ROW_H}px` } as React.CSSProperties}
         />
         <div id={`${uid}-lb`} className="f3-u451-lb" role="listbox" aria-label="Members">
-          {filtered.map((person, idx) => (
-            <div
-              key={person.handle}
-              role="option"
-              aria-selected={idx === activeIdx}
-              className="f3-u451-o"
-              onPointerEnter={() => setActiveIdx(idx)}
-              onClick={() => pickPerson(person)}
-            >
-              <span
-                className="f3-u451-av"
-                aria-hidden="true"
-                style={{ '--u451-a': person.gradA, '--u451-b': person.gradB } as React.CSSProperties}
+          {filtered.map((person, idx) => {
+            const q = query.trim().toLowerCase();
+            const matchIdx = q ? person.handle.toLowerCase().indexOf(q) : -1;
+            return (
+              <div
+                key={person.handle}
+                role="option"
+                aria-selected={idx === activeIdx}
+                className="f3-u451-o"
+                onPointerEnter={() => setActiveIdx(idx)}
+                onClick={() => pickPerson(person)}
               >
-                {person.handle.charAt(0).toUpperCase()}
-              </span>
-              <span className="f3-u451-nm">@{person.handle}</span>
-              <span className="f3-u451-rl">{person.role}</span>
-            </div>
-          ))}
+                <span
+                  className="f3-u451-av"
+                  aria-hidden="true"
+                  style={{ '--u451-a': person.gradA, '--u451-b': person.gradB } as React.CSSProperties}
+                >
+                  {person.handle.charAt(0).toUpperCase()}
+                </span>
+                <span className="f3-u451-nm">
+                  @
+                  {matchIdx >= 0 ? (
+                    <>
+                      {person.handle.slice(0, matchIdx)}
+                      <mark>{person.handle.slice(matchIdx, matchIdx + q.length)}</mark>
+                      {person.handle.slice(matchIdx + q.length)}
+                    </>
+                  ) : (
+                    person.handle
+                  )}
+                </span>
+                <span className="f3-u451-rl">{person.role}</span>
+              </div>
+            );
+          })}
         </div>
       </div>
+      <p className="sr-only" role="status">
+        {liveMsg}
+      </p>
     </div>
   );
 };

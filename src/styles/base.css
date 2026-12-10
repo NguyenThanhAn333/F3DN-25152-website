@@ -1218,7 +1218,8 @@ html[data-lang-phase] :is(.f3-btn, label, .f3-eyebrow, .f3-u041-t, button > span
 }
 
 .f3-u451-ta,
-.f3-u451-hl {
+.f3-u451-hl,
+.f3-u451-mz {
   display: block;
   width: 100%;
   min-height: 44px;
@@ -1262,7 +1263,8 @@ html[data-lang-phase] :is(.f3-btn, label, .f3-eyebrow, .f3-u041-t, button > span
   color: transparent;
 }
 
-.f3-u451-hl {
+.f3-u451-hl,
+.f3-u451-mz {
   position: absolute;
   left: 0;
   top: 0;
@@ -1271,6 +1273,10 @@ html[data-lang-phase] :is(.f3-btn, label, .f3-eyebrow, .f3-u041-t, button > span
   overflow: hidden;
   color: var(--fg);
   pointer-events: none;
+}
+
+.f3-u451-mz {
+  visibility: hidden;
 }
 
 .f3-u451-m {
@@ -1363,6 +1369,12 @@ html[data-lang-phase] :is(.f3-btn, label, .f3-eyebrow, .f3-u041-t, button > span
   transform: scale(0.6);
 }
 
+.f3-u451.is-open .f3-u451-send {
+  opacity: 0;
+  transform: scale(0.6);
+  pointer-events: none;
+}
+
 .f3-u451-send svg {
   width: 15px;
   height: 15px;
@@ -1451,11 +1463,22 @@ html[data-lang-phase] :is(.f3-btn, label, .f3-eyebrow, .f3-u041-t, button > span
   flex: 1;
   min-width: 0;
   font-size: 13px;
-  font-weight: 600;
-  color: var(--fg);
+  font-weight: 500;
+  color: var(--fg-muted);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+  transition: color 150ms ease;
+}
+
+.f3-u451-nm mark {
+  background: none;
+  color: var(--fg);
+  font-weight: 700;
+}
+
+.f3-u451-o[aria-selected='true'] .f3-u451-nm {
+  color: var(--fg);
 }
 
 .f3-u451-rl {

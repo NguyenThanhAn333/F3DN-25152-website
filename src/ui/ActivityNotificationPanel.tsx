@@ -27,7 +27,45 @@ export const ActivityNotificationPanel: React.FC<ActivityNotificationPanelProps>
   const [filter, setFilter] = useState<'all' | 'mentions'>('all');
   const [ringing, setRinging] = useState(false);
   const [readIds, setReadIds] = useState<Record<string, boolean>>({ 'act-4': true });
+  const [optInState, setOptInState] = useState<'prompt' | 'on' | 'later'>(() => {
+    try {
+      const saved = window.localStorage.getItem('f3dn_notify_optin_v1');
+      if (saved === 'on' || saved === 'later') return saved;
+    } catch {
+      // ignore
+    }
+    return 'prompt';
+  });
+  const [previewToast, setPreviewToast] = useState(false);
   const timersRef = useRef<number[]>([]);
+
+  const handleTurnOnNotifications = async () => {
+    try {
+      if (typeof Notification !== 'undefined' && Notification.permission === 'default') {
+        await Notification.requestPermission();
+      }
+    } catch {
+      // ignore unsupported browser permission prompt
+    }
+    setOptInState('on');
+    try {
+      window.localStorage.setItem('f3dn_notify_optin_v1', 'on');
+    } catch {
+      // ignore
+    }
+    triggerBellRing();
+    setPreviewToast(true);
+    window.setTimeout(() => setPreviewToast(false), 3200);
+  };
+
+  const handleLaterNotifications = () => {
+    setOptInState('later');
+    try {
+      window.localStorage.setItem('f3dn_notify_optin_v1', 'later');
+    } catch {
+      // ignore
+    }
+  };
 
   const items = useMemo<ActivityItem[]>(
     () => [
@@ -188,6 +226,16 @@ export const ActivityNotificationPanel: React.FC<ActivityNotificationPanelProps>
         </div>
 
         <div className="flex items-center gap-2.5">
+          {optInState === 'later' && (
+            <button
+              type="button"
+              onClick={() => setOptInState('prompt')}
+              className="border-0 bg-transparent p-0 text-xs font-semibold cursor-pointer hover:underline"
+              style={{ color: '#f59e0b' }}
+            >
+              {isVi ? 'Bật thông báo' : 'Enable alerts'}
+            </button>
+          )}
           <button
             type="button"
             disabled={unreadCount === 0}
@@ -218,6 +266,89 @@ export const ActivityNotificationPanel: React.FC<ActivityNotificationPanelProps>
           </button>
         </div>
       </div>
+
+      {/* Lucian #290 Smart Notification Opt-In Banner */}
+      {optInState !== 'later' && (
+        <div className={`f3-u290 ${optInState === 'on' ? 'is-on' : ''}`}>
+          <div className="f3-u290-bl" aria-hidden="true">
+            <svg viewBox="0 0 28 28" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+              {optInState === 'on' ? (
+                <path d="M6 14.5l5 5L22 8.5" />
+              ) : (
+                <path d="M7 19v-7a7 7 0 0 1 14 0v7l2 2.5H5zM11.5 24a2.6 2.6 0 0 0 5 0" />
+              )}
+            </svg>
+          </div>
+
+          <div className="flex-1 min-w-0 space-y-0.5">
+            <p className="text-xs sm:text-sm font-bold" style={{ color: 'var(--fg)' }}>
+              {optInState === 'on'
+                ? isVi
+                  ? 'Đã bật thông báo phản hồi'
+                  : 'Reply notifications are on'
+                : isVi
+                  ? 'Nhận thông báo khi có người trả lời?'
+                  : 'Want a heads-up when someone replies?'}
+            </p>
+            <p className="text-[11px] leading-snug" style={{ color: 'var(--fg-faint)' }}>
+              {optInState === 'on'
+                ? isVi
+                  ? 'Bạn sẽ nhận thông báo ngay khi có tương tác mới tại F3DN Threads.'
+                  : 'You will be notified immediately on new replies and mentions.'
+                : isVi
+                  ? 'Chỉ những tin quan trọng. Có thể tắt bất cứ lúc nào trong Cài đặt.'
+                  : 'Only the important stuff. Turn it off anytime in Settings.'}
+            </p>
+          </div>
+
+          {optInState === 'prompt' && (
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={handleLaterNotifications}
+                className="px-2.5 py-1.5 rounded-xl border text-xs font-semibold cursor-pointer"
+                style={{
+                  background: 'transparent',
+                  borderColor: 'var(--line-strong)',
+                  color: 'var(--fg-muted)',
+                }}
+              >
+                {isVi ? 'Để sau' : 'Later'}
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleTurnOnNotifications()}
+                className="px-3 py-1.5 rounded-xl border-0 text-xs font-bold cursor-pointer"
+                style={{ background: 'var(--fg)', color: 'var(--bg)' }}
+              >
+                {isVi ? 'Bật ngay' : 'Turn on'}
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+
+      {previewToast && (
+        <div className="f3-u290-nt" role="status">
+          <span
+            className="w-7 h-7 rounded-lg grid place-items-center text-[11px] font-bold shrink-0"
+            style={{ background: 'var(--accent-soft)', color: 'var(--fg)' }}
+            aria-hidden="true"
+          >
+            F3
+          </span>
+          <div className="min-w-0 text-xs">
+            <b className="block font-bold" style={{ color: 'var(--fg)' }}>
+              {isVi ? 'f3dn.software vừa trả lời' : 'f3dn.software replied'}
+            </b>
+            <span className="block truncate" style={{ color: 'var(--fg-muted)' }}>
+              {isVi
+                ? '“Cấu hình PIDF mới đã sẵn sàng để test trên sân!”'
+                : '“New PIDF tuning is ready for field testing!”'}
+            </span>
+          </div>
+        </div>
+      )}
 
       {/* Notification List */}
       <ul className="m-0 p-0 list-none space-y-1" aria-live="polite">

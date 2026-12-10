@@ -1,0 +1,81 @@
+/* Free-Drag Column Resizers for F3DN Threads (CommunityPage only) */
+
+.f3-threads-shell {
+  display: grid;
+  grid-template-columns: 1fr;
+  justify-content: center;
+  gap: 20px;
+  align-items: start;
+}
+
+@media (min-width: 1024px) {
+  .f3-threads-shell {
+    grid-template-columns: auto minmax(460px, var(--threads-center-w, 640px)) 14px var(--threads-right-w, 304px) 12px;
+    gap: 0;
+  }
+
+  .f3-threads-shell > :first-child {
+    margin-right: 18px;
+  }
+
+  .f3-threads-shell.is-messages {
+    grid-template-columns: auto minmax(560px, var(--threads-dm-w, 960px)) 14px;
+    gap: 0;
+  }
+}
+
+.f3-threads-shell.is-dragging {
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.f3-threads-resizer {
+  display: none;
+  position: sticky;
+  top: 112px;
+  height: calc(100vh - 180px);
+  min-height: 360px;
+  cursor: col-resize;
+  align-items: center;
+  justify-content: center;
+  touch-action: none;
+  z-index: 15;
+}
+
+@media (min-width: 1024px) {
+  .f3-threads-resizer {
+    display: flex;
+  }
+}
+
+.f3-threads-resizer::before {
+  content: '';
+  width: 2px;
+  height: 100%;
+  border-radius: 999px;
+  background: transparent;
+  transition: background-color 0.2s ease;
+}
+
+.f3-threads-resizer::after {
+  content: '';
+  position: absolute;
+  width: 4px;
+  height: 52px;
+  border-radius: 999px;
+  background: var(--line-strong);
+  opacity: 0.65;
+  transition: opacity 0.2s ease, height 0.25s cubic-bezier(0.34, 1.45, 0.64, 1), background-color 0.2s ease;
+}
+
+.f3-threads-resizer:hover::before,
+.f3-threads-shell.is-dragging .f3-threads-resizer.is-active::before {
+  background: color-mix(in srgb, var(--accent) 35%, transparent);
+}
+
+.f3-threads-resizer:hover::after,
+.f3-threads-shell.is-dragging .f3-threads-resizer.is-active::after {
+  opacity: 1;
+  height: 84px;
+  background: var(--accent);
+}

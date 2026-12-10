@@ -15,6 +15,7 @@ import { F3dnProfileCard } from '../ui/F3dnProfileCard';
 import { HoldToDeleteModal } from '../ui/HoldToDeleteModal';
 import { PostContextMenu } from '../ui/PostContextMenu';
 import { QuotablePostBody } from '../ui/QuotablePostBody';
+import '../ui/threads-resizer.css';
 import {
   PaperPlaneSendButton,
   PaperPlaneSky,
@@ -256,6 +257,77 @@ export const CommunityPage: React.FC = () => {
   const [profileTab, setProfileTab] = useState<ProfileTab>('threads');
   const [activityTab, setActivityTab] = useState<ActivityTab>('all');
   const [deleteCandidate, setDeleteCandidate] = useState<{ post: CommunityPost; index: number } | null>(null);
+
+  // User-draggable Threads column widths (persisted to localStorage)
+  const [threadsCenterW, setThreadsCenterW] = useState<number>(() => {
+    try {
+      const v = Number(window.localStorage.getItem('f3dn_threads_center_w'));
+      return Number.isFinite(v) && v >= 460 && v <= 1040 ? v : 640;
+    } catch {
+      return 640;
+    }
+  });
+  const [threadsRightW, setThreadsRightW] = useState<number>(() => {
+    try {
+      const v = Number(window.localStorage.getItem('f3dn_threads_right_w'));
+      return Number.isFinite(v) && v >= 260 && v <= 420 ? v : 304;
+    } catch {
+      return 304;
+    }
+  });
+  const [threadsDmW, setThreadsDmW] = useState<number>(() => {
+    try {
+      const v = Number(window.localStorage.getItem('f3dn_threads_dm_w'));
+      return Number.isFinite(v) && v >= 560 && v <= 1180 ? v : 960;
+    } catch {
+      return 960;
+    }
+  });
+  const [draggingHandle, setDraggingHandle] = useState<'center' | 'right' | 'dm' | null>(null);
+
+  const startDragColumn = (
+    kind: 'center' | 'right' | 'dm',
+    e: React.PointerEvent<HTMLDivElement>
+  ) => {
+    e.preventDefault();
+    const startX = e.clientX;
+    const startVal =
+      kind === 'center' ? threadsCenterW : kind === 'right' ? threadsRightW : threadsDmW;
+    const minVal = kind === 'center' ? 460 : kind === 'right' ? 260 : 560;
+    const maxVal =
+      kind === 'center'
+        ? Math.min(1040, window.innerWidth - 360)
+        : kind === 'right'
+          ? 420
+          : Math.min(1180, window.innerWidth - 140);
+    setDraggingHandle(kind);
+    let latest = startVal;
+
+    const onMove = (ev: PointerEvent) => {
+      latest = Math.max(minVal, Math.min(maxVal, Math.round(startVal + (ev.clientX - startX))));
+      if (kind === 'center') setThreadsCenterW(latest);
+      else if (kind === 'right') setThreadsRightW(latest);
+      else setThreadsDmW(latest);
+    };
+    const onUp = () => {
+      setDraggingHandle(null);
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      try {
+        const key =
+          kind === 'center'
+            ? 'f3dn_threads_center_w'
+            : kind === 'right'
+              ? 'f3dn_threads_right_w'
+              : 'f3dn_threads_dm_w';
+        window.localStorage.setItem(key, String(latest));
+      } catch {
+        // ignore
+      }
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+  };
   const [editingBio, setEditingBio] = useState(false);
   const [editDisplayName, setEditDisplayName] = useState(user?.displayName ?? '');
   const [editUsername, setEditUsername] = useState(user?.username ?? '');
@@ -1042,14 +1114,19 @@ export const CommunityPage: React.FC = () => {
 
   return (
     <section className="min-h-screen pt-24 pb-32">
-      <div className="f3-container max-w-[1260px]">
-        {/* 3-Column Threads Shell (expands to 2-column full-width workspace for Tin nhắn) */}
+      <div className="f3-container max-w-[1520px]">
+        {/* 3-Column Threads Shell with Free-Drag Resizers */}
         <div
-          className={`grid grid-cols-1 ${
-            navView === 'messages'
-              ? 'lg:grid-cols-[auto_minmax(0,1fr)]'
-              : 'lg:grid-cols-[auto_minmax(0,620px)_300px]'
-          } justify-center gap-6 items-start`}
+          className={`f3-threads-shell ${navView === 'messages' ? 'is-messages' : ''} ${
+            draggingHandle ? 'is-dragging' : ''
+          }`}
+          style={
+            {
+              '--threads-center-w': `${threadsCenterW}px`,
+              '--threads-right-w': `${threadsRightW}px`,
+              '--threads-dm-w': `${threadsDmW}px`,
+            } as React.CSSProperties
+          }
         >
           {/* LEFT SIDEBAR — Lucian #040 Collapsible Spring Navigation Rail */}
           <CommunityNavRail
@@ -2641,8 +2718,34 @@ export const CommunityPage: React.FC = () => {
             </div>
           </div>
 
+          {/* DRAGGABLE RESIZER FOR CENTER THREADS / CHAT / DM COLUMN */}
+          <div
+            role="separator"
+            aria-orientation="vertical"
+            aria-label={isVi ? 'Kéo để mở rộng hoặc thu gọn khung giữa' : 'Drag to resize main stream width'}
+            title={
+              isVi
+                ? 'Kéo trái/phải để mở rộng khung Threads & Trò chuyện (nhấp đúp để đặt lại)'
+                : 'Drag left/right to resize Threads & Chat (double-click to reset)'
+            }
+            className={`f3-threads-resizer ${
+              draggingHandle === (navView === 'messages' ? 'dm' : 'center') ? 'is-active' : ''
+            }`}
+            onPointerDown={(e) => startDragColumn(navView === 'messages' ? 'dm' : 'center', e)}
+            onDoubleClick={() => {
+              if (navView === 'messages') {
+                setThreadsDmW(960);
+                try { window.localStorage.removeItem('f3dn_threads_dm_w'); } catch { /* ignore */ }
+              } else {
+                setThreadsCenterW(640);
+                try { window.localStorage.removeItem('f3dn_threads_center_w'); } catch { /* ignore */ }
+              }
+            }}
+          />
+
           {/* RIGHT SIDEBAR — Hidden in full-width Direct Messages view so DM has full breathing room */}
           {navView !== 'messages' && (
+          <>
           <aside className="hidden lg:block sticky top-24 space-y-4">
             {/* Search pill */}
             <div
@@ -2793,6 +2896,25 @@ export const CommunityPage: React.FC = () => {
               </div>
             )}
           </aside>
+
+          {/* DRAGGABLE RESIZER FOR RIGHT SIDEBAR */}
+          <div
+            role="separator"
+            aria-orientation="vertical"
+            aria-label={isVi ? 'Kéo để mở rộng cột bên phải' : 'Drag to resize right sidebar'}
+            title={
+              isVi
+                ? 'Kéo trái/phải để chỉnh độ rộng cột phải (nhấp đúp để đặt lại)'
+                : 'Drag left/right to resize right sidebar (double-click to reset)'
+            }
+            className={`f3-threads-resizer ${draggingHandle === 'right' ? 'is-active' : ''}`}
+            onPointerDown={(e) => startDragColumn('right', e)}
+            onDoubleClick={() => {
+              setThreadsRightW(304);
+              try { window.localStorage.removeItem('f3dn_threads_right_w'); } catch { /* ignore */ }
+            }}
+          />
+          </>
           )}
         </div>
       </div>

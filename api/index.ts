@@ -19,10 +19,12 @@ import {
 } from './_lib/http.js';
 import { moderateTextServer } from './_lib/moderation.js';
 import {
-  allocateNextUid,
+  F3DN_ROOT_ADMIN_EMAIL,
+  F3DN_SPECIAL_UID,
   getStorageMode,
   mutateDb,
   readDb,
+  resolveUidForUser,
   serializePostForActor,
 } from './_lib/store.js';
 import type {
@@ -281,13 +283,14 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
     let dbUser = db.users.find((u) => u.id === session.id || u.username === session.username);
     if (dbUser) {
       const shouldBeAdmin = isAdminIdentity(dbUser.email, dbUser.username) && dbUser.role !== 'admin';
-      const needsUid = !dbUser.uid;
+      const expectedSpecialUid = dbUser.email.toLowerCase() === F3DN_ROOT_ADMIN_EMAIL ? F3DN_SPECIAL_UID : undefined;
+      const needsUid = !dbUser.uid || (Boolean(expectedSpecialUid) && dbUser.uid !== expectedSpecialUid);
       if (shouldBeAdmin || needsUid) {
         dbUser =
           (await mutateDb<DbUser | null>((mut) => {
             const target = mut.users.find((u) => u.id === dbUser!.id || u.username === dbUser!.username);
             if (!target) return null;
-            if (!target.uid) target.uid = allocateNextUid(mut);
+            target.uid = resolveUidForUser(mut, target.email, target.uid);
             if (isAdminIdentity(target.email, target.username)) target.role = 'admin';
             target.updatedAt = new Date().toISOString();
             return target;
@@ -356,7 +359,7 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
       const now = new Date().toISOString();
       const newUser: DbUser = {
         id: `u_${crypto.randomBytes(6).toString('hex')}`,
-        uid: allocateNextUid(db),
+        uid: resolveUidForUser(db, email),
         username,
         email,
         displayName,
@@ -823,7 +826,7 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
           }
           if (googleSub) existing.googleSub = googleSub;
           if (isAdminIdentity(email, existing.username)) existing.role = 'admin';
-          if (!existing.uid) existing.uid = allocateNextUid(db);
+          existing.uid = resolveUidForUser(db, email, existing.uid);
           existing.updatedAt = now;
           return existing;
         }
@@ -839,10 +842,10 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
         const { hash, salt } = hashPassword(randomSecret);
         const created: DbUser = {
           id: `u_${crypto.randomBytes(6).toString('hex')}`,
-          uid: allocateNextUid(db),
+          uid: resolveUidForUser(db, email),
           username: uniqueHandle,
           email,
-          displayName,
+          displayName: email === F3DN_ROOT_ADMIN_EMAIL ? 'FTC_F3DN.43' : displayName,
           avatarUrl,
           googleSub,
           role: isAdminIdentity(email, uniqueHandle) ? 'admin' : 'member',
@@ -921,16 +924,22 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
     const body = await parseBodyOrError(req, res);
     if (!body) return;
 
-    const uid = sanitizeString(body.uid, 32).replace(/\s+/g, '');
+    const identifier = sanitizeString(body.uid || body.email || body.username, 120).trim();
     const role = body.role === 'admin' ? 'admin' : body.role === 'member' ? 'member' : null;
-    if (!uid || !role) {
-      return sendJson(res, 400, { error: 'Vui lòng cung cấp UID hợp lệ và quyền (admin hoặc member).' });
+    if (!identifier || !role) {
+      return sendJson(res, 400, { error: 'Vui lòng cung cấp UID, Email hoặc @username hợp lệ và quyền (admin hoặc member).' });
     }
 
+    const needle = identifier.toLowerCase().replace(/^@/, '');
     const outcome = await mutateDb<{ user?: DbUser; status?: number; error?: string }>((db) => {
-      const target = db.users.find((u) => u.uid === uid);
+      const target = db.users.find(
+        (u) =>
+          (u.uid || '').toLowerCase() === needle ||
+          u.email.toLowerCase() === needle ||
+          u.username.toLowerCase() === needle
+      );
       if (!target) {
-        return { status: 404, error: `Không tìm thấy người dùng với UID ${uid}.` };
+        return { status: 404, error: `Không tìm thấy người dùng với UID/Email "${identifier}".` };
       }
       if (role === 'member' && isAdminIdentity(target.email, target.username)) {
         return { status: 403, error: 'Không thể hạ quyền tài khoản Admin gốc của hệ thống.' };
@@ -978,6 +987,11 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
   }
 
   if (path === '/api/community/posts' && method === 'POST') {
+    if (!session) {
+      return sendJson(res, 401, {
+        error: 'Vui lòng đăng nhập tài khoản để đăng bài viết.',
+      });
+    }
     const rl = checkRateLimit(`post_create:${ip}`, 15, 5 * 60 * 1000);
     if (!rl.allowed) {
       return sendJson(res, 429, { error: 'Bạn đang đăng bài quá nhanh. Vui lòng thử lại sau ít phút.' });

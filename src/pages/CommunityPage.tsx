@@ -602,6 +602,18 @@ export const CommunityPage: React.FC = () => {
 
   const handleCreatePost = (e: React.FormEvent) => {
     e.preventDefault();
+    if (!user) {
+      setComposerOpen(false);
+      pushToast({
+        title: isVi ? 'Cần đăng nhập để đăng bài' : 'Sign in required to post',
+        message: isVi
+          ? 'Vui lòng đăng nhập tài khoản F3DN trước khi đăng bài viết mới.'
+          : 'Please sign in to your F3DN account before creating a thread.',
+        type: 'warning',
+      });
+      setAuthModalOpen(true);
+      return;
+    }
     const trimmedCode = codeBody.trim();
     if (!body.trim() && !title.trim() && attachedFiles.length === 0 && !trimmedCode) return;
 
@@ -1009,6 +1021,17 @@ export const CommunityPage: React.FC = () => {
   ];
 
   const openComposerForSection = (forcedSection?: ThreadSection) => {
+    if (!user) {
+      pushToast({
+        title: isVi ? 'Cần đăng nhập để đăng bài' : 'Sign in required to post',
+        message: isVi
+          ? 'Vui lòng đăng nhập tài khoản F3DN trước khi tạo bài viết mới.'
+          : 'Please sign in to your F3DN account before creating a thread.',
+        type: 'warning',
+      });
+      setAuthModalOpen(true);
+      return;
+    }
     const target: ThreadSection =
       forcedSection ??
       (threadSection === 'qa' || threadSection === 'general'
@@ -2276,17 +2299,21 @@ export const CommunityPage: React.FC = () => {
                         )}
                       </div>
                       <span className="flex-1 text-sm" style={{ color: 'var(--fg-faint)' }}>
-                        {threadSection === 'qa'
+                        {!user
                           ? isVi
-                            ? 'Đặt câu hỏi về FTC hoặc Robotics...'
-                            : 'Ask an FTC or robotics question...'
-                          : threadSection === 'admin-share'
+                            ? 'Đăng nhập tài khoản để đăng bài viết mới...'
+                            : 'Sign in to create a new thread...'
+                          : threadSection === 'qa'
                             ? isVi
-                              ? 'Admin F3DN chia sẻ hình ảnh, code hoặc hoạt động mới...'
-                              : 'Share F3DN photos, code, or team activities...'
-                            : isVi
-                              ? 'Có gì mới?'
-                              : "What's new?"}
+                              ? 'Đặt câu hỏi về FTC hoặc Robotics...'
+                              : 'Ask an FTC or robotics question...'
+                            : threadSection === 'admin-share'
+                              ? isVi
+                                ? 'Admin F3DN chia sẻ hình ảnh, code hoặc hoạt động mới...'
+                                : 'Share F3DN photos, code, or team activities...'
+                              : isVi
+                                ? 'Có gì mới?'
+                                : "What's new?"}
                       </span>
                       <button
                         type="button"
@@ -2296,12 +2323,18 @@ export const CommunityPage: React.FC = () => {
                         }}
                         className="px-4 py-1.5 rounded-full text-xs font-semibold border cursor-pointer transition hover:brightness-110"
                         style={{
-                          background: 'transparent',
+                          background: !user ? 'var(--fg)' : 'transparent',
                           borderColor: 'var(--line-strong)',
-                          color: 'var(--fg)',
+                          color: !user ? 'var(--bg)' : 'var(--fg)',
                         }}
                       >
-                        {isVi ? 'Đăng' : 'Post'}
+                        {!user
+                          ? isVi
+                            ? 'Đăng nhập'
+                            : 'Sign in'
+                          : isVi
+                            ? 'Đăng'
+                            : 'Post'}
                       </button>
                     </div>
                   )}

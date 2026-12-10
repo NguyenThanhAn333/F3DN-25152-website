@@ -1,6 +1,10 @@
+import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import type { ClientCommunityPost, DatabaseState, StoredCommunityPost } from './types.js';
+import type { ClientCommunityPost, DatabaseState, DbUser, StoredCommunityPost } from './types.js';
+
+export const F3DN_ROOT_ADMIN_EMAIL = 'f3dn43.25152@gmail.com';
+export const F3DN_SPECIAL_UID = 'F3DN43#25152';
 
 const KV_URL = process.env.UPSTASH_REDIS_REST_URL || process.env.KV_REST_API_URL || '';
 const KV_TOKEN = process.env.UPSTASH_REDIS_REST_TOKEN || process.env.KV_REST_API_TOKEN || '';
@@ -139,9 +143,53 @@ export function allocateNextUid(db: DatabaseState): string {
   return candidate;
 }
 
+export function resolveUidForUser(db: DatabaseState, email?: string, currentUid?: string): string {
+  if ((email || '').trim().toLowerCase() === F3DN_ROOT_ADMIN_EMAIL) {
+    return F3DN_SPECIAL_UID;
+  }
+  if (currentUid && currentUid !== F3DN_SPECIAL_UID) {
+    return currentUid;
+  }
+  return allocateNextUid(db);
+}
+
+function ensureRootAdminAccount(state: DatabaseState): void {
+  const existing = state.users.find(
+    (u) => u.email.trim().toLowerCase() === F3DN_ROOT_ADMIN_EMAIL
+  );
+  if (existing) {
+    existing.uid = F3DN_SPECIAL_UID;
+    existing.role = 'admin';
+    if (!existing.displayName) existing.displayName = 'FTC_F3DN.43';
+    return;
+  }
+  const now = new Date().toISOString();
+  const salt = crypto.randomBytes(16).toString('hex');
+  const seedSecret = process.env.F3DN_ADMIN_PASSWORD || crypto.randomBytes(24).toString('hex');
+  const hash = crypto.scryptSync(seedSecret, salt, 64).toString('hex');
+  const rootAdmin: DbUser = {
+    id: 'u_f3dn43_25152_admin',
+    uid: F3DN_SPECIAL_UID,
+    username: 'f3dn.25152',
+    email: F3DN_ROOT_ADMIN_EMAIL,
+    displayName: 'FTC_F3DN.43',
+    role: 'admin',
+    bio: 'FPT 3 Da Nang · FTC Team #25152 — Official Admin Account',
+    passwordHash: hash,
+    passwordSalt: salt,
+    followedHandles: ['f3dn.25152', 'f3dn.software', 'f3dn.mechanical'],
+    createdAt: now,
+    updatedAt: now,
+  };
+  state.users.unshift(rootAdmin);
+}
+
 function normalizeState(raw: Partial<DatabaseState> | null | undefined): DatabaseState {
   const seed = createSeedState();
-  if (!raw || typeof raw !== 'object') return seed;
+  if (!raw || typeof raw !== 'object') {
+    ensureRootAdminAccount(seed);
+    return seed;
+  }
   const state: DatabaseState = {
     visitors: typeof raw.visitors === 'number' && Number.isFinite(raw.visitors) ? raw.visitors : seed.visitors,
     nextUidSeq: typeof raw.nextUidSeq === 'number' && Number.isFinite(raw.nextUidSeq) ? raw.nextUidSeq : 1,
@@ -156,11 +204,10 @@ function normalizeState(raw: Partial<DatabaseState> | null | undefined): Databas
       raw.aiHistoryByActor && typeof raw.aiHistoryByActor === 'object' ? raw.aiHistoryByActor : {},
     activityLog: Array.isArray(raw.activityLog) ? raw.activityLog : [],
   };
+  ensureRootAdminAccount(state);
   // Backfill immutable UIDs for any existing users who don't have one yet
   for (const u of state.users) {
-    if (!u.uid) {
-      u.uid = allocateNextUid(state);
-    }
+    u.uid = resolveUidForUser(state, u.email, u.uid);
   }
   return state;
 }

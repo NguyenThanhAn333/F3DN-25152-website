@@ -9,6 +9,7 @@ import { ComposerFormattingToolbar } from '../ui/ComposerFormattingToolbar';
 import { HeartBurstButton } from '../ui/HeartBurstButton';
 import { BookmarkBurstButton } from '../ui/BookmarkBurstButton';
 import { ActivityNotificationPanel } from '../ui/ActivityNotificationPanel';
+import { F3dnProfileCard } from '../ui/F3dnProfileCard';
 import { PeekMessagesPanel } from '../ui/PeekMessagesPanel';
 import { PostContextMenu } from '../ui/PostContextMenu';
 import {
@@ -120,17 +121,6 @@ const SEED_CHAT: ChatMessage[] = [
     author: 'F3DN Bot',
     body: 'Chào mừng đến với phòng chat thời gian thực của F3DN #25152! Mở thêm một tab khác để thử tính năng đồng bộ tức thì.',
     createdAt: new Date(Date.now() - 1000 * 60 * 30).toISOString(),
-  },
-];
-
-const SUGGESTED_ACCOUNTS = [
-  {
-    handle: 'f3dn.25152',
-    name: 'F3DN',
-    bio: 'FPT 3 Da Nang · FTC #25152 — Robotics, CAD, Software & STEM',
-    followers: '492 người theo dõi',
-    followersEn: '492 followers',
-    color: '#0075af',
   },
 ];
 
@@ -2954,64 +2944,21 @@ export const CommunityPage: React.FC = () => {
               </div>
             )}
 
-            {/* Suggested Follows ("Gợi ý theo dõi") */}
-            <div className="f3-stage-pill !p-5 space-y-4">
-              <h2 className="text-sm font-bold" style={{ color: 'var(--fg)' }}>
-                {isVi ? 'Gợi ý theo dõi' : 'Suggested for you'}
-              </h2>
-
-              <div className="space-y-3.5">
-                {SUGGESTED_ACCOUNTS.map((acc) => {
-                  const isFollowing = followed.includes(acc.handle);
-                  return (
-                    <div key={acc.handle} className="flex items-start gap-2.5">
-                      <div
-                        className="w-9 h-9 rounded-full grid place-items-center text-xs font-bold text-white shrink-0"
-                        style={{ background: acc.color }}
-                      >
-                        {acc.name.slice(0, 2).toUpperCase()}
-                      </div>
-                      <div className="flex-1 min-w-0">
-                        <div className="flex items-center justify-between gap-2">
-                          <div className="min-w-0">
-                            <div className="text-xs font-bold truncate" style={{ color: 'var(--fg)' }}>
-                              {acc.handle}
-                            </div>
-                            <div className="text-[11px] truncate" style={{ color: 'var(--fg-faint)' }}>
-                              {acc.name}
-                            </div>
-                          </div>
-                          <button
-                            type="button"
-                            onClick={() => toggleFollow(acc.handle)}
-                            className="px-3 py-1 rounded-lg text-xs font-semibold border cursor-pointer shrink-0 transition"
-                            style={{
-                              background: isFollowing ? 'transparent' : 'var(--fg)',
-                              color: isFollowing ? 'var(--fg-muted)' : 'var(--bg)',
-                              borderColor: 'var(--line-strong)',
-                            }}
-                          >
-                            {isFollowing
-                              ? isVi
-                                ? 'Đang theo dõi'
-                                : 'Following'
-                              : isVi
-                                ? 'Theo dõi'
-                                : 'Follow'}
-                          </button>
-                        </div>
-                        <p className="mt-1 text-[11px] line-clamp-1" style={{ color: 'var(--fg-muted)' }}>
-                          {acc.bio}
-                        </p>
-                        <div className="text-[10.5px] mt-0.5" style={{ color: 'var(--fg-faint)' }}>
-                          {isVi ? acc.followers : acc.followersEn}
-                        </div>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
+            {/* Official F3DN Profile Follow Card (Lucian #054) */}
+            <F3dnProfileCard
+              isVi={isVi}
+              isFollowing={followed.includes('f3dn.25152')}
+              postCount={posts.length}
+              onToggleFollow={() => toggleFollow('f3dn.25152')}
+              onOpenMessages={() => {
+                setNavView('activity');
+                setActivityTab('messages');
+              }}
+              onOpenSection={(sec) => {
+                setNavView('for-you');
+                setThreadSection(sec);
+              }}
+            />
           </aside>
         </div>
       </div>

@@ -144,7 +144,7 @@ const SUGGESTED_ACCOUNTS = [
   },
 ];
 
-type NavView = 'for-you' | 'search' | 'following' | 'saved' | 'liked' | 'activity' | 'profile' | 'insights';
+type NavView = 'for-you' | 'search' | 'following' | 'saved' | 'liked' | 'activity' | 'profile' | 'insights' | 'admin-users';
 type ProfileTab = 'threads' | 'replies' | 'saved' | 'reposts';
 type ActivityTab = 'all' | 'chat';
 
@@ -280,6 +280,20 @@ export const CommunityPage: React.FC = () => {
   const [editShowRecentViews, setEditShowRecentViews] = useState<boolean>(user?.showRecentViews ?? true);
   const [editIsPrivate, setEditIsPrivate] = useState<boolean>(user?.isPrivateProfile ?? false);
   const [insightsRange, setInsightsRange] = useState<'7d' | '30d' | '90d'>('30d');
+  const [adminUsers, setAdminUsers] = useState<Array<{
+    id: string;
+    uid?: string;
+    username: string;
+    displayName: string;
+    email?: string;
+    avatarUrl?: string;
+    role: 'member' | 'guest' | 'admin';
+    createdAt?: string;
+  }>>([]);
+  const [adminUsersLoading, setAdminUsersLoading] = useState(false);
+  const [adminUidQuery, setAdminUidQuery] = useState('');
+  const [adminUidActionInput, setAdminUidActionInput] = useState('');
+  const [adminRoleBusyUid, setAdminRoleBusyUid] = useState<string | null>(null);
   const [savingProfile, setSavingProfile] = useState(false);
   const [profileErr, setProfileErr] = useState('');
   const avatarInputRef = useRef<HTMLInputElement>(null);
@@ -882,6 +896,63 @@ export const CommunityPage: React.FC = () => {
       .catch(() => {});
   };
 
+  const loadAdminUsers = async (query = '') => {
+    if (!isAdminUser) return;
+    setAdminUsersLoading(true);
+    try {
+      const res = await apiClient.adminListUsers(query.trim() || undefined);
+      setAdminUsers(res.users);
+    } catch (err) {
+      pushToast({
+        title: isVi ? 'Không tải được danh sách UID' : 'Failed to load UID list',
+        message: err instanceof Error ? err.message : undefined,
+        type: 'error',
+      });
+    } finally {
+      setAdminUsersLoading(false);
+    }
+  };
+
+  const handleAdminSetRole = async (uid: string, nextRole: 'admin' | 'member') => {
+    const cleanUid = uid.trim();
+    if (!cleanUid) return;
+    setAdminRoleBusyUid(cleanUid);
+    try {
+      const res = await apiClient.adminSetUserRole(cleanUid, nextRole);
+      setAdminUsers((prev) =>
+        prev.map((u) => (u.uid === cleanUid ? { ...u, role: res.user.role } : u))
+      );
+      pushToast({
+        title:
+          nextRole === 'admin'
+            ? isVi
+              ? `Đã cấp quyền Admin cho UID ${cleanUid}`
+              : `Granted Admin to UID ${cleanUid}`
+            : isVi
+              ? `Đã chuyển UID ${cleanUid} về User thường`
+              : `Set UID ${cleanUid} to regular User`,
+        message: `@${res.user.username}`,
+        type: 'success',
+      });
+      setAdminUidActionInput('');
+      void loadAdminUsers(adminUidQuery);
+    } catch (err) {
+      pushToast({
+        title: isVi ? 'Không thể thay đổi quyền' : 'Could not update role',
+        message: err instanceof Error ? err.message : undefined,
+        type: 'error',
+      });
+    } finally {
+      setAdminRoleBusyUid(null);
+    }
+  };
+
+  useEffect(() => {
+    if (navView === 'admin-users' && isAdminUser) {
+      void loadAdminUsers(adminUidQuery);
+    }
+  }, [navView, isAdminUser]);
+
   const feedTitleMap: Record<NavView, string> = {
     'for-you': isVi ? 'Dành cho bạn' : 'For you',
     search: isVi ? 'Tìm kiếm' : 'Search',
@@ -891,6 +962,7 @@ export const CommunityPage: React.FC = () => {
     activity: isVi ? 'Hoạt động' : 'Activity',
     profile: user ? user.username : isVi ? 'Trang cá nhân' : 'Profile',
     insights: isVi ? 'Thông tin chi tiết' : 'Insights',
+    'admin-users': isVi ? 'Quản lý UID & Quyền' : 'UID & Roles',
   };
 
   const trendingTopics = [
@@ -1034,6 +1106,20 @@ export const CommunityPage: React.FC = () => {
                       </svg>
                     ),
                   },
+                  ...(isAdminUser
+                    ? [
+                        {
+                          id: 'admin-users' as const,
+                          label: isVi ? 'Quản lý UID' : 'Manage UIDs',
+                          icon: (
+                            <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                              <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z" />
+                              <path d="m9 12 2 2 4-4" />
+                            </svg>
+                          ),
+                        },
+                      ]
+                    : []),
                 ].map((item) => {
                   const active = navView === item.id;
                   return (
@@ -1559,6 +1645,196 @@ export const CommunityPage: React.FC = () => {
                       </div>
                     </div>
                   )}
+                </div>
+              ) : navView === 'admin-users' && isAdminUser ? (
+                /* ADMIN UID & ROLE MANAGEMENT PANEL */
+                <div className="p-5 sm:p-6 space-y-5">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div>
+                      <h3 className="text-base font-bold" style={{ color: 'var(--fg)' }}>
+                        {isVi ? 'Quản lý UID & Phân quyền Admin' : 'UID & Role Management'}
+                      </h3>
+                      <p className="text-xs mt-0.5" style={{ color: 'var(--fg-faint)' }}>
+                        {isVi
+                          ? 'Tra cứu theo UID cố định để cấp quyền Admin hoặc chuyển về User thường.'
+                          : 'Look up any locked UID to grant Admin or revert to regular User.'}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => void loadAdminUsers(adminUidQuery)}
+                      className="px-3 py-1.5 rounded-xl border text-xs font-semibold cursor-pointer"
+                      style={{ background: 'var(--bg-raised)', borderColor: 'var(--line-strong)', color: 'var(--fg)' }}
+                    >
+                      {adminUsersLoading ? (isVi ? 'Đang tải...' : 'Loading...') : isVi ? 'Làm mới' : 'Refresh'}
+                    </button>
+                  </div>
+
+                  {/* Quick Grant / Revoke by UID */}
+                  <div
+                    className="rounded-2xl border p-4 space-y-3"
+                    style={{ background: 'var(--bg-raised)', borderColor: 'var(--line-strong)' }}
+                  >
+                    <div className="text-xs font-bold" style={{ color: 'var(--fg)' }}>
+                      {isVi ? 'Cấp / Thu hồi quyền nhanh theo UID' : 'Quick role change by UID'}
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                      <input
+                        type="text"
+                        value={adminUidActionInput}
+                        onChange={(e) => setAdminUidActionInput(e.target.value.replace(/[^0-9]/g, ''))}
+                        placeholder={isVi ? 'Nhập UID (vd: 251520002)' : 'Enter UID (e.g. 251520002)'}
+                        className="flex-1 min-w-[180px] px-3.5 py-2 rounded-xl border text-sm font-mono outline-none"
+                        style={{ background: 'var(--bg)', borderColor: 'var(--line-strong)', color: 'var(--fg)' }}
+                      />
+                      <button
+                        type="button"
+                        disabled={!adminUidActionInput.trim() || adminRoleBusyUid !== null}
+                        onClick={() => void handleAdminSetRole(adminUidActionInput, 'admin')}
+                        className="px-3.5 py-2 rounded-xl text-xs font-bold border-0 cursor-pointer disabled:opacity-50"
+                        style={{ background: 'var(--fg)', color: 'var(--bg)' }}
+                      >
+                        {isVi ? 'Cấp Admin' : 'Grant Admin'}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={!adminUidActionInput.trim() || adminRoleBusyUid !== null}
+                        onClick={() => void handleAdminSetRole(adminUidActionInput, 'member')}
+                        className="px-3.5 py-2 rounded-xl text-xs font-semibold border cursor-pointer disabled:opacity-50"
+                        style={{ background: 'transparent', borderColor: 'var(--line-strong)', color: 'var(--fg-muted)' }}
+                      >
+                        {isVi ? 'Về User thường' : 'Set User'}
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Search users */}
+                  <div className="flex gap-2">
+                    <input
+                      type="text"
+                      value={adminUidQuery}
+                      onChange={(e) => setAdminUidQuery(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') void loadAdminUsers(adminUidQuery);
+                      }}
+                      placeholder={isVi ? 'Tìm theo UID, @username, tên hoặc email...' : 'Search by UID, @username, name, email...'}
+                      className="flex-1 px-3.5 py-2 rounded-xl border text-sm outline-none"
+                      style={{ background: 'var(--bg-raised)', borderColor: 'var(--line-strong)', color: 'var(--fg)' }}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => void loadAdminUsers(adminUidQuery)}
+                      className="px-4 py-2 rounded-xl border text-xs font-semibold cursor-pointer"
+                      style={{ background: 'var(--bg-raised)', borderColor: 'var(--line-strong)', color: 'var(--fg)' }}
+                    >
+                      {isVi ? 'Tìm' : 'Search'}
+                    </button>
+                  </div>
+
+                  {/* Users List */}
+                  <div
+                    className="rounded-2xl border divide-y overflow-hidden"
+                    style={{ background: 'var(--bg-raised)', borderColor: 'var(--line-strong)' }}
+                  >
+                    {adminUsersLoading && adminUsers.length === 0 ? (
+                      <div className="p-6 text-center text-xs" style={{ color: 'var(--fg-faint)' }}>
+                        {isVi ? 'Đang tải danh sách thành viên...' : 'Loading users...'}
+                      </div>
+                    ) : adminUsers.length === 0 ? (
+                      <div className="p-6 text-center text-xs" style={{ color: 'var(--fg-faint)' }}>
+                        {isVi ? 'Chưa có thành viên nào khớp tìm kiếm.' : 'No matching users found.'}
+                      </div>
+                    ) : (
+                      adminUsers.map((u) => {
+                        const isTargetAdmin = u.role === 'admin';
+                        const isBusy = adminRoleBusyUid === u.uid;
+                        return (
+                          <div
+                            key={u.id}
+                            className="p-3.5 sm:p-4 flex flex-wrap items-center justify-between gap-3"
+                            style={{ borderColor: 'var(--line)' }}
+                          >
+                            <div className="flex items-center gap-3 min-w-0">
+                              <div
+                                className="w-10 h-10 rounded-full grid place-items-center text-xs font-bold border shrink-0 overflow-hidden"
+                                style={{ background: 'var(--accent-soft)', borderColor: 'var(--line-strong)', color: 'var(--fg)' }}
+                              >
+                                {u.avatarUrl ? (
+                                  <img
+                                    src={u.avatarUrl}
+                                    alt={u.displayName}
+                                    referrerPolicy="no-referrer"
+                                    className="w-full h-full object-cover"
+                                  />
+                                ) : (
+                                  u.displayName.slice(0, 1).toUpperCase()
+                                )}
+                              </div>
+                              <div className="min-w-0">
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  <span className="text-sm font-bold truncate" style={{ color: 'var(--fg)' }}>
+                                    {u.displayName}
+                                  </span>
+                                  <span
+                                    className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase border"
+                                    style={
+                                      isTargetAdmin
+                                        ? { background: 'var(--accent-soft)', borderColor: 'var(--accent)', color: 'var(--accent)' }
+                                        : { background: 'transparent', borderColor: 'var(--line-strong)', color: 'var(--fg-faint)' }
+                                    }
+                                  >
+                                    {isTargetAdmin ? 'Admin' : 'User'}
+                                  </span>
+                                </div>
+                                <div className="text-xs font-mono flex flex-wrap items-center gap-2 mt-0.5" style={{ color: 'var(--fg-faint)' }}>
+                                  <span>@{u.username}</span>
+                                  {u.uid && (
+                                    <span
+                                      className="px-1.5 py-0.5 rounded border text-[11px]"
+                                      style={{ background: 'var(--bg)', borderColor: 'var(--line)', color: 'var(--fg-muted)' }}
+                                    >
+                                      UID {u.uid}
+                                    </span>
+                                  )}
+                                </div>
+                                {u.email && (
+                                  <div className="text-[11px] truncate" style={{ color: 'var(--fg-faint)' }}>
+                                    {u.email}
+                                  </div>
+                                )}
+                              </div>
+                            </div>
+
+                            {u.uid && (
+                              <div className="flex items-center gap-2 shrink-0">
+                                {isTargetAdmin ? (
+                                  <button
+                                    type="button"
+                                    disabled={isBusy}
+                                    onClick={() => void handleAdminSetRole(u.uid!, 'member')}
+                                    className="px-3 py-1.5 rounded-xl border text-xs font-semibold cursor-pointer disabled:opacity-50"
+                                    style={{ background: 'transparent', borderColor: 'var(--line-strong)', color: 'var(--fg-muted)' }}
+                                  >
+                                    {isBusy ? '...' : isVi ? 'Về User thường' : 'Set User'}
+                                  </button>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    disabled={isBusy}
+                                    onClick={() => void handleAdminSetRole(u.uid!, 'admin')}
+                                    className="px-3 py-1.5 rounded-xl border-0 text-xs font-bold cursor-pointer disabled:opacity-50"
+                                    style={{ background: 'var(--fg)', color: 'var(--bg)' }}
+                                  >
+                                    {isBusy ? '...' : isVi ? 'Cấp Admin' : 'Make Admin'}
+                                  </button>
+                                )}
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })
+                    )}
+                  </div>
                 </div>
               ) : navView === 'insights' ? (
                 /* THREADS INSIGHTS VIEW (Thông tin chi tiết) */

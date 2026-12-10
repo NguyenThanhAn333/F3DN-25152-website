@@ -226,6 +226,17 @@ export const apiClient = {
     }),
   clearAiHistory: () => requestJson<{ ok: boolean }>('/api/ai/history', { method: 'DELETE' }),
 
+  // Admin UID & Role Management
+  adminListUsers: (q?: string) =>
+    requestJson<{ users: Array<CommunityUser & { createdAt?: string }>; total: number }>(
+      q ? `/api/admin/users?q=${encodeURIComponent(q)}` : '/api/admin/users'
+    ),
+  adminSetUserRole: (uid: string, role: 'admin' | 'member') =>
+    requestJson<{ ok: boolean; user: CommunityUser }>('/api/admin/users/role', {
+      method: 'POST',
+      body: JSON.stringify({ uid, role }),
+    }),
+
   // User Full History & Export
   getUserHistory: () =>
     requestJson<{

@@ -876,6 +876,81 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
   }
 
   // ---------------------------------------------------------------------------
+  // 2b. Admin User & UID Role Management (Admin-only)
+  // ---------------------------------------------------------------------------
+  if (path === '/api/admin/users' && method === 'GET') {
+    const adminKey = process.env.ADMIN_API_KEY || '';
+    const reqKey = typeof req.headers['x-admin-key'] === 'string' ? req.headers['x-admin-key'] : '';
+    const isAdmin =
+      session?.role === 'admin' ||
+      isAdminIdentity(undefined, session?.username) ||
+      (Boolean(adminKey) && reqKey === adminKey);
+    if (!isAdmin) {
+      return sendJson(res, 403, { error: 'Chỉ Admin mới có quyền xem danh sách UID & người dùng.' });
+    }
+
+    const db = await readDb();
+    const q = (url.searchParams.get('q') || '').trim().toLowerCase();
+    let list = db.users.map((u) => ({
+      ...toPublicUser(u),
+      createdAt: u.createdAt,
+    }));
+    if (q) {
+      list = list.filter(
+        (u) =>
+          (u.uid || '').toLowerCase().includes(q) ||
+          u.username.toLowerCase().includes(q) ||
+          u.displayName.toLowerCase().includes(q) ||
+          (u.email || '').toLowerCase().includes(q)
+      );
+    }
+    return sendJson(res, 200, { users: list, total: db.users.length });
+  }
+
+  if (path === '/api/admin/users/role' && method === 'POST') {
+    const adminKey = process.env.ADMIN_API_KEY || '';
+    const reqKey = typeof req.headers['x-admin-key'] === 'string' ? req.headers['x-admin-key'] : '';
+    const isAdmin =
+      session?.role === 'admin' ||
+      isAdminIdentity(undefined, session?.username) ||
+      (Boolean(adminKey) && reqKey === adminKey);
+    if (!isAdmin) {
+      return sendJson(res, 403, { error: 'Chỉ Admin mới có quyền cấp hoặc thu hồi quyền Admin.' });
+    }
+
+    const body = await parseBodyOrError(req, res);
+    if (!body) return;
+
+    const uid = sanitizeString(body.uid, 32).replace(/\s+/g, '');
+    const role = body.role === 'admin' ? 'admin' : body.role === 'member' ? 'member' : null;
+    if (!uid || !role) {
+      return sendJson(res, 400, { error: 'Vui lòng cung cấp UID hợp lệ và quyền (admin hoặc member).' });
+    }
+
+    const outcome = await mutateDb<{ user?: DbUser; status?: number; error?: string }>((db) => {
+      const target = db.users.find((u) => u.uid === uid);
+      if (!target) {
+        return { status: 404, error: `Không tìm thấy người dùng với UID ${uid}.` };
+      }
+      if (role === 'member' && isAdminIdentity(target.email, target.username)) {
+        return { status: 403, error: 'Không thể hạ quyền tài khoản Admin gốc của hệ thống.' };
+      }
+      if (role === 'member' && session && target.id === session.id) {
+        return { status: 400, error: 'Bạn không thể tự hạ quyền Admin của chính mình.' };
+      }
+      target.role = role;
+      target.updatedAt = new Date().toISOString();
+      return { user: target };
+    });
+
+    if (outcome.error || !outcome.user) {
+      return sendJson(res, outcome.status || 400, { error: outcome.error || 'Không thể cập nhật quyền.' });
+    }
+
+    return sendJson(res, 200, { ok: true, user: toPublicUser(outcome.user) });
+  }
+
+  // ---------------------------------------------------------------------------
   // 3. Community Posts
   // ---------------------------------------------------------------------------
   if (path === '/api/community/posts' && method === 'GET') {

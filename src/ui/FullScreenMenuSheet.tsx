@@ -58,6 +58,7 @@ export const FullScreenMenuSheet: React.FC<FullScreenMenuSheetProps> = ({ onOpen
   const navItems: Array<{
     num: string;
     label: string;
+    desc: string;
     targetRoute: AppRoute;
     section?: HomeSectionId;
     active: boolean;
@@ -65,6 +66,9 @@ export const FullScreenMenuSheet: React.FC<FullScreenMenuSheetProps> = ({ onOpen
     {
       num: '01',
       label: content.nav.home,
+      desc: isVi
+        ? 'Khởi đầu hành trình FTC #25152 FPT 3 Da Nang'
+        : 'Start the FTC #25152 FPT 3 Da Nang journey',
       targetRoute: 'home',
       section: 'home',
       active: route === 'home',
@@ -72,6 +76,9 @@ export const FullScreenMenuSheet: React.FC<FullScreenMenuSheetProps> = ({ onOpen
     {
       num: '02',
       label: isVi ? 'Giới thiệu & Đội tuyển' : 'About & Team',
+      desc: isVi
+        ? 'Con người, sứ mệnh & tinh thần Robotics'
+        : 'Members, mission & Robotics spirit',
       targetRoute: 'home',
       section: 'about',
       active: false,
@@ -79,6 +86,9 @@ export const FullScreenMenuSheet: React.FC<FullScreenMenuSheetProps> = ({ onOpen
     {
       num: '03',
       label: isVi ? 'Thành tựu & 3D Honor' : 'Achievements & Honor',
+      desc: isVi
+        ? 'Giải thưởng mùa giải & Phòng trưng bày 3D'
+        : 'Season awards & interactive 3D Honor Gallery',
       targetRoute: 'home',
       section: 'achievements',
       active: route === 'honor',
@@ -86,12 +96,18 @@ export const FullScreenMenuSheet: React.FC<FullScreenMenuSheetProps> = ({ onOpen
     {
       num: '04',
       label: isVi ? 'Cộng đồng F3DN' : 'F3DN Community',
+      desc: isVi
+        ? 'Hỏi đáp, Threads & Tin nhắn trực tiếp'
+        : 'Q&A, Threads & Private Direct Messages',
       targetRoute: 'community',
       active: route === 'community',
     },
     {
       num: '05',
       label: isVi ? 'Đấu trường F3Sim 1.0' : 'F3Sim 1.0 Arena',
+      desc: isVi
+        ? 'Mô phỏng robot & luyện tập chiến thuật'
+        : 'Robot simulator & strategy training',
       targetRoute: 'home',
       section: 'games',
       active: route === 'games',
@@ -99,6 +115,9 @@ export const FullScreenMenuSheet: React.FC<FullScreenMenuSheetProps> = ({ onOpen
     {
       num: '06',
       label: isVi ? 'FAQ & Liên hệ' : 'FAQ & Contact',
+      desc: isVi
+        ? 'Giải đáp thắc mắc & kết nối cùng đội tuyển'
+        : 'Quick answers & connect with our team',
       targetRoute: 'home',
       section: 'contact',
       active: route === 'faq',
@@ -173,17 +192,45 @@ export const FullScreenMenuSheet: React.FC<FullScreenMenuSheetProps> = ({ onOpen
 
               <ul className="f3-u045-nav">
                 {navItems.map((item, idx) => (
-                  <li key={item.num}>
+                  <li key={item.num} className="f3-u312-li">
                     <button
                       type="button"
-                      className="f3-u045-ln"
-                      style={{ '--i': idx } as React.CSSProperties}
+                      className="f3-u045-ln f3-u312-it"
+                      style={{ '--i': idx, '--o': 0 } as React.CSSProperties}
                       aria-current={item.active ? 'page' : undefined}
+                      aria-label={`${item.label}, ${item.desc}`}
                       tabIndex={open ? 0 : -1}
+                      onPointerMove={(e) => {
+                        const r = e.currentTarget.getBoundingClientRect();
+                        const y = (e.clientY - r.top) / (r.height || 1);
+                        const o = 10 + 12 * (1 - Math.min(1, Math.abs(y - 0.5) * 2));
+                        e.currentTarget.style.setProperty('--o', o.toFixed(1));
+                      }}
+                      onPointerLeave={(e) => {
+                        if (document.activeElement !== e.currentTarget) {
+                          e.currentTarget.style.setProperty('--o', '0');
+                        }
+                      }}
+                      onFocus={(e) => {
+                        e.currentTarget.style.setProperty('--o', '18');
+                      }}
+                      onBlur={(e) => {
+                        e.currentTarget.style.setProperty('--o', '0');
+                      }}
                       onClick={() => handleGo(item.targetRoute, item.section)}
                     >
-                      <em>{item.num}</em>
-                      <span>{item.label}</span>
+                      <span className="f3-u312-d" aria-hidden="true">
+                        {item.desc}
+                      </span>
+                      <span className="f3-u312-h t" aria-hidden="true">
+                        {item.label}
+                      </span>
+                      <span className="f3-u312-h b" aria-hidden="true">
+                        {item.label}
+                      </span>
+                      <span className="f3-u312-n" aria-hidden="true">
+                        {item.num}
+                      </span>
                     </button>
                   </li>
                 ))}

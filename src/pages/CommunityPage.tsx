@@ -214,7 +214,9 @@ export const CommunityPage: React.FC = () => {
   const [copiedCodePostId, setCopiedCodePostId] = useState<string | null>(null);
   const isAdminUser =
     user?.role === 'admin' ||
+    user?.username?.toLowerCase() === 'lebathiennhan2010' ||
     user?.email?.toLowerCase() === 'f3dn43.25152@gmail.com' ||
+    user?.email?.toLowerCase() === 'lebathiennhan2010@gmail.com' ||
     adminKeyInput.trim().length > 0;
   const [openEmojiPostId, setOpenEmojiPostId] = useState<string | null>(null);
   const [postReactions, setPostReactions] = useState<Record<string, Record<string, number>>>(() =>
@@ -1787,11 +1789,42 @@ export const CommunityPage: React.FC = () => {
                       <div className="p-6 space-y-4">
                         <div className="flex items-start justify-between gap-4">
                           <div className="min-w-0 space-y-1">
-                            <h2 className="text-2xl font-bold tracking-tight" style={{ color: 'var(--fg)' }}>
-                              {user?.displayName ?? 'F3DN Member'}
-                            </h2>
-                            <div className="text-sm font-mono" style={{ color: 'var(--fg-faint)' }}>
-                              @{user?.username ?? 'f3dn.member'}
+                            <div className="flex flex-wrap items-center gap-2">
+                              <h2 className="text-2xl font-bold tracking-tight" style={{ color: 'var(--fg)' }}>
+                                {user?.displayName ?? 'F3DN Member'}
+                              </h2>
+                              {isAdminUser && (
+                                <span
+                                  className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider border"
+                                  style={{ background: 'var(--accent-soft)', borderColor: 'var(--accent)', color: 'var(--accent)' }}
+                                >
+                                  Admin
+                                </span>
+                              )}
+                            </div>
+                            <div className="flex flex-wrap items-center gap-2 text-sm font-mono" style={{ color: 'var(--fg-faint)' }}>
+                              <span>@{user?.username ?? 'f3dn.member'}</span>
+                              {user?.uid && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    navigator.clipboard?.writeText(user.uid!).catch(() => {});
+                                    pushToast({
+                                      title: isVi ? `Đã sao chép UID: ${user.uid}` : `Copied UID: ${user.uid}`,
+                                      type: 'info',
+                                    });
+                                  }}
+                                  title={isVi ? 'UID cố định — bấm để sao chép' : 'Locked UID — click to copy'}
+                                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[11px] font-mono cursor-pointer transition hover:brightness-110"
+                                  style={{ background: 'var(--bg-raised)', borderColor: 'var(--line-strong)', color: 'var(--fg-muted)' }}
+                                >
+                                  <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                                    <rect x="3" y="11" width="18" height="11" rx="2" />
+                                    <path d="M7 11V7a5 5 0 0 1 10 0v4" />
+                                  </svg>
+                                  <span>UID {user.uid}</span>
+                                </button>
+                              )}
                             </div>
                           </div>
                           <div
@@ -3313,6 +3346,30 @@ export const CommunityPage: React.FC = () => {
                         style={{ color: 'var(--fg)' }}
                       />
                     </div>
+
+                    {/* Row 2b: Immutable UID (Locked) */}
+                    {user?.uid && (
+                      <div className="py-4 flex items-center justify-between gap-3">
+                        <div className="space-y-0.5">
+                          <div className="text-sm font-bold flex items-center gap-1.5" style={{ color: 'var(--fg)' }}>
+                            <span>UID</span>
+                            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                              <rect x="3" y="11" width="18" height="11" rx="2" />
+                              <path d="M7 11V7a5 5 0 0 1 10 0v4" />
+                            </svg>
+                          </div>
+                          <div className="text-xs font-mono" style={{ color: 'var(--fg-muted)' }}>
+                            {user.uid}
+                          </div>
+                        </div>
+                        <span
+                          className="text-[11px] px-2.5 py-1 rounded-full border shrink-0"
+                          style={{ borderColor: 'var(--line-strong)', color: 'var(--fg-faint)' }}
+                        >
+                          {isVi ? 'Khoá cứng vĩnh viễn' : 'Permanently locked'}
+                        </span>
+                      </div>
+                    )}
 
                     {/* Row 3: Bio */}
                     <div className="py-4 space-y-1">

@@ -1,5 +1,6 @@
 export interface DbUser {
   id: string;
+  uid: string;
   username: string;
   email: string;
   displayName: string;
@@ -26,6 +27,7 @@ export interface DbUser {
 
 export interface PublicUser {
   id: string;
+  uid?: string;
   username: string;
   email?: string;
   displayName: string;
@@ -171,6 +173,7 @@ export interface ActivityEvent {
 
 export interface DatabaseState {
   visitors: number;
+  nextUidSeq?: number;
   users: DbUser[];
   posts: StoredCommunityPost[];
   chat: StoredChatMessage[];

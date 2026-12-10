@@ -127,11 +127,24 @@ backRight.setPower((rotY + rotX - rx) / denom);`,
   };
 }
 
+export function allocateNextUid(db: DatabaseState): string {
+  const used = new Set((db.users || []).map((u) => u.uid).filter(Boolean));
+  let seq = typeof db.nextUidSeq === 'number' && db.nextUidSeq >= 1 ? Math.floor(db.nextUidSeq) : 1;
+  let candidate = `25152${String(seq).padStart(4, '0')}`;
+  while (used.has(candidate)) {
+    seq += 1;
+    candidate = `25152${String(seq).padStart(4, '0')}`;
+  }
+  db.nextUidSeq = seq + 1;
+  return candidate;
+}
+
 function normalizeState(raw: Partial<DatabaseState> | null | undefined): DatabaseState {
   const seed = createSeedState();
   if (!raw || typeof raw !== 'object') return seed;
-  return {
+  const state: DatabaseState = {
     visitors: typeof raw.visitors === 'number' && Number.isFinite(raw.visitors) ? raw.visitors : seed.visitors,
+    nextUidSeq: typeof raw.nextUidSeq === 'number' && Number.isFinite(raw.nextUidSeq) ? raw.nextUidSeq : 1,
     users: Array.isArray(raw.users) ? raw.users : [],
     posts: Array.isArray(raw.posts) && raw.posts.length > 0 ? raw.posts : seed.posts,
     chat: Array.isArray(raw.chat) && raw.chat.length > 0 ? raw.chat : seed.chat,
@@ -143,6 +156,13 @@ function normalizeState(raw: Partial<DatabaseState> | null | undefined): Databas
       raw.aiHistoryByActor && typeof raw.aiHistoryByActor === 'object' ? raw.aiHistoryByActor : {},
     activityLog: Array.isArray(raw.activityLog) ? raw.activityLog : [],
   };
+  // Backfill immutable UIDs for any existing users who don't have one yet
+  for (const u of state.users) {
+    if (!u.uid) {
+      u.uid = allocateNextUid(state);
+    }
+  }
+  return state;
 }
 
 async function kvGet(): Promise<DatabaseState | null> {

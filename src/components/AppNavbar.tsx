@@ -349,7 +349,10 @@ export const AppNavbar: React.FC = () => {
               >
                 <div className="f3-u408-hd" style={{ ['--i' as string]: 0 }}>
                   <b>{user.displayName}</b>
-                  <span>@{user.username}</span>
+                  <span>
+                    @{user.username}
+                    {user.uid ? ` · UID ${user.uid}` : ''}
+                  </span>
                 </div>
 
                 <button

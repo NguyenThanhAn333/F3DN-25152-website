@@ -86,6 +86,7 @@ export function buildClearSessionCookieHeader(): string {
 export function toPublicUser(user: DbUser): PublicUser {
   return {
     id: user.id,
+    uid: user.uid,
     username: user.username,
     email: user.email,
     displayName: user.displayName,

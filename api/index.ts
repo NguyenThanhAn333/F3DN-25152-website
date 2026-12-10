@@ -19,6 +19,7 @@ import {
 } from './_lib/http.js';
 import { moderateTextServer } from './_lib/moderation.js';
 import {
+  allocateNextUid,
   getStorageMode,
   mutateDb,
   readDb,
@@ -77,12 +78,25 @@ async function parseBodyOrError(
   }
 }
 
-function isAdminEmail(email: string): boolean {
-  const configured = (process.env.ADMIN_EMAILS || 'f3dn43.25152@gmail.com')
+function isAdminIdentity(email?: string, username?: string): boolean {
+  const configuredEmails = (
+    process.env.ADMIN_EMAILS || 'f3dn43.25152@gmail.com,lebathiennhan2010@gmail.com'
+  )
     .split(',')
     .map((e) => e.trim().toLowerCase())
     .filter(Boolean);
-  return configured.includes(email.trim().toLowerCase());
+  const configuredUsers = (
+    process.env.ADMIN_USERNAMES || 'lebathiennhan2010,f3dn.25152'
+  )
+    .split(',')
+    .map((u) => u.trim().toLowerCase().replace(/^@/, ''))
+    .filter(Boolean);
+  const cleanEmail = (email || '').trim().toLowerCase();
+  const cleanUser = (username || '').trim().toLowerCase().replace(/^@/, '');
+  return (
+    (Boolean(cleanEmail) && configuredEmails.includes(cleanEmail)) ||
+    (Boolean(cleanUser) && configuredUsers.includes(cleanUser))
+  );
 }
 
 function normalizeThreadSection(raw: unknown): ThreadSection {
@@ -264,18 +278,41 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
       return sendJson(res, 200, { user: null, followedHandles: DEFAULT_FOLLOWS });
     }
     const db = await readDb();
-    const dbUser = db.users.find((u) => u.id === session.id || u.username === session.username);
+    let dbUser = db.users.find((u) => u.id === session.id || u.username === session.username);
     if (dbUser) {
-      return sendJson(res, 200, {
-        user: toPublicUser(dbUser),
-        followedHandles: dbUser.followedHandles?.length ? dbUser.followedHandles : DEFAULT_FOLLOWS,
-      });
+      const shouldBeAdmin = isAdminIdentity(dbUser.email, dbUser.username) && dbUser.role !== 'admin';
+      const needsUid = !dbUser.uid;
+      if (shouldBeAdmin || needsUid) {
+        dbUser =
+          (await mutateDb<DbUser | null>((mut) => {
+            const target = mut.users.find((u) => u.id === dbUser!.id || u.username === dbUser!.username);
+            if (!target) return null;
+            if (!target.uid) target.uid = allocateNextUid(mut);
+            if (isAdminIdentity(target.email, target.username)) target.role = 'admin';
+            target.updatedAt = new Date().toISOString();
+            return target;
+          })) || dbUser;
+      }
+      const pub = toPublicUser(dbUser);
+      const extraHeaders =
+        pub.role !== session.role
+          ? { 'Set-Cookie': buildSessionCookieHeader(createSessionToken(pub)) }
+          : undefined;
+      return sendJson(
+        res,
+        200,
+        {
+          user: pub,
+          followedHandles: dbUser.followedHandles?.length ? dbUser.followedHandles : DEFAULT_FOLLOWS,
+        },
+        extraHeaders
+      );
     }
     const fallbackUser: PublicUser = {
       id: session.id,
       username: session.username,
       displayName: session.displayName,
-      role: session.role,
+      role: isAdminIdentity(undefined, session.username) ? 'admin' : session.role,
       bio: DEFAULT_BIO,
     };
     return sendJson(res, 200, { user: fallbackUser, followedHandles: DEFAULT_FOLLOWS });
@@ -319,10 +356,11 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
       const now = new Date().toISOString();
       const newUser: DbUser = {
         id: `u_${crypto.randomBytes(6).toString('hex')}`,
+        uid: allocateNextUid(db),
         username,
         email,
         displayName,
-        role: isAdminEmail(email) ? 'admin' : 'member',
+        role: isAdminIdentity(email, username) ? 'admin' : 'member',
         bio: DEFAULT_BIO,
         passwordHash: hash,
         passwordSalt: salt,
@@ -404,6 +442,14 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
     }
     const body = await parseBodyOrError(req, res);
     if (!body) return;
+
+    // UID is permanently locked and cannot be modified
+    if (body.uid !== undefined) {
+      return sendJson(res, 403, {
+        field: 'uid',
+        error: 'UID được khóa cứng vĩnh viễn và không thể thay đổi.',
+      });
+    }
 
     const USERNAME_COOLDOWN_MS = 90 * 24 * 60 * 60 * 1000; // 3 months (90 days)
     const DISPLAY_NAME_COOLDOWN_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
@@ -776,7 +822,8 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
             existing.avatarUrl = avatarUrl;
           }
           if (googleSub) existing.googleSub = googleSub;
-          if (isAdminEmail(email)) existing.role = 'admin';
+          if (isAdminIdentity(email, existing.username)) existing.role = 'admin';
+          if (!existing.uid) existing.uid = allocateNextUid(db);
           existing.updatedAt = now;
           return existing;
         }
@@ -792,12 +839,13 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
         const { hash, salt } = hashPassword(randomSecret);
         const created: DbUser = {
           id: `u_${crypto.randomBytes(6).toString('hex')}`,
+          uid: allocateNextUid(db),
           username: uniqueHandle,
           email,
           displayName,
           avatarUrl,
           googleSub,
-          role: isAdminEmail(email) ? 'admin' : 'member',
+          role: isAdminIdentity(email, uniqueHandle) ? 'admin' : 'member',
           bio: DEFAULT_BIO,
           passwordHash: hash,
           passwordSalt: salt,

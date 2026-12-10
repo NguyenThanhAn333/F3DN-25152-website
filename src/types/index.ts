@@ -5,6 +5,7 @@ export type HomeSectionId = 'home' | 'about' | 'achievements' | 'faq' | 'games' 
 
 export interface CommunityUser {
   id: string;
+  uid?: string;
   username: string;
   email?: string;
   displayName: string;

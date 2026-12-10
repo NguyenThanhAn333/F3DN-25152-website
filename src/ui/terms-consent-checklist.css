@@ -1,0 +1,326 @@
+/* Lucian UX/UI Prompt #411 · Cascading Terms & Privacy Consent Checklist */
+.f3-u411 {
+  position: relative;
+  width: 100%;
+}
+
+.f3-u411-s {
+  width: 100%;
+  padding: 10px;
+  border-radius: 18px;
+  background: var(--bg);
+  box-shadow: 0 0 0 1px var(--line-strong);
+  transition: box-shadow 0.25s ease;
+}
+
+.f3-u411.is-bad .f3-u411-s {
+  box-shadow: 0 0 0 1.5px var(--danger, #f87171);
+}
+
+.f3-u411-row {
+  display: flex;
+  align-items: center;
+}
+
+.f3-u411-r {
+  position: relative;
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  height: 36px;
+  padding: 0 8px;
+  border-radius: 10px;
+  font-size: 13px;
+  color: var(--fg);
+  cursor: pointer;
+  user-select: none;
+  transition: background 0.2s ease;
+}
+
+.f3-u411-r:hover {
+  background: var(--accent-soft);
+}
+
+.f3-u411-r input {
+  position: absolute;
+  left: 8px;
+  top: 50%;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.f3-u411-all {
+  height: 44px;
+  margin-bottom: 6px;
+  background: var(--bg-raised);
+  box-shadow: inset 0 0 0 1px var(--line);
+  font-size: 14px;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+}
+
+.f3-u411-all:hover {
+  background: var(--accent-soft);
+}
+
+.f3-u411-cb {
+  position: relative;
+  width: 20px;
+  height: 20px;
+  flex: none;
+  display: grid;
+  place-items: center;
+}
+
+.f3-u411-cb svg {
+  width: 20px;
+  height: 20px;
+  overflow: visible;
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.f3-u411-cb .ck {
+  stroke: var(--line-strong);
+  stroke-width: 2;
+  stroke-dasharray: 14;
+  transition: stroke 0.25s ease;
+}
+
+.f3-u411-r input:checked + .f3-u411-cb .ck {
+  stroke: var(--accent);
+  animation: f3-u411-draw 0.35s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+@keyframes f3-u411-draw {
+  from {
+    stroke-dashoffset: 14;
+  }
+}
+
+.f3-u411-all .f3-u411-cb {
+  width: 22px;
+  height: 22px;
+}
+
+.f3-u411-all .f3-u411-cb svg {
+  width: 22px;
+  height: 22px;
+}
+
+.f3-u411-all .bg {
+  fill: var(--bg);
+  stroke: var(--line-strong);
+  stroke-width: 1.5;
+  transform-origin: 12px 12px;
+  transition: fill 0.25s ease, stroke 0.25s ease;
+}
+
+.f3-u411-all .ck {
+  stroke: transparent;
+  stroke-width: 2.2;
+}
+
+.f3-u411-all .dash {
+  stroke: transparent;
+  stroke-width: 2.2;
+  transition: stroke 0.2s ease;
+}
+
+.f3-u411-all input:checked + .f3-u411-cb .bg,
+.f3-u411-all input:indeterminate + .f3-u411-cb .bg {
+  fill: var(--accent);
+  stroke: var(--accent);
+}
+
+.f3-u411-all input:checked + .f3-u411-cb .bg {
+  animation: f3-u411-pop 0.45s cubic-bezier(0.34, 1.45, 0.64, 1);
+}
+
+.f3-u411-all input:checked + .f3-u411-cb .ck {
+  stroke: var(--bg);
+}
+
+.f3-u411-all input:indeterminate + .f3-u411-cb .dash {
+  stroke: var(--bg);
+}
+
+@keyframes f3-u411-pop {
+  40% {
+    transform: scale(1.18);
+  }
+}
+
+.f3-u411-r input:focus-visible + .f3-u411-cb {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+  border-radius: 50%;
+}
+
+.f3-u411-tag {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--accent);
+  flex: none;
+}
+
+.f3-u411-tag.is-opt {
+  color: var(--fg-faint);
+}
+
+.f3-u411-nm {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.f3-u411-v {
+  width: 28px;
+  height: 28px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--fg-faint);
+  cursor: pointer;
+  transition: background 0.2s ease, color 0.2s ease, transform 0.35s cubic-bezier(0.34, 1.45, 0.64, 1);
+}
+
+.f3-u411-v:hover {
+  background: var(--accent-soft);
+  color: var(--fg);
+}
+
+.f3-u411-v:active {
+  transform: translateX(2px);
+}
+
+.f3-u411-v svg {
+  width: 14px;
+  height: 14px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.f3-u411-go {
+  position: relative;
+  display: grid;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  place-items: center;
+  width: 100%;
+  height: 40px;
+  margin-top: 10px;
+  border: 0;
+  border-radius: 12px;
+  background: var(--bg-raised);
+  box-shadow: inset 0 0 0 1px var(--line);
+  color: var(--fg-faint);
+  font-size: 13px;
+  font-weight: 600;
+  overflow: clip;
+  cursor: not-allowed;
+  transition: color 0.3s 0.12s, transform 0.4s cubic-bezier(0.34, 1.45, 0.64, 1);
+}
+
+.f3-u411-go::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: var(--fg);
+  transform: scaleX(0);
+  transform-origin: left;
+  transition: transform 0.55s cubic-bezier(0.6, 0, 0.2, 1), background 0.35s ease;
+}
+
+.f3-u411-go > span {
+  position: relative;
+  grid-area: 1 / 1;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  transition: opacity 0.2s ease, transform 0.4s cubic-bezier(0.34, 1.45, 0.64, 1), filter 0.2s ease;
+}
+
+.f3-u411-go > span:last-child {
+  opacity: 0;
+  transform: translateY(9px);
+  filter: blur(2px);
+}
+
+.f3-u411-go svg {
+  width: 15px;
+  height: 15px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.f3-u411-go.is-ready {
+  color: var(--bg);
+  cursor: pointer;
+}
+
+.f3-u411-go.is-ready::before {
+  transform: none;
+}
+
+.f3-u411-go.is-ready:hover {
+  transform: translateY(-1px);
+}
+
+.f3-u411-go.is-ready:active {
+  transform: scale(0.97, 0.94);
+  transition-duration: 0.3s, 0.1s;
+}
+
+.f3-u411-go.is-ok {
+  color: #02122f;
+}
+
+.f3-u411-go.is-ok::before {
+  background: var(--green, #4ade80);
+}
+
+.f3-u411-go.is-ok > span:first-child {
+  opacity: 0;
+  transform: translateY(-9px);
+  filter: blur(2px);
+}
+
+.f3-u411-go.is-ok > span:last-child {
+  opacity: 1;
+  transform: none;
+  filter: none;
+}
+
+.f3-u411-live {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .f3-u411-go::before {
+    transition-duration: 0.2s;
+  }
+  .f3-u411-r input:checked + .f3-u411-cb .ck,
+  .f3-u411-all input:checked + .f3-u411-cb .bg {
+    animation: none;
+  }
+}

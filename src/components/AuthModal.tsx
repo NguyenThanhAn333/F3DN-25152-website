@@ -2,6 +2,7 @@ import React, { useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { apiClient } from '../services/apiClient';
 import { useAppStore } from '../store/appStore';
+import { TermsConsentChecklist } from '../ui/TermsConsentChecklist';
 
 type FieldKey = 'username' | 'email' | 'password' | 'terms';
 
@@ -477,84 +478,32 @@ export const AuthModal: React.FC = () => {
                 )}
               </div>
 
-              {/* Terms Checkbox (Signup) */}
+              {/* Terms & Privacy Cascading Consent Checklist (Lucian #411) */}
               {mode === 'signup' && (
-                <button
-                  key={`t-${shakeTick}`}
-                  ref={termsRef}
-                  type="button"
-                  role="checkbox"
-                  aria-checked={agreed}
-                  onClick={() => setAgreed((prev) => !prev)}
-                  className={`f3-u244-ag ${tried && !valid.terms ? 'is-bad is-shake' : ''}`}
-                >
-                  <i aria-hidden="true" />
-                  <span>
-                    {isVi ? (
-                      <>
-                        Tôi đồng ý với{' '}
-                        <a
-                          href="#/terms"
-                          onClick={(e) => {
-                            e.preventDefault();
-                            e.stopPropagation();
-                            setAuthModalOpen(false);
-                            navigate('terms');
-                          }}
-                          className="underline underline-offset-2 hover:opacity-80"
-                          style={{ color: 'var(--accent)' }}
-                        >
-                          điều khoản
-                        </a>{' '}
-                        và{' '}
-                        <a
-                          href="#/privacy"
-                          onClick={(e) => {
-                            e.preventDefault();
-                            e.stopPropagation();
-                            setAuthModalOpen(false);
-                            navigate('privacy');
-                          }}
-                          className="underline underline-offset-2 hover:opacity-80"
-                          style={{ color: 'var(--accent)' }}
-                        >
-                          chính sách bảo mật
-                        </a>
-                      </>
-                    ) : (
-                      <>
-                        I agree to the{' '}
-                        <a
-                          href="#/terms"
-                          onClick={(e) => {
-                            e.preventDefault();
-                            e.stopPropagation();
-                            setAuthModalOpen(false);
-                            navigate('terms');
-                          }}
-                          className="underline underline-offset-2 hover:opacity-80"
-                          style={{ color: 'var(--accent)' }}
-                        >
-                          Terms of Service
-                        </a>{' '}
-                        and{' '}
-                        <a
-                          href="#/privacy"
-                          onClick={(e) => {
-                            e.preventDefault();
-                            e.stopPropagation();
-                            setAuthModalOpen(false);
-                            navigate('privacy');
-                          }}
-                          className="underline underline-offset-2 hover:opacity-80"
-                          style={{ color: 'var(--accent)' }}
-                        >
-                          Privacy Policy
-                        </a>
-                      </>
-                    )}
-                  </span>
-                </button>
+                <TermsConsentChecklist
+                  isVi={isVi}
+                  isBad={tried && !valid.terms}
+                  shakeKey={shakeTick}
+                  focusRef={termsRef}
+                  onAgreedChange={setAgreed}
+                  onViewTerms={() => {
+                    setAuthModalOpen(false);
+                    navigate('terms');
+                  }}
+                  onViewPrivacy={() => {
+                    setAuthModalOpen(false);
+                    navigate('privacy');
+                  }}
+                  onViewMarketing={() => {
+                    pushToast({
+                      title: isVi ? 'Thông báo từ F3DN #25152' : 'F3DN #25152 updates',
+                      message: isVi
+                        ? 'Tuỳ chọn nhận tin sự kiện STEM, workshop và giải đấu FTC mới nhất.'
+                        : 'Optional updates on STEM workshops, robotics events, and FTC seasons.',
+                      type: 'info',
+                    });
+                  }}
+                />
               )}
 
               {/* 3-Stage Morphing Submit Button (Lucian #403 + #404) */}

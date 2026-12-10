@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { ASSET_BASE } from '../data/content';
 import { useAppStore } from '../store/appStore';
 import type { AppRoute, HomeSectionId } from '../types';
 import './fullscreen-menu-sheet.css';
@@ -189,33 +190,44 @@ export const FullScreenMenuSheet: React.FC<FullScreenMenuSheetProps> = ({ onOpen
               </ul>
 
               <div className="f3-u045-foot">
-                <a
-                  href={content.contact.facebook}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="f3-u045-foot-pill"
-                  tabIndex={open ? 0 : -1}
-                >
-                  Facebook
-                </a>
-                <a
-                  href={content.contact.instagram}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="f3-u045-foot-pill"
-                  tabIndex={open ? 0 : -1}
-                >
-                  Instagram
-                </a>
-                <a
-                  href={content.contact.youtube}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="f3-u045-foot-pill"
-                  tabIndex={open ? 0 : -1}
-                >
-                  YouTube
-                </a>
+                {[
+                  {
+                    name: 'Facebook',
+                    url: content.contact.facebook,
+                    icon: `${ASSET_BASE}/Contact%20us/Facebook%20logo.png`,
+                  },
+                  {
+                    name: 'Instagram',
+                    url: content.contact.instagram,
+                    icon: `${ASSET_BASE}/Contact%20us/Instagram%20logo.png`,
+                  },
+                  {
+                    name: 'YouTube',
+                    url: content.contact.youtube,
+                    icon: `${ASSET_BASE}/Contact%20us/Youtube%20logo.png`,
+                  },
+                  {
+                    name: 'TikTok',
+                    url: content.contact.tiktok,
+                    icon: `${ASSET_BASE}/Contact%20us/Tiktok%20logo.png`,
+                  },
+                ].map((s) => (
+                  <a
+                    key={s.name}
+                    href={s.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="f3-u045-foot-pill"
+                    tabIndex={open ? 0 : -1}
+                  >
+                    <img
+                      src={s.icon}
+                      alt=""
+                      className="w-5 h-5 rounded-full object-cover shrink-0"
+                    />
+                    <span>{s.name}</span>
+                  </a>
+                ))}
 
                 {user ? (
                   <button

@@ -215,10 +215,6 @@ export const LegalPage: React.FC<LegalPageProps> = ({ doc }) => {
           },
         ];
 
-  const githubUrl = isTerms
-    ? 'https://github.com/Shinooz2High/f3dn-25152-website/blob/main/TERMS.md'
-    : 'https://github.com/Shinooz2High/f3dn-25152-website/blob/main/PRIVACY.md';
-
   const scrollToSection = (id: string) => {
     const el = document.getElementById(`legal-${id}`);
     if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -347,19 +343,6 @@ export const LegalPage: React.FC<LegalPageProps> = ({ doc }) => {
                   </button>
                 ))}
               </nav>
-
-              <div className="pt-3 border-t" style={{ borderColor: 'var(--line)' }}>
-                <a
-                  href={githubUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1.5 font-mono text-[11px] hover:underline"
-                  style={{ color: 'var(--accent)' }}
-                >
-                  <span>{isVi ? 'Xem bản GitHub' : 'View on GitHub'}</span>
-                  <span aria-hidden="true">↗</span>
-                </a>
-              </div>
             </aside>
 
             {/* Main Legal Sections */}

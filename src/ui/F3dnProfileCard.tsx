@@ -78,6 +78,30 @@ export const F3dnProfileCard: React.FC<F3dnProfileCardProps> = ({
       <div className="f3-u054-cover" aria-hidden="true">
         <i />
         <i />
+        <span
+          style={{
+            position: 'absolute',
+            top: 12,
+            right: 12,
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: 5,
+            padding: '4px 10px',
+            borderRadius: 999,
+            background: 'rgba(2, 18, 47, 0.72)',
+            border: '1px solid rgba(240, 236, 221, 0.24)',
+            color: '#F0ECDD',
+            fontFamily: 'var(--font-mono)',
+            fontSize: 10.5,
+            fontWeight: 700,
+            letterSpacing: '0.02em',
+          }}
+        >
+          <svg width="11" height="11" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M12.5 2.5l5 5-2.5 1-3 3 .5 3.5-1.5 1.5-7-7L5.5 7l3.5.5 3-3zM6.5 13.5 2.5 17.5" />
+          </svg>
+          {isVi ? 'ADMIN GHIM · F3DN43#25152' : 'PINNED ADMIN · F3DN43#25152'}
+        </span>
       </div>
 
       <span ref={avRef} className="f3-u054-av" aria-hidden="true">
@@ -126,7 +150,7 @@ export const F3dnProfileCard: React.FC<F3dnProfileCardProps> = ({
 
       <div className="f3-u054-body">
         <h3 className="f3-u054-name">
-          F3DN
+          FTC_F3DN.43
           <svg viewBox="0 0 24 24" role="img" aria-label="Verified">
             <path
               d="M12 2.5l2.4 1.8 3-.2.9 2.8 2.5 1.7-1 2.9 1 2.9-2.5 1.7-.9 2.8-3-.2L12 21.5l-2.4-1.8-3 .2-.9-2.8-2.5-1.7 1-2.9-1-2.9 2.5-1.7.9-2.8 3 .2z"
@@ -142,7 +166,7 @@ export const F3dnProfileCard: React.FC<F3dnProfileCardProps> = ({
             />
           </svg>
         </h3>
-        <p className="f3-u054-role">@f3dn.25152 · FTC #25152 · Đà Nẵng</p>
+        <p className="f3-u054-role">@f3dn.25152 · UID: F3DN43#25152 · Admin</p>
         <p className="f3-u054-bio">
           {isVi
             ? 'Đội tuyển FPT 3 Da Nang — chia sẻ CAD Onshape, Java Autonomous, kinh nghiệm thi đấu FTC & STEM Outreach.'

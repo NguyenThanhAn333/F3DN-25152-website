@@ -15,6 +15,7 @@ import { F3dnProfileCard } from '../ui/F3dnProfileCard';
 import { HoldToDeleteModal } from '../ui/HoldToDeleteModal';
 import { PeekMessagesPanel } from '../ui/PeekMessagesPanel';
 import { PostContextMenu } from '../ui/PostContextMenu';
+import { QuotablePostBody } from '../ui/QuotablePostBody';
 import {
   PaperPlaneSendButton,
   PaperPlaneSky,
@@ -2393,9 +2394,11 @@ export const CommunityPage: React.FC = () => {
                                       {post.title}
                                     </p>
                                   )}
-                                  <p className="text-sm leading-relaxed whitespace-pre-line" style={{ color: 'var(--fg-muted)' }}>
-                                    {post.body}
-                                  </p>
+                                  <QuotablePostBody
+                                    text={post.body}
+                                    isVi={isVi}
+                                    onToast={(msg) => pushToast({ title: msg, type: 'success' })}
+                                  />
 
                                   {/* Post Image & File Attachments */}
                                   {post.attachments && post.attachments.length > 0 && (
@@ -2712,6 +2715,21 @@ export const CommunityPage: React.FC = () => {
               )}
             </div>
 
+            {/* Pinned Admin Account Card — Always First (F3DN43#25152, Lucian #054) */}
+            <F3dnProfileCard
+              isVi={isVi}
+              isFollowing={followed.includes('f3dn.25152')}
+              postCount={posts.length}
+              onToggleFollow={() => toggleFollow('f3dn.25152')}
+              onOpenMessages={() => {
+                setNavView('messages');
+              }}
+              onOpenSection={(sec) => {
+                setNavView('for-you');
+                setThreadSection(sec);
+              }}
+            />
+
             {/* Context-Aware Right Sidebar Widget:
                 - Search view -> "Chủ đề dành cho bạn" tag cloud (Image 1)
                 - Profile view -> "Thông tin chi tiết (30 ngày)" insights card (Image 3)
@@ -2812,21 +2830,6 @@ export const CommunityPage: React.FC = () => {
                 </div>
               </div>
             )}
-
-            {/* Official F3DN Profile Follow Card (Lucian #054) */}
-            <F3dnProfileCard
-              isVi={isVi}
-              isFollowing={followed.includes('f3dn.25152')}
-              postCount={posts.length}
-              onToggleFollow={() => toggleFollow('f3dn.25152')}
-              onOpenMessages={() => {
-                setNavView('messages');
-              }}
-              onOpenSection={(sec) => {
-                setNavView('for-you');
-                setThreadSection(sec);
-              }}
-            />
           </aside>
         </div>
       </div>

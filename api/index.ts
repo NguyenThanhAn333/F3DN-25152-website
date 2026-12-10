@@ -1629,6 +1629,11 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
           (u.uid || '').toLowerCase().includes(q)
         );
       })
+      .sort((a, b) => {
+        const aPin = a.uid === F3DN_SPECIAL_UID ? 2 : a.role === 'admin' ? 1 : 0;
+        const bPin = b.uid === F3DN_SPECIAL_UID ? 2 : b.role === 'admin' ? 1 : 0;
+        return bPin - aPin;
+      })
       .slice(0, 40)
       .map((u) => ({
         id: u.id,

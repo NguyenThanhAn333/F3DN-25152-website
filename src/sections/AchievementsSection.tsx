@@ -247,9 +247,8 @@ export const AchievementsSection: React.FC = () => {
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             transition={{ duration: 0.25 }}
-            className="fixed inset-0 z-[75] overflow-y-auto overscroll-contain [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+            className="fixed inset-0 z-[90] overflow-y-auto overscroll-contain [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
             style={{
-              top: 'var(--nav-h)',
               background: 'var(--bg)',
               backgroundImage: 'var(--mesh-bg)',
             }}
@@ -379,9 +378,8 @@ export const AchievementsSection: React.FC = () => {
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             transition={{ duration: 0.24 }}
-            className="fixed inset-0 z-[75] grid grid-cols-1 md:grid-cols-[276px_1fr] grid-rows-[auto_1fr] md:grid-rows-1 overflow-hidden"
+            className="fixed inset-0 z-[90] grid grid-cols-1 md:grid-cols-[276px_1fr] grid-rows-[auto_1fr] md:grid-rows-1 overflow-hidden"
             style={{
-              top: 'var(--nav-h)',
               background: 'var(--bg)',
               backgroundImage: 'var(--mesh-bg)',
             }}

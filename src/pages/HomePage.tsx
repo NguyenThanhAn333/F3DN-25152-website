@@ -3,12 +3,13 @@ import { HeroSection } from '../sections/HeroSection';
 import { AboutSection } from '../sections/AboutSection';
 import { AchievementsSection } from '../sections/AchievementsSection';
 import { ContactSection } from '../sections/ContactSection';
+import { CommunitySection } from '../sections/CommunitySection';
 import { GamesSection } from '../sections/GamesSection';
 import { FaqPage } from './FaqPage';
 import { useAppStore } from '../store/appStore';
 import type { HomeSectionId } from '../types';
 
-const SECTION_IDS: HomeSectionId[] = ['home', 'about', 'achievements', 'faq', 'games', 'contact'];
+const SECTION_IDS: HomeSectionId[] = ['home', 'about', 'achievements', 'faq', 'community', 'games', 'contact'];
 
 export const HomePage: React.FC = () => {
   const { setActiveSection } = useAppStore();
@@ -72,6 +73,7 @@ export const HomePage: React.FC = () => {
       <AboutSection />
       <AchievementsSection />
       <FaqPage />
+      <CommunitySection />
       <GamesSection />
       <ContactSection />
     </>

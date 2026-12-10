@@ -2,14 +2,12 @@ import React, { useRef, useState } from 'react';
 import { useAppStore } from '../store/appStore';
 import { Reveal } from '../ui/Reveal';
 import { QuickAiPromptCard } from '../ui/QuickAiPromptCard';
-import { LiquidGlassButton } from '../ui/LiquidGlassButton';
 
 export const FaqPage: React.FC = () => {
-  const { content, lang, navigate } = useAppStore();
+  const { content } = useAppStore();
   const [openIdx, setOpenIdx] = useState<number | null>(0);
   const btnRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const page = content.faqPage;
-  const isVi = lang === 'Vietnamese';
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLButtonElement>, idx: number) => {
     const n = page.items.length;
@@ -88,38 +86,9 @@ export const FaqPage: React.FC = () => {
             </ul>
           </Reveal>
 
-          {/* Right: Inline Lucian #233 Quick FTC AI Card + Community CTA */}
-          <Reveal delay={0.12} className="lg:sticky lg:top-24 space-y-5">
+          {/* Right: Inline Lucian #233 Quick FTC AI Card */}
+          <Reveal delay={0.12} className="lg:sticky lg:top-24">
             <QuickAiPromptCard />
-            <aside className="f3-faq-card space-y-5">
-              <h2
-                className="f3-display"
-                style={{
-                  fontSize: 'clamp(26px, 2.4vw, 34px)',
-                  lineHeight: 1.18,
-                  color: 'var(--fg)',
-                }}
-              >
-                {isVi
-                  ? 'Hỏi đáp, Thảo luận & Cộng đồng F3DN'
-                  : 'Q&A, Threads & F3DN Community'}
-              </h2>
-              <p
-                className="text-sm leading-relaxed"
-                style={{ color: 'var(--fg-muted)' }}
-              >
-                {isVi
-                  ? 'Không gian trao đổi của cộng đồng robotics FPT 3 Da Nang tích hợp kiểm duyệt AI, đồng bộ thời gian thực và kết nối trực tiếp cùng đội tuyển FTC #25152.'
-                  : 'The FPT 3 Da Nang robotics community hub featuring AI moderation, real-time sync, and direct Q&A with FTC Team #25152.'}
-              </p>
-              <div className="pt-1">
-                <LiquidGlassButton
-                  label={isVi ? 'Mở Cộng đồng F3DN' : 'Open F3DN Community'}
-                  doneLabel={isVi ? 'Đang mở!' : 'Opening!'}
-                  onAction={() => navigate('community')}
-                />
-              </div>
-            </aside>
           </Reveal>
         </div>
         </div>

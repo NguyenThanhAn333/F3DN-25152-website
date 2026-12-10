@@ -44,14 +44,14 @@ const SEED_POSTS: CommunityPost[] = [
     activityType: 'activity',
     title: 'Nhật ký mùa giải FTC #25152 — Khởi động website & Cộng đồng mới',
     body: 'Chào mừng các thành viên F3DN và các đội bạn FTC! Khu vực Admin F3DN sẽ thường xuyên cập nhật hình ảnh hoạt động thực tế, mã nguồn Robot FTC và các mốc hành trình mùa giải mới.',
-    author: 'Team F3DN',
+    author: 'F3DN',
     authorHandle: 'f3dn.25152',
     tags: ['FTC', 'Outreach'],
     votes: 42,
     comments: [
       {
         id: 'c-1',
-        author: 'f3dn.mechanical',
+        author: 'F3DN',
         body: 'Hẹn gặp các đội bạn tại mùa giải FIRST Tech Challenge năm nay!',
         createdAt: new Date(Date.now() - 1000 * 60 * 120).toISOString(),
       },
@@ -64,7 +64,7 @@ const SEED_POSTS: CommunityPost[] = [
     activityType: 'code',
     title: 'Chia sẻ khung code Field-Centric Mecanum Drive (Java FTC SDK)',
     body: 'Admin F3DN chia sẻ đoạn khung Field-Centric Mecanum giúp Driver điều khiển robot mượt hơn bất kể góc xoay IMU. Các đội bạn có thể copy trực tiếp để thử nghiệm trên Robot Controller.',
-    author: 'Team F3DN',
+    author: 'F3DN',
     authorHandle: 'f3dn.25152',
     tags: ['Autonomous', 'Robot'],
     codeSnippet: {
@@ -92,8 +92,8 @@ backRight.setPower((rotY + rotX - rx) / denom);`,
     section: 'qa',
     title: 'Hỏi đáp: Tối ưu PIDF & Odometry cho 30 giây Autonomous?',
     body: 'Đội bạn nào đang gặp tình trạng trượt bánh Mecanum hoặc lệch góc khi chạy 30 giây Autonomous thì đặt câu hỏi ngay tại đây nhé! Mình và team Software sẽ hỗ trợ giải đáp cách tune kP, kD và feed-forward.',
-    author: 'F3DN Software',
-    authorHandle: 'f3dn.software',
+    author: 'F3DN',
+    authorHandle: 'f3dn.25152',
     tags: ['Autonomous', 'Robot'],
     votes: 28,
     comments: [],
@@ -104,8 +104,8 @@ backRight.setPower((rotY + rotX - rx) / denom);`,
     section: 'general',
     title: 'Bản thiết kế cơ cấu Intake mới bằng CAD Onshape — mọi người thấy sao?',
     body: 'Vừa hoàn thiện vòng lặp bản vẽ thứ 4 cho cụm Intake nhẹ hơn 18% so với khung cũ, dễ bảo trì giữa các lượt đấu vòng loại. Các đội khác mùa này đang dùng Intake kiểu gì rồi?',
-    author: 'F3DN Mechanical',
-    authorHandle: 'f3dn.mechanical',
+    author: 'F3DN',
+    authorHandle: 'f3dn.25152',
     tags: ['Mechanical', 'Robot'],
     votes: 19,
     comments: [],
@@ -124,28 +124,12 @@ const SEED_CHAT: ChatMessage[] = [
 
 const SUGGESTED_ACCOUNTS = [
   {
-    handle: 'f3dn.mechanical',
-    name: 'F3DN Mechanical',
-    bio: 'CAD Onshape · Cơ khí & Khung gầm FTC #25152',
-    followers: '128 người theo dõi',
-    followersEn: '128 followers',
+    handle: 'f3dn.25152',
+    name: 'F3DN',
+    bio: 'FPT 3 Da Nang · FTC #25152 — Robotics, CAD, Software & STEM',
+    followers: '492 người theo dõi',
+    followersEn: '492 followers',
     color: '#0075af',
-  },
-  {
-    handle: 'f3dn.software',
-    name: 'F3DN Software',
-    bio: 'Java · RoadRunner · PIDF & Computer Vision',
-    followers: '154 người theo dõi',
-    followersEn: '154 followers',
-    color: '#6d5dfc',
-  },
-  {
-    handle: 'f3dn.outreach',
-    name: 'F3DN Outreach',
-    bio: 'STEM Workshop · Kết nối cộng đồng Robotics Đà Nẵng',
-    followers: '210 người theo dõi',
-    followersEn: '210 followers',
-    color: '#10b981',
   },
 ];
 
@@ -193,7 +177,7 @@ export const CommunityPage: React.FC = () => {
   const [posts, setPosts] = useState<CommunityPost[]>(() => loadFromStorage(POSTS_KEY, SEED_POSTS));
   const [chat, setChat] = useState<ChatMessage[]>(() => loadFromStorage(CHAT_KEY, SEED_CHAT));
   const [followed, setFollowed] = useState<string[]>(() =>
-    loadFromStorage(FOLLOW_KEY, ['f3dn.25152', 'f3dn.software'])
+    loadFromStorage(FOLLOW_KEY, ['f3dn.25152'])
   );
 
   const [navView, setNavView] = useState<NavView>('for-you');
@@ -2782,14 +2766,18 @@ export const CommunityPage: React.FC = () => {
                                             }
                                             people={(() => {
                                               const base: MentionPerson[] = [
-                                                { handle: 'f3dn.official', role: 'FTC #25152', gradA: '#7CCBFF', gradB: '#3B6CF0' },
-                                                { handle: 'f3dn.cad', role: 'CAD', gradA: '#FFB48C', gradB: '#F2557A' },
-                                                { handle: 'f3dn.code', role: 'Auto', gradA: '#8EE3BE', gradB: '#139A72' },
-                                                { handle: 'f3dn.outreach', role: 'STEM', gradA: '#D2C2FF', gradB: '#7458F0' },
+                                                { handle: 'F3DN', role: 'FTC #25152', gradA: '#7CCBFF', gradB: '#3B6CF0' },
                                               ];
-                                              if (!base.some((p) => p.handle === post.authorHandle)) {
+                                              const authorHandle = (post.authorHandle || '').trim();
+                                              const lowerAuthor = authorHandle.toLowerCase();
+                                              const isUnifiedF3dn =
+                                                !lowerAuthor ||
+                                                lowerAuthor === 'f3dn' ||
+                                                lowerAuthor === 'f3dn.25152' ||
+                                                lowerAuthor.startsWith('f3dn.');
+                                              if (!isUnifiedF3dn) {
                                                 base.unshift({
-                                                  handle: post.authorHandle,
+                                                  handle: authorHandle,
                                                   role: 'Author',
                                                   gradA: '#8BA3C5',
                                                   gradB: '#495B7D',

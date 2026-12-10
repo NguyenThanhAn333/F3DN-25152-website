@@ -71,7 +71,7 @@ export const ActivityNotificationPanel: React.FC<ActivityNotificationPanelProps>
     () => [
       {
         id: 'act-1',
-        handle: 'f3dn.software',
+        handle: 'f3dn.25152',
         action: isVi
           ? ' đã nhắc đến bạn: “@member thử cấu hình PIDF 30s Autonomous mới nhé!”'
           : ' mentioned you: “@member check out the new 30s Autonomous PIDF config!”',
@@ -83,7 +83,7 @@ export const ActivityNotificationPanel: React.FC<ActivityNotificationPanelProps>
       },
       {
         id: 'act-2',
-        handle: 'f3dn.mechanical',
+        handle: 'f3dn.25152',
         action: isVi ? ' đã bắt đầu theo dõi bạn' : ' started following you',
         time: isVi ? '2 giờ trước' : '2h ago',
         grad: 'linear-gradient(140deg, #64748B, #334155)',
@@ -106,7 +106,7 @@ export const ActivityNotificationPanel: React.FC<ActivityNotificationPanelProps>
       },
       {
         id: 'act-4',
-        handle: 'f3dn.system',
+        handle: 'f3dn.25152',
         action: isVi
           ? ' Bộ lọc kiểm duyệt AI đang bảo vệ mọi bài đăng và bình luận khỏi spam.'
           : ' AI moderation is actively protecting all threads and comments from spam.',
@@ -339,7 +339,7 @@ export const ActivityNotificationPanel: React.FC<ActivityNotificationPanelProps>
           </span>
           <div className="min-w-0 text-xs">
             <b className="block font-bold" style={{ color: 'var(--fg)' }}>
-              {isVi ? 'f3dn.software vừa trả lời' : 'f3dn.software replied'}
+              {isVi ? 'F3DN vừa trả lời' : 'F3DN replied'}
             </b>
             <span className="block truncate" style={{ color: 'var(--fg-muted)' }}>
               {isVi
@@ -380,7 +380,7 @@ export const ActivityNotificationPanel: React.FC<ActivityNotificationPanelProps>
                 <div className="flex-1 min-w-0 space-y-1">
                   <div className="text-xs sm:text-[13px] leading-relaxed" style={{ color: 'var(--fg-muted)' }}>
                     <strong className="font-bold" style={{ color: 'var(--fg)' }}>
-                      {act.handle}
+                      {act.handle === 'f3dn.25152' ? 'F3DN' : act.handle}
                     </strong>
                     <span>{act.action}</span>
                   </div>

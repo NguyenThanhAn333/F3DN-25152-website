@@ -45,7 +45,7 @@ import type {
 const STARTED_AT = Date.now();
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 const DEFAULT_BIO = 'FPT 3 Da Nang · FTC Team #25152 — Robotics, STEM & Innovation';
-const DEFAULT_FOLLOWS = ['f3dn.25152', 'f3dn.software'];
+const DEFAULT_FOLLOWS = ['f3dn.25152'];
 
 function normalizeHandle(raw: string): string {
   return raw

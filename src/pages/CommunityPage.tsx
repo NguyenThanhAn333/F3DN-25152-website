@@ -9,6 +9,7 @@ import { ComposerFormattingToolbar } from '../ui/ComposerFormattingToolbar';
 import { HeartBurstButton } from '../ui/HeartBurstButton';
 import { BookmarkBurstButton } from '../ui/BookmarkBurstButton';
 import { ActivityNotificationPanel } from '../ui/ActivityNotificationPanel';
+import { CommunityNavRail } from '../ui/CommunityNavRail';
 import { F3dnProfileCard } from '../ui/F3dnProfileCard';
 import { HoldToDeleteModal } from '../ui/HoldToDeleteModal';
 import { PeekMessagesPanel } from '../ui/PeekMessagesPanel';
@@ -1038,173 +1039,23 @@ export const CommunityPage: React.FC = () => {
     <section className="min-h-screen pt-24 pb-32">
       <div className="f3-container max-w-[1260px]">
         {/* 3-Column Threads Shell */}
-        <div className="grid grid-cols-1 lg:grid-cols-[236px_minmax(0,620px)_300px] justify-center gap-6 items-start">
-          {/* LEFT SIDEBAR — Threads Navigation */}
-          <aside className="hidden lg:flex flex-col justify-between sticky top-24 min-h-[calc(100vh-140px)] f3-stage-pill !p-4">
-            <div className="space-y-5">
-              {/* Brand header */}
-              <div className="flex items-center justify-between px-2 pt-1">
-                <div className="flex items-center gap-2.5">
-                  <img
-                    src={`${ASSET_BASE}/F3DN%20logo.jpg`}
-                    alt="F3DN"
-                    className="w-7 h-7 rounded-full object-cover border"
-                    style={{ borderColor: 'var(--line-strong)' }}
-                  />
-                  <span className="font-bold text-base tracking-tight" style={{ color: 'var(--fg)' }}>
-                    F3DN Threads
-                  </span>
-                </div>
-                <span className="font-mono text-[10px] px-2 py-0.5 rounded-full" style={{ background: 'var(--accent-soft)', color: 'var(--accent)' }}>
-                  LIVE
-                </span>
-              </div>
-
-              {/* Primary nav */}
-              <nav className="space-y-1" aria-label="Threads navigation">
-                {[
-                  {
-                    id: 'for-you' as const,
-                    label: isVi ? 'Dành cho bạn' : 'For you',
-                    icon: (
-                      <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                        <path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5.5v-6h-5v6H4a1 1 0 0 1-1-1z" />
-                      </svg>
-                    ),
-                  },
-                  {
-                    id: 'search' as const,
-                    label: isVi ? 'Tìm kiếm' : 'Search',
-                    icon: (
-                      <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                        <circle cx="11" cy="11" r="7" />
-                        <path d="m20 20-3.5-3.5" />
-                      </svg>
-                    ),
-                  },
-                  {
-                    id: 'activity' as const,
-                    label: isVi ? 'Hoạt động & Chat' : 'Activity & Chat',
-                    dot: true,
-                    icon: (
-                      <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                        <path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z" />
-                      </svg>
-                    ),
-                  },
-                  {
-                    id: 'profile' as const,
-                    label: isVi ? 'Trang cá nhân' : 'Profile',
-                    icon: (
-                      <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                        <circle cx="12" cy="8" r="4" />
-                        <path d="M4 20c1.2-4 4.2-6 8-6s6.8 2 8 6" />
-                      </svg>
-                    ),
-                  },
-                  {
-                    id: 'insights' as const,
-                    label: isVi ? 'Thông tin chi tiết' : 'Insights',
-                    icon: (
-                      <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                        <rect x="3" y="3" width="18" height="18" rx="3" />
-                        <path d="M8 16v-4" />
-                        <path d="M12 16V8" />
-                        <path d="M16 16v-6" />
-                      </svg>
-                    ),
-                  },
-                  ...(isAdminUser
-                    ? [
-                        {
-                          id: 'admin-users' as const,
-                          label: isVi ? 'Quản lý UID' : 'Manage UIDs',
-                          icon: (
-                            <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                              <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z" />
-                              <path d="m9 12 2 2 4-4" />
-                            </svg>
-                          ),
-                        },
-                      ]
-                    : []),
-                ].map((item) => {
-                  const active = navView === item.id;
-                  return (
-                    <button
-                      key={item.id}
-                      type="button"
-                      onClick={() => {
-                        if ((item.id === 'profile' || item.id === 'insights') && !user) {
-                          setAuthModalOpen(true);
-                          return;
-                        }
-                        setNavView(item.id);
-                      }}
-                      className="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-semibold border-0 cursor-pointer transition text-left"
-                      style={{
-                        background: active ? 'var(--accent-soft)' : 'transparent',
-                        color: active ? 'var(--fg)' : 'var(--fg-muted)',
-                      }}
-                    >
-                      <span className="relative">
-                        {item.icon}
-                        {item.dot && (
-                          <span
-                            className="absolute -top-0.5 -right-0.5 w-2 h-2 rounded-full"
-                            style={{ background: 'var(--green)' }}
-                          />
-                        )}
-                      </span>
-                      <span>{item.label}</span>
-                    </button>
-                  );
-                })}
-              </nav>
-
-              {/* Secondary feeds */}
-              <div className="pt-3 border-t space-y-1" style={{ borderColor: 'var(--line)' }}>
-                <div className="px-3 pb-1 text-[11px] font-semibold uppercase tracking-wider" style={{ color: 'var(--fg-faint)' }}>
-                  {isVi ? 'Bảng feed khác' : 'Other feeds'}
-                </div>
-                {[
-                  { id: 'following' as const, label: isVi ? 'Đang theo dõi' : 'Following' },
-                  { id: 'saved' as const, label: isVi ? 'Đã lưu' : 'Saved' },
-                  { id: 'liked' as const, label: isVi ? 'Đã thích' : 'Liked' },
-                ].map((sub) => {
-                  const active = navView === sub.id;
-                  return (
-                    <button
-                      key={sub.id}
-                      type="button"
-                      onClick={() => setNavView(sub.id)}
-                      className="w-full flex items-center justify-between px-3 py-2 rounded-xl text-sm font-medium border-0 cursor-pointer transition text-left"
-                      style={{
-                        background: active ? 'var(--accent-soft)' : 'transparent',
-                        color: active ? 'var(--fg)' : 'var(--fg-muted)',
-                      }}
-                    >
-                      <span>{sub.label}</span>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            {/* Bottom "+ Thread mới" CTA button */}
-            <button
-              type="button"
-              onClick={handleOpenComposer}
-              className="mt-6 w-full h-11 rounded-full font-bold text-sm border-0 cursor-pointer transition hover:brightness-110 active:scale-[0.98] flex items-center justify-center gap-2"
-              style={{
-                background: 'var(--fg)',
-                color: 'var(--bg)',
-              }}
-            >
-              <span className="text-lg leading-none">+</span>
-              <span>{isVi ? 'Thread mới' : 'New thread'}</span>
-            </button>
-          </aside>
+        <div className="grid grid-cols-1 lg:grid-cols-[auto_minmax(0,620px)_300px] justify-center gap-6 items-start">
+          {/* LEFT SIDEBAR — Lucian #040 Collapsible Spring Navigation Rail */}
+          <CommunityNavRail
+            isVi={isVi}
+            navView={navView}
+            isAdminUser={isAdminUser}
+            user={user}
+            onSelectView={(nextView) => {
+              if ((nextView === 'profile' || nextView === 'insights') && !user) {
+                setAuthModalOpen(true);
+                return;
+              }
+              setNavView(nextView);
+            }}
+            onOpenComposer={handleOpenComposer}
+            onOpenAuth={() => setAuthModalOpen(true)}
+          />
 
           {/* CENTER COLUMN — Threads Main Stream */}
           <div className="min-w-0 space-y-3">

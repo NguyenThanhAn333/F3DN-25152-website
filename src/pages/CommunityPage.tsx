@@ -5,6 +5,7 @@ import { GhostTextarea } from '../ui/GhostTextarea';
 import { MentionCommentBox, type MentionPerson } from '../ui/MentionCommentBox';
 import { FileDropzone, type UploadedFileItem } from '../ui/FileDropzone';
 import { EmojiPickerPopover } from '../ui/EmojiPickerPopover';
+import { ComposerFormattingToolbar } from '../ui/ComposerFormattingToolbar';
 import {
   PaperPlaneSendButton,
   PaperPlaneSky,
@@ -3262,68 +3263,30 @@ export const CommunityPage: React.FC = () => {
                       }
                     />
 
-                    {/* Threads Toolbar Icons */}
-                    <div className="flex items-center gap-4 pt-1" style={{ color: 'var(--fg-faint)' }}>
-                      <button
-                        type="button"
-                        onClick={() => setShowFileUploader((v) => !v)}
-                        className="inline-flex items-center gap-1 border-0 bg-transparent p-0 text-xs cursor-pointer hover:opacity-100"
-                        style={{ color: showFileUploader || attachedFiles.length > 0 ? 'var(--accent)' : 'var(--fg-faint)' }}
-                        title={isVi ? 'Đính kèm ảnh hoặc tệp' : 'Attach images or files'}
-                      >
-                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                          <rect x="3" y="3" width="18" height="18" rx="3" />
-                          <circle cx="8.5" cy="8.5" r="1.5" />
-                          <path d="m21 15-5-5L5 21" />
-                        </svg>
-                        <span>
-                          {isVi ? 'Tệp / Ảnh' : 'Files'}
-                          {attachedFiles.length > 0 ? ` (${attachedFiles.length})` : ''}
-                        </span>
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() => setShowCodeEditor((v) => !v)}
-                        className="inline-flex items-center gap-1 border-0 bg-transparent p-0 text-xs cursor-pointer hover:opacity-100"
-                        style={{ color: showCodeEditor || codeBody.trim() ? 'var(--accent)' : 'var(--fg-faint)' }}
-                        title={isVi ? 'Đính kèm đoạn code' : 'Attach code snippet'}
-                      >
-                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                          <polyline points="16 18 22 12 16 6" />
-                          <polyline points="8 6 2 12 8 18" />
-                        </svg>
-                        <span>Code</span>
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() => setShowTagEditor((v) => !v)}
-                        className="inline-flex items-center gap-1 border-0 bg-transparent p-0 text-xs cursor-pointer hover:opacity-100"
-                        style={{ color: showTagEditor ? 'var(--accent)' : 'var(--fg-faint)' }}
-                        title={isVi ? 'Chọn thẻ chủ đề' : 'Choose topic tags'}
-                      >
-                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                          <path d="M4 9h16M4 15h16M10 3 8 21M16 3l-2 18" />
-                        </svg>
-                        <span>{isVi ? 'Thẻ' : 'Tags'}</span>
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() => setShowComposerEmoji((v) => !v)}
-                        className="inline-flex items-center gap-1 border-0 bg-transparent p-0 text-xs cursor-pointer hover:opacity-100"
-                        style={{ color: showComposerEmoji ? 'var(--accent)' : 'var(--fg-faint)' }}
-                        title={isVi ? 'Chèn biểu cảm' : 'Insert emoji'}
-                      >
-                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                          <circle cx="12" cy="12" r="9" />
-                          <path d="M8.5 14.5a4 4 0 0 0 7 0" />
-                          <path d="M9.5 9.5h.01M14.5 9.5h.01" />
-                        </svg>
-                        <span>Emoji</span>
-                      </button>
-                    </div>
+                    {/* Lucian #076 Gliding Spring Tooltip Formatting & Attach Toolbar */}
+                    <ComposerFormattingToolbar
+                      isVi={isVi}
+                      onFormat={(kind) => {
+                        setBody((prev) => {
+                          if (kind === 'bold') return prev ? `${prev} **chữ đậm**` : '**chữ đậm**';
+                          if (kind === 'italic') return prev ? `${prev} *chữ nghiêng*` : '*chữ nghiêng*';
+                          if (kind === 'inline-code') return prev ? `${prev} \`code\`` : '`code`';
+                          if (kind === 'link') return prev ? `${prev} [F3DN](https://sim.25152.vn)` : '[F3DN](https://sim.25152.vn)';
+                          if (kind === 'list') return prev ? `${prev}\n- ` : '- ';
+                          return prev.replace(/[*_`~]/g, '');
+                        });
+                      }}
+                      showFiles={showFileUploader}
+                      filesCount={attachedFiles.length}
+                      onToggleFiles={() => setShowFileUploader((v) => !v)}
+                      showCode={showCodeEditor}
+                      hasCode={Boolean(codeBody.trim())}
+                      onToggleCode={() => setShowCodeEditor((v) => !v)}
+                      showTags={showTagEditor}
+                      onToggleTags={() => setShowTagEditor((v) => !v)}
+                      showEmoji={showComposerEmoji}
+                      onToggleEmoji={() => setShowComposerEmoji((v) => !v)}
+                    />
 
                     {showComposerEmoji && (
                       <div className="pt-2">

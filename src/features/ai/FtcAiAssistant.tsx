@@ -648,93 +648,100 @@ export const FtcAiAssistant: React.FC = () => {
           aria-hidden={!open}
           aria-label={isVi ? 'Trợ lý hỏi đáp FTC F3DN' : 'F3DN FTC Q&A Assistant'}
         >
-          <header className="ftc-ai-header" style={{ '--i': 0 } as React.CSSProperties}>
-            <div className="ftc-ai-brand">
-              <span className="f3-u450-av" aria-hidden="true">
-                <img src={F3DN_LOGO_URL} alt="" />
-              </span>
-              <div className="ftc-ai-brand__text">
-                <h2 className="ftc-ai-brand__name">F3DN FTC AI</h2>
-                <div className="ftc-ai-brand__meta">
-                  <span>{isVi ? 'Hỏi đáp FTC · #25152' : 'FTC Q&A · #25152'}</span>
-                </div>
+          <header className="f3-u215-wh" style={{ '--i': 0 } as React.CSSProperties}>
+            <div className="f3-u215-wh-top">
+              <div className="f3-u215-fs" aria-hidden="true">
+                <span className="f3-u215-fs-logo">
+                  <img src={F3DN_LOGO_URL} alt="" />
+                </span>
+                <i style={{ background: '#495B7D' }}>F3</i>
+                <i style={{ background: '#23354D' }}>AI</i>
               </div>
-            </div>
 
-            <div className="ftc-ai-header-actions">
-              {(messages.length > 0 || streamState) && (
+              <div className="ftc-ai-header-actions">
+                {(messages.length > 0 || streamState) && (
+                  <button
+                    type="button"
+                    className="ftc-ai-icon-btn f3-u215-hbtn"
+                    tabIndex={open ? 0 : -1}
+                    onClick={() => {
+                      window.clearTimeout(streamTimerRef.current);
+                      abortRef.current?.abort();
+                      setStreamState(null);
+                      setLoading(false);
+                      setMessages([]);
+                      void apiClient.clearAiHistory().catch(() => {});
+                    }}
+                    title={isVi ? 'Xoá đoạn chat' : 'Clear chat'}
+                    aria-label={isVi ? 'Xoá đoạn chat' : 'Clear chat'}
+                  >
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none">
+                      <path
+                        d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3"
+                        stroke="currentColor"
+                        strokeWidth="1.8"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                      />
+                    </svg>
+                  </button>
+                )}
                 <button
                   type="button"
-                  className="ftc-ai-icon-btn"
+                  className="ftc-ai-icon-btn f3-u215-hbtn"
                   tabIndex={open ? 0 : -1}
-                  onClick={() => {
-                    window.clearTimeout(streamTimerRef.current);
-                    abortRef.current?.abort();
-                    setStreamState(null);
-                    setLoading(false);
-                    setMessages([]);
-                    void apiClient.clearAiHistory().catch(() => {});
-                  }}
-                  title={isVi ? 'Xoá đoạn chat' : 'Clear chat'}
-                  aria-label={isVi ? 'Xoá đoạn chat' : 'Clear chat'}
+                  onClick={() => setWide((w) => !w)}
+                  title={wide ? (isVi ? 'Thu gọn' : 'Compact') : isVi ? 'Mở rộng' : 'Expand'}
+                  aria-label={wide ? 'Compact view' : 'Expand view'}
                 >
                   <svg width="15" height="15" viewBox="0 0 24 24" fill="none">
+                    {wide ? (
+                      <path
+                        d="M9 9H4V4M15 9h5V4M9 15H4v5M15 15h5v5"
+                        stroke="currentColor"
+                        strokeWidth="1.8"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                      />
+                    ) : (
+                      <path
+                        d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"
+                        stroke="currentColor"
+                        strokeWidth="1.8"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                      />
+                    )}
+                  </svg>
+                </button>
+                <button
+                  type="button"
+                  className="ftc-ai-icon-btn f3-u215-hbtn"
+                  tabIndex={open ? 0 : -1}
+                  onClick={handleClose}
+                  title={isVi ? 'Đóng (Esc)' : 'Close (Esc)'}
+                  aria-label={isVi ? 'Đóng' : 'Close'}
+                >
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none">
                     <path
-                      d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3"
+                      d="M6 6l12 12M18 6L6 18"
                       stroke="currentColor"
-                      strokeWidth="1.8"
+                      strokeWidth="2"
                       strokeLinecap="round"
-                      strokeLinejoin="round"
                     />
                   </svg>
                 </button>
-              )}
-              <button
-                type="button"
-                className="ftc-ai-icon-btn"
-                tabIndex={open ? 0 : -1}
-                onClick={() => setWide((w) => !w)}
-                title={wide ? (isVi ? 'Thu gọn' : 'Compact') : isVi ? 'Mở rộng' : 'Expand'}
-                aria-label={wide ? 'Compact view' : 'Expand view'}
-              >
-                <svg width="15" height="15" viewBox="0 0 24 24" fill="none">
-                  {wide ? (
-                    <path
-                      d="M9 9H4V4M15 9h5V4M9 15H4v5M15 15h5v5"
-                      stroke="currentColor"
-                      strokeWidth="1.8"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                    />
-                  ) : (
-                    <path
-                      d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"
-                      stroke="currentColor"
-                      strokeWidth="1.8"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                    />
-                  )}
-                </svg>
-              </button>
-              <button
-                type="button"
-                className="ftc-ai-icon-btn"
-                tabIndex={open ? 0 : -1}
-                onClick={handleClose}
-                title={isVi ? 'Đóng (Esc)' : 'Close (Esc)'}
-                aria-label={isVi ? 'Đóng' : 'Close'}
-              >
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none">
-                  <path
-                    d="M6 6l12 12M18 6L6 18"
-                    stroke="currentColor"
-                    strokeWidth="2"
-                    strokeLinecap="round"
-                  />
-                </svg>
-              </button>
+              </div>
             </div>
+
+            <b className="f3-u215-title">
+              {isVi ? 'F3DN FTC AI có thể giúp gì?' : 'How can F3DN AI help?'}
+            </b>
+            <small className="f3-u215-sub">
+              {isVi
+                ? 'Trực tuyến · Giải đáp FTC & F3DN #25152'
+                : 'Online · FTC & F3DN #25152 Q&A'}
+            </small>
           </header>
 
           <div
@@ -744,23 +751,18 @@ export const FtcAiAssistant: React.FC = () => {
             style={{ '--i': 1 } as React.CSSProperties}
           >
             {messages.length === 0 && !loading && !streamState && (
-              <div className="ftc-ai-card">
-                <p className="ftc-ai-card__title">
+              <div className="f3-u215-welcome">
+                <div className="f3-u215-b bt">
                   {isVi
-                    ? 'Xin chào! Bạn cần hỏi gì về FTC hoặc đội F3DN #25152?'
-                    : 'Hi! What would you like to ask about FTC or Team F3DN #25152?'}
-                </p>
-                <p className="ftc-ai-card__sub">
-                  {isVi
-                    ? 'Mình hỗ trợ giải đáp nhanh về luật thi, kiểm định robot, cơ khí, lập trình Java FTC, Engineering Portfolio và hành trình của F3DN.'
-                    : 'Ask anything about FTC rules, robot inspection, mechanics, Java programming, Engineering Portfolio, or Team F3DN.'}
-                </p>
-                <div className="ftc-ai-quickbar" style={{ padding: 0 }}>
+                    ? 'Xin chào! Chọn nhanh một câu hỏi bên dưới hoặc nhắn trực tiếp về luật FTC, kiểm định robot, cơ khí, Java SDK & hành trình F3DN #25152.'
+                    : 'Hi there! Pick a quick topic below or ask anything about FTC rules, inspection, mechanics, Java SDK, or Team F3DN #25152.'}
+                </div>
+                <div className="f3-u215-qs">
                   {QUICK_PROMPTS[lang].map((q) => (
                     <button
                       key={q}
                       type="button"
-                      className="ftc-ai-chip"
+                      className="f3-u215-qk"
                       tabIndex={open ? 0 : -1}
                       disabled={isBusy}
                       onClick={() => void handleSend(q)}

@@ -259,6 +259,14 @@ export const CommunityPage: React.FC = () => {
   const [deleteCandidate, setDeleteCandidate] = useState<{ post: CommunityPost; index: number } | null>(null);
 
   // User-draggable Threads column widths (persisted to localStorage)
+  const [threadsLeftW, setThreadsLeftW] = useState<number>(() => {
+    try {
+      const v = Number(window.localStorage.getItem('f3dn_threads_left_w'));
+      return Number.isFinite(v) && v >= 76 && v <= 340 ? v : 236;
+    } catch {
+      return 236;
+    }
+  });
   const [threadsCenterW, setThreadsCenterW] = useState<number>(() => {
     try {
       const v = Number(window.localStorage.getItem('f3dn_threads_center_w'));
@@ -283,29 +291,38 @@ export const CommunityPage: React.FC = () => {
       return 960;
     }
   });
-  const [draggingHandle, setDraggingHandle] = useState<'center' | 'right' | 'dm' | null>(null);
+  const [draggingHandle, setDraggingHandle] = useState<'left' | 'center' | 'right' | 'dm' | null>(null);
 
   const startDragColumn = (
-    kind: 'center' | 'right' | 'dm',
+    kind: 'left' | 'center' | 'right' | 'dm',
     e: React.PointerEvent<HTMLDivElement>
   ) => {
     e.preventDefault();
     const startX = e.clientX;
     const startVal =
-      kind === 'center' ? threadsCenterW : kind === 'right' ? threadsRightW : threadsDmW;
-    const minVal = kind === 'center' ? 460 : kind === 'right' ? 260 : 560;
+      kind === 'left'
+        ? threadsLeftW
+        : kind === 'center'
+          ? threadsCenterW
+          : kind === 'right'
+            ? threadsRightW
+            : threadsDmW;
+    const minVal = kind === 'left' ? 76 : kind === 'center' ? 460 : kind === 'right' ? 260 : 560;
     const maxVal =
-      kind === 'center'
-        ? Math.min(1040, window.innerWidth - 360)
-        : kind === 'right'
-          ? 420
-          : Math.min(1180, window.innerWidth - 140);
+      kind === 'left'
+        ? 340
+        : kind === 'center'
+          ? Math.min(1040, window.innerWidth - 360)
+          : kind === 'right'
+            ? 420
+            : Math.min(1180, window.innerWidth - 140);
     setDraggingHandle(kind);
     let latest = startVal;
 
     const onMove = (ev: PointerEvent) => {
       latest = Math.max(minVal, Math.min(maxVal, Math.round(startVal + (ev.clientX - startX))));
-      if (kind === 'center') setThreadsCenterW(latest);
+      if (kind === 'left') setThreadsLeftW(latest);
+      else if (kind === 'center') setThreadsCenterW(latest);
       else if (kind === 'right') setThreadsRightW(latest);
       else setThreadsDmW(latest);
     };
@@ -315,11 +332,13 @@ export const CommunityPage: React.FC = () => {
       window.removeEventListener('pointerup', onUp);
       try {
         const key =
-          kind === 'center'
-            ? 'f3dn_threads_center_w'
-            : kind === 'right'
-              ? 'f3dn_threads_right_w'
-              : 'f3dn_threads_dm_w';
+          kind === 'left'
+            ? 'f3dn_threads_left_w'
+            : kind === 'center'
+              ? 'f3dn_threads_center_w'
+              : kind === 'right'
+                ? 'f3dn_threads_right_w'
+                : 'f3dn_threads_dm_w';
         window.localStorage.setItem(key, String(latest));
       } catch {
         // ignore
@@ -1134,6 +1153,16 @@ export const CommunityPage: React.FC = () => {
             navView={navView}
             isAdminUser={isAdminUser}
             user={user}
+            customWidth={threadsLeftW}
+            isResizing={draggingHandle === 'left'}
+            onWidthChange={(w) => {
+              setThreadsLeftW(w);
+              try {
+                window.localStorage.setItem('f3dn_threads_left_w', String(w));
+              } catch {
+                // ignore
+              }
+            }}
             onSelectView={(nextView) => {
               if ((nextView === 'profile' || nextView === 'insights') && !user) {
                 setAuthModalOpen(true);
@@ -1143,6 +1172,28 @@ export const CommunityPage: React.FC = () => {
             }}
             onOpenComposer={handleOpenComposer}
             onOpenAuth={() => setAuthModalOpen(true)}
+          />
+
+          {/* DRAGGABLE RESIZER BETWEEN LEFT RAIL AND CENTER COLUMN */}
+          <div
+            role="separator"
+            aria-orientation="vertical"
+            aria-label={isVi ? 'Kéo để mở rộng hoặc thu gọn thanh bên trái' : 'Drag to resize left navigation rail'}
+            title={
+              isVi
+                ? 'Kéo trái/phải để chỉnh độ rộng thanh bên trái (nhấp đúp để đặt lại)'
+                : 'Drag left/right to resize left rail (double-click to reset)'
+            }
+            className={`f3-threads-resizer ${draggingHandle === 'left' ? 'is-active' : ''}`}
+            onPointerDown={(e) => startDragColumn('left', e)}
+            onDoubleClick={() => {
+              setThreadsLeftW(236);
+              try {
+                window.localStorage.removeItem('f3dn_threads_left_w');
+              } catch {
+                // ignore
+              }
+            }}
           />
 
           {/* CENTER COLUMN — Threads Main Stream */}
@@ -2743,10 +2794,15 @@ export const CommunityPage: React.FC = () => {
             }}
           />
 
-          {/* RIGHT SIDEBAR — Hidden in full-width Direct Messages view so DM has full breathing room */}
+          {/* RIGHT SIDEBAR — Scrollable independently with Lenis-prevent */}
           {navView !== 'messages' && (
           <>
-          <aside className="hidden lg:block sticky top-24 space-y-4">
+          <aside
+            className="hidden lg:block sticky top-24 space-y-4 f3-threads-right-aside"
+            data-lenis-prevent
+            onWheel={(e) => e.stopPropagation()}
+            onTouchMove={(e) => e.stopPropagation()}
+          >
             {/* Search pill */}
             <div
               className="flex items-center gap-2.5 px-4 h-11 rounded-full border"

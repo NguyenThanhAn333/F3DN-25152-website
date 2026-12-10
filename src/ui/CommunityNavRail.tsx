@@ -20,6 +20,9 @@ interface CommunityNavRailProps {
   navView: RailNavView;
   isAdminUser: boolean;
   user: CommunityUser | null;
+  customWidth?: number | null;
+  isResizing?: boolean;
+  onWidthChange?: (w: number) => void;
   onSelectView: (view: RailNavView) => void;
   onOpenComposer: () => void;
   onOpenAuth: () => void;
@@ -38,11 +41,15 @@ export const CommunityNavRail: React.FC<CommunityNavRailProps> = ({
   navView,
   isAdminUser,
   user,
+  customWidth,
+  isResizing,
+  onWidthChange,
   onSelectView,
   onOpenComposer,
   onOpenAuth,
 }) => {
   const [wide, setWide] = useState(true);
+  const effectiveWide = customWidth != null ? customWidth >= 140 : wide;
   const hlRef = useRef<HTMLLIElement>(null);
   const itemRefs = useRef<Record<string, HTMLButtonElement | null>>({});
 
@@ -171,7 +178,7 @@ export const CommunityNavRail: React.FC<CommunityNavRailProps> = ({
 
   useLayoutEffect(() => {
     syncHighlight();
-  }, [navView, wide, isAdminUser]);
+  }, [navView, effectiveWide, isAdminUser]);
 
   useEffect(() => {
     window.addEventListener('resize', syncHighlight);
@@ -183,7 +190,15 @@ export const CommunityNavRail: React.FC<CommunityNavRailProps> = ({
   return (
     <aside className="hidden lg:block sticky top-24">
       <nav
-        className={`f3-u040 ${wide ? 'is-wide' : ''}`}
+        className={`f3-u040 ${effectiveWide ? 'is-wide' : ''}`}
+        style={
+          customWidth != null
+            ? ({
+                '--rw': `${customWidth}px`,
+                ...(isResizing ? { transition: 'none' } : {}),
+              } as React.CSSProperties)
+            : undefined
+        }
         aria-label={isVi ? 'Điều hướng Cộng đồng F3DN' : 'F3DN Community navigation'}
       >
         <div>
@@ -203,9 +218,9 @@ export const CommunityNavRail: React.FC<CommunityNavRailProps> = ({
           <button
             type="button"
             className="f3-u040-tog"
-            aria-expanded={wide}
+            aria-expanded={effectiveWide}
             aria-label={
-              wide
+              effectiveWide
                 ? isVi
                   ? 'Thu gọn thanh điều hướng'
                   : 'Collapse menu'
@@ -213,7 +228,11 @@ export const CommunityNavRail: React.FC<CommunityNavRailProps> = ({
                   ? 'Mở rộng thanh điều hướng'
                   : 'Expand menu'
             }
-            onClick={() => setWide((prev) => !prev)}
+            onClick={() => {
+              const nextWide = !effectiveWide;
+              setWide(nextWide);
+              onWidthChange?.(nextWide ? 236 : 76);
+            }}
           >
             <svg viewBox="0 0 16 16" aria-hidden="true">
               <path d="M6 3.5L10.5 8 6 12.5" />

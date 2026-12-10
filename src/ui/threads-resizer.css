@@ -10,18 +10,25 @@
 
 @media (min-width: 1024px) {
   .f3-threads-shell {
-    grid-template-columns: auto minmax(460px, var(--threads-center-w, 640px)) 14px var(--threads-right-w, 304px) 12px;
+    grid-template-columns: auto 14px minmax(460px, var(--threads-center-w, 640px)) 14px var(--threads-right-w, 304px) 12px;
     gap: 0;
-  }
-
-  .f3-threads-shell > :first-child {
-    margin-right: 18px;
   }
 
   .f3-threads-shell.is-messages {
-    grid-template-columns: auto minmax(560px, var(--threads-dm-w, 960px)) 14px;
+    grid-template-columns: auto 14px minmax(560px, var(--threads-dm-w, 960px)) 14px;
     gap: 0;
   }
+}
+
+/* Scrollable right sidebar on desktop so tall Profile Card + Trending always scroll smoothly */
+.f3-threads-right-aside {
+  max-height: calc(100vh - 112px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--line-strong) transparent;
+  padding-right: 4px;
+  padding-bottom: 24px;
 }
 
 .f3-threads-shell.is-dragging {

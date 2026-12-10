@@ -847,18 +847,21 @@ export const DirectMessagesView: React.FC<DirectMessagesViewProps> = ({
                   />
 
                   <div className="f3-u358-bar" style={{ paddingLeft: 6 }}>
-                    {/* Upload Photo / Files */}
+                    {/* "+" Upload Files & Photos Button */}
                     <button
                       type="button"
                       className="f3-dm-ic-btn"
-                      aria-label={isVi ? 'Gửi ảnh hoặc tệp' : 'Attach photos or files'}
-                      title={isVi ? 'Gửi ảnh / tệp' : 'Attach photos / files'}
+                      style={{
+                        border: '1px solid var(--line-strong)',
+                        background: 'var(--accent-soft)',
+                        color: 'var(--fg)',
+                      }}
+                      aria-label={isVi ? 'Thêm tệp hoặc ảnh' : 'Add files or photos'}
+                      title={isVi ? 'Thêm tệp / ảnh (+)' : 'Add files / photos (+)'}
                       onClick={() => fileInputRef.current?.click()}
                     >
-                      <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                        <rect x="3" y="3" width="18" height="18" rx="3" />
-                        <circle cx="8.5" cy="8.5" r="1.5" />
-                        <path d="m21 15-5-5L5 21" />
+                      <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.3" strokeLinecap="round" strokeLinejoin="round">
+                        <path d="M12 5v14M5 12h14" />
                       </svg>
                     </button>
 

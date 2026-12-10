@@ -193,6 +193,9 @@ export const TermsConsentChecklist: React.FC<TermsConsentChecklistProps> = ({
             tabIndex={0}
             role="document"
             aria-label={isVi ? 'Tóm tắt điều khoản F3DN' : 'F3DN terms summary'}
+            data-lenis-prevent
+            onWheel={(e) => e.stopPropagation()}
+            onTouchMove={(e) => e.stopPropagation()}
             onScroll={handleTermsScroll}
           >
             {isVi ? (

@@ -229,6 +229,7 @@ export const AuthModal: React.FC = () => {
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
           onClick={closeModal}
+          data-lenis-prevent
           className="fixed inset-0 z-[90] grid place-items-center p-4 overflow-y-auto"
           style={{ background: 'rgba(2, 18, 47, 0.68)', backdropFilter: 'blur(12px)' }}
         >

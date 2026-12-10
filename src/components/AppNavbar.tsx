@@ -501,6 +501,7 @@ export const AppNavbar: React.FC = () => {
         createPortal(
           <div
             className="fixed inset-0 z-[95] grid place-items-center p-4"
+            data-lenis-prevent
             style={{ background: 'rgba(2, 12, 30, 0.72)', backdropFilter: 'blur(6px)' }}
             onClick={() => setHelpOpen(false)}
           >
@@ -589,7 +590,7 @@ export const AppNavbar: React.FC = () => {
                 </button>
               </div>
 
-              <div className="p-5 space-y-4 max-h-[72vh] overflow-y-auto">
+              <div className="p-5 space-y-4 max-h-[72vh] overflow-y-auto" data-lenis-prevent>
                 {helpTab === 'security' ? (
                   <>
                     {/* Account Security Status Card */}
@@ -941,6 +942,7 @@ export const AppNavbar: React.FC = () => {
         createPortal(
           <div
             className="fixed inset-0 z-[95] grid place-items-center p-4"
+            data-lenis-prevent
             style={{ background: 'rgba(2, 12, 30, 0.72)', backdropFilter: 'blur(6px)' }}
             onClick={() => setSettingsOpen(false)}
           >

@@ -132,6 +132,7 @@ export const FullScreenMenuSheet: React.FC<FullScreenMenuSheetProps> = ({ onOpen
             aria-modal="true"
             aria-label={isVi ? 'Menu điều hướng toàn trang' : 'Full navigation menu'}
             aria-hidden={!open}
+            data-lenis-prevent
             style={
               {
                 '--cx': `${origin.cx}px`,

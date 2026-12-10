@@ -248,4 +248,93 @@ export const apiClient = {
       counts: { likes: number; bookmarks: number; reposts: number; posts: number; chat: number; aiMessages: number };
     }>('/api/user/history'),
   exportUserData: () => requestJson<Record<string, unknown>>('/api/user/export'),
+
+  // Private Direct Messages (Instagram-style 1-on-1 DMs)
+  searchDmUsers: (q?: string) =>
+    requestJson<{
+      users: Array<{
+        id: string;
+        uid?: string;
+        username: string;
+        displayName: string;
+        avatarUrl?: string;
+        role: 'member' | 'admin';
+        bio?: string;
+      }>;
+    }>(q ? `/api/dm/users?q=${encodeURIComponent(q)}` : '/api/dm/users'),
+  getDmThreads: () =>
+    requestJson<{
+      threads: Array<{
+        peer: {
+          id: string;
+          uid?: string;
+          username: string;
+          displayName: string;
+          avatarUrl?: string;
+          role: 'member' | 'admin';
+        };
+        lastMessage: {
+          id: string;
+          fromUserId: string;
+          toUserId: string;
+          body: string;
+          voice?: { duration: string; bars: number[] };
+          readByRecipient: boolean;
+          createdAt: string;
+        };
+        unreadCount: number;
+      }>;
+    }>('/api/dm/threads'),
+  getDmMessages: (peerId: string) =>
+    requestJson<{
+      messages: Array<{
+        id: string;
+        fromUserId: string;
+        fromUsername: string;
+        fromDisplayName: string;
+        fromAvatar?: string;
+        toUserId: string;
+        toUsername: string;
+        toDisplayName: string;
+        toAvatar?: string;
+        body: string;
+        voice?: { duration: string; bars: number[] };
+        readByRecipient: boolean;
+        createdAt: string;
+      }>;
+      peer: {
+        id: string;
+        uid?: string;
+        username: string;
+        displayName: string;
+        avatarUrl?: string;
+        role: 'member' | 'admin';
+        bio?: string;
+      } | null;
+    }>(`/api/dm/messages?peerId=${encodeURIComponent(peerId)}`),
+  sendDmMessage: (
+    toUserId: string,
+    body: string,
+    voice?: { duration: string; bars: number[] }
+  ) =>
+    requestJson<{
+      message: {
+        id: string;
+        fromUserId: string;
+        fromUsername: string;
+        fromDisplayName: string;
+        fromAvatar?: string;
+        toUserId: string;
+        toUsername: string;
+        toDisplayName: string;
+        toAvatar?: string;
+        body: string;
+        voice?: { duration: string; bars: number[] };
+        readByRecipient: boolean;
+        createdAt: string;
+      };
+    }>('/api/dm/messages', {
+      method: 'POST',
+      body: JSON.stringify({ toUserId, body, voice }),
+    }),
 };

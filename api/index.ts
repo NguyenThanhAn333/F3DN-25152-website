@@ -39,6 +39,7 @@ import type {
   StoredAiMessage,
   StoredChatMessage,
   StoredCommunityPost,
+  StoredDirectMessage,
   ThreadSection,
 } from './_lib/types.js';
 
@@ -1607,6 +1608,211 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
       gameProgress,
       activity,
     });
+  }
+
+  // ---------------------------------------------------------------------------
+  // 9b. Private Direct Messages (Instagram-style 1-on-1 DMs)
+  // ---------------------------------------------------------------------------
+  if (path === '/api/dm/users' && method === 'GET') {
+    if (!session) {
+      return sendJson(res, 401, { error: 'Vui lòng đăng nhập để tìm kiếm thành viên nhắn tin.' });
+    }
+    const q = (url.searchParams.get('q') || '').trim().toLowerCase();
+    const db = await readDb();
+    const list = db.users
+      .filter((u) => u.id !== session.id)
+      .filter((u) => {
+        if (!q) return true;
+        return (
+          u.displayName.toLowerCase().includes(q) ||
+          u.username.toLowerCase().includes(q) ||
+          (u.uid || '').toLowerCase().includes(q)
+        );
+      })
+      .slice(0, 40)
+      .map((u) => ({
+        id: u.id,
+        uid: u.uid,
+        username: u.username,
+        displayName: u.displayName,
+        avatarUrl: u.avatarUrl,
+        role: u.role,
+        bio: u.bio,
+      }));
+    return sendJson(res, 200, { users: list });
+  }
+
+  if (path === '/api/dm/threads' && method === 'GET') {
+    if (!session) {
+      return sendJson(res, 401, { error: 'Vui lòng đăng nhập để xem hộp thư tin nhắn riêng.' });
+    }
+    const db = await readDb();
+    const dms = db.directMessages || [];
+    const userMap = new Map(db.users.map((u) => [u.id, u]));
+    const byPeer = new Map<
+      string,
+      {
+        peer: {
+          id: string;
+          uid?: string;
+          username: string;
+          displayName: string;
+          avatarUrl?: string;
+          role: 'member' | 'admin';
+        };
+        lastMessage: StoredDirectMessage;
+        unreadCount: number;
+      }
+    >();
+
+    for (const m of dms) {
+      const isMine = m.fromUserId === session.id;
+      const isToMe = m.toUserId === session.id;
+      if (!isMine && !isToMe) continue;
+      const peerId = isMine ? m.toUserId : m.fromUserId;
+      const peerDb = userMap.get(peerId);
+      const peerInfo = {
+        id: peerId,
+        uid: peerDb?.uid,
+        username: peerDb?.username || (isMine ? m.toUsername : m.fromUsername),
+        displayName: peerDb?.displayName || (isMine ? m.toDisplayName : m.fromDisplayName),
+        avatarUrl: peerDb?.avatarUrl || (isMine ? m.toAvatar : m.fromAvatar),
+        role: (peerDb?.role || 'member') as 'member' | 'admin',
+      };
+      const existing = byPeer.get(peerId);
+      const unreadAdd = isToMe && !m.readByRecipient ? 1 : 0;
+      if (!existing) {
+        byPeer.set(peerId, { peer: peerInfo, lastMessage: m, unreadCount: unreadAdd });
+      } else {
+        existing.unreadCount += unreadAdd;
+        if (Date.parse(m.createdAt) >= Date.parse(existing.lastMessage.createdAt)) {
+          existing.lastMessage = m;
+        }
+      }
+    }
+
+    const threads = Array.from(byPeer.values()).sort(
+      (a, b) => Date.parse(b.lastMessage.createdAt) - Date.parse(a.lastMessage.createdAt)
+    );
+    return sendJson(res, 200, { threads });
+  }
+
+  if (path === '/api/dm/messages' && method === 'GET') {
+    if (!session) {
+      return sendJson(res, 401, { error: 'Vui lòng đăng nhập để xem tin nhắn.' });
+    }
+    const peerId = (url.searchParams.get('peerId') || '').trim();
+    if (!peerId) {
+      return sendJson(res, 400, { error: 'Thiếu peerId.' });
+    }
+    const result = await mutateDb((db) => {
+      const dms = db.directMessages || (db.directMessages = []);
+      const msgs: StoredDirectMessage[] = [];
+      for (const m of dms) {
+        const match =
+          (m.fromUserId === session.id && m.toUserId === peerId) ||
+          (m.fromUserId === peerId && m.toUserId === session.id);
+        if (!match) continue;
+        if (m.toUserId === session.id && !m.readByRecipient) {
+          m.readByRecipient = true;
+        }
+        msgs.push(m);
+      }
+      msgs.sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt));
+      const peerDb = db.users.find((u) => u.id === peerId);
+      return {
+        messages: msgs.slice(-200),
+        peer: peerDb
+          ? {
+              id: peerDb.id,
+              uid: peerDb.uid,
+              username: peerDb.username,
+              displayName: peerDb.displayName,
+              avatarUrl: peerDb.avatarUrl,
+              role: peerDb.role,
+              bio: peerDb.bio,
+            }
+          : null,
+      };
+    });
+    return sendJson(res, 200, result);
+  }
+
+  if (path === '/api/dm/messages' && method === 'POST') {
+    if (!session) {
+      return sendJson(res, 401, { error: 'Vui lòng đăng nhập để gửi tin nhắn riêng.' });
+    }
+    const rl = checkRateLimit(`dm:${session.id}`, 40, 60 * 1000);
+    if (!rl.allowed) {
+      return sendJson(res, 429, { error: 'Bạn gửi tin nhắn quá nhanh. Vui lòng chờ vài giây.' });
+    }
+    const body = await parseBodyOrError(req, res);
+    if (!body) return;
+    const toUserId = sanitizeString(body.toUserId, 80);
+    const text = sanitizeString(body.body, 2000);
+    const rawVoice = body.voice as { duration?: unknown; bars?: unknown } | undefined;
+    const voice =
+      rawVoice && typeof rawVoice.duration === 'string' && Array.isArray(rawVoice.bars)
+        ? {
+            duration: sanitizeString(rawVoice.duration, 16),
+            bars: rawVoice.bars
+              .slice(0, 24)
+              .map((n) => Math.max(3, Math.min(24, Number(n) || 6))),
+          }
+        : undefined;
+
+    if (!toUserId) {
+      return sendJson(res, 400, { error: 'Thiếu người nhận.' });
+    }
+    if (!text && !voice) {
+      return sendJson(res, 400, { error: 'Nội dung tin nhắn không được để trống.' });
+    }
+    if (toUserId === session.id) {
+      return sendJson(res, 400, { error: 'Không thể tự nhắn tin cho chính mình.' });
+    }
+    if (text) {
+      const mod = moderateTextServer(text);
+      if (!mod.ok) {
+        return sendJson(res, 422, { error: mod.message, reasons: mod.reasons });
+      }
+    }
+
+    let created: StoredDirectMessage | null = null;
+    let notFound = false;
+    await mutateDb((db) => {
+      const sender = db.users.find((u) => u.id === session.id);
+      const recipient = db.users.find((u) => u.id === toUserId);
+      if (!recipient) {
+        notFound = true;
+        return;
+      }
+      const msg: StoredDirectMessage = {
+        id: `dm_${crypto.randomBytes(6).toString('hex')}`,
+        fromUserId: session.id,
+        fromUsername: sender?.username || session.username,
+        fromDisplayName: sender?.displayName || session.displayName,
+        fromAvatar: sender?.avatarUrl,
+        toUserId: recipient.id,
+        toUsername: recipient.username,
+        toDisplayName: recipient.displayName,
+        toAvatar: recipient.avatarUrl,
+        body: text || `Tin nhắn thoại (${voice?.duration || '0:01'})`,
+        voice,
+        readByRecipient: false,
+        createdAt: new Date().toISOString(),
+      };
+      if (!Array.isArray(db.directMessages)) db.directMessages = [];
+      db.directMessages.push(msg);
+      if (db.directMessages.length > 2000) {
+        db.directMessages = db.directMessages.slice(-2000);
+      }
+      created = msg;
+    });
+
+    if (notFound || !created) {
+      return sendJson(res, 404, { error: 'Không tìm thấy tài khoản người nhận.' });
+    }
+    return sendJson(res, 201, { message: created });
   }
 
   // ---------------------------------------------------------------------------

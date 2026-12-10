@@ -10,6 +10,7 @@ import { HeartBurstButton } from '../ui/HeartBurstButton';
 import { BookmarkBurstButton } from '../ui/BookmarkBurstButton';
 import { ActivityNotificationPanel } from '../ui/ActivityNotificationPanel';
 import { CommunityNavRail } from '../ui/CommunityNavRail';
+import { DirectMessagesView } from '../ui/DirectMessagesView';
 import { F3dnProfileCard } from '../ui/F3dnProfileCard';
 import { HoldToDeleteModal } from '../ui/HoldToDeleteModal';
 import { PeekMessagesPanel } from '../ui/PeekMessagesPanel';
@@ -126,7 +127,7 @@ const SEED_CHAT: ChatMessage[] = [
   },
 ];
 
-type NavView = 'for-you' | 'search' | 'following' | 'saved' | 'liked' | 'activity' | 'profile' | 'insights' | 'admin-users';
+type NavView = 'for-you' | 'search' | 'messages' | 'following' | 'saved' | 'liked' | 'activity' | 'profile' | 'insights' | 'admin-users';
 type ProfileTab = 'threads' | 'replies' | 'saved' | 'reposts';
 type ActivityTab = 'all' | 'messages' | 'chat';
 
@@ -954,6 +955,7 @@ export const CommunityPage: React.FC = () => {
   const feedTitleMap: Record<NavView, string> = {
     'for-you': isVi ? 'Dành cho bạn' : 'For you',
     search: isVi ? 'Tìm kiếm' : 'Search',
+    messages: isVi ? 'Tin nhắn' : 'Messages',
     following: isVi ? 'Đang theo dõi' : 'Following',
     saved: isVi ? 'Đã lưu' : 'Saved',
     liked: isVi ? 'Đã thích' : 'Liked',
@@ -1039,7 +1041,13 @@ export const CommunityPage: React.FC = () => {
     <section className="min-h-screen pt-24 pb-32">
       <div className="f3-container max-w-[1260px]">
         {/* 3-Column Threads Shell */}
-        <div className="grid grid-cols-1 lg:grid-cols-[auto_minmax(0,620px)_300px] justify-center gap-6 items-start">
+        <div
+          className={`grid grid-cols-1 ${
+            navView === 'messages'
+              ? 'lg:grid-cols-[auto_minmax(0,740px)_280px]'
+              : 'lg:grid-cols-[auto_minmax(0,620px)_300px]'
+          } justify-center gap-6 items-start`}
+        >
           {/* LEFT SIDEBAR — Lucian #040 Collapsible Spring Navigation Rail */}
           <CommunityNavRail
             isVi={isVi}
@@ -1061,7 +1069,7 @@ export const CommunityPage: React.FC = () => {
           <div className="min-w-0 space-y-3">
             {/* Mobile quick tabs */}
             <div className="flex lg:hidden items-center gap-1.5 overflow-x-auto pb-1">
-              {(['for-you', 'search', 'activity', 'profile', 'following', 'saved', 'liked'] as NavView[]).map((v) => (
+              {(['for-you', 'messages', 'search', 'activity', 'profile', 'following', 'saved', 'liked'] as NavView[]).map((v) => (
                 <button
                   key={v}
                   type="button"
@@ -1097,7 +1105,7 @@ export const CommunityPage: React.FC = () => {
               </div>
 
               <div className="flex items-center gap-1.5">
-                {navView !== 'activity' && (
+                {navView !== 'activity' && navView !== 'messages' && (
                   <>
                     <button
                       type="button"
@@ -1137,7 +1145,15 @@ export const CommunityPage: React.FC = () => {
 
             {/* Threads Rounded Column Container */}
             <div className="f3-stage-panel !p-0 overflow-hidden">
-              {navView === 'search' ? (
+              {navView === 'messages' ? (
+                /* INSTAGRAM-STYLE PRIVATE 1-ON-1 DIRECT MESSAGES */
+                <DirectMessagesView
+                  isVi={isVi}
+                  user={user}
+                  onOpenAuth={() => setAuthModalOpen(true)}
+                  onNotify={(msg) => pushToast({ title: msg, type: 'info' })}
+                />
+              ) : navView === 'search' ? (
                 /* THREADS SEARCH VIEW (Image 1) */
                 <div>
                   <div className="p-5 border-b" style={{ borderColor: 'var(--line)' }}>
@@ -2804,8 +2820,7 @@ export const CommunityPage: React.FC = () => {
               postCount={posts.length}
               onToggleFollow={() => toggleFollow('f3dn.25152')}
               onOpenMessages={() => {
-                setNavView('activity');
-                setActivityTab('messages');
+                setNavView('messages');
               }}
               onOpenSection={(sec) => {
                 setNavView('for-you');

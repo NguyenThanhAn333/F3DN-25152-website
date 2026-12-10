@@ -6,6 +6,7 @@ import './community-nav-rail-u040.css';
 export type RailNavView =
   | 'for-you'
   | 'search'
+  | 'messages'
   | 'following'
   | 'saved'
   | 'liked'
@@ -63,6 +64,16 @@ export const CommunityNavRail: React.FC<CommunityNavRailProps> = ({
           <svg viewBox="0 0 24 24" aria-hidden="true">
             <circle cx="11" cy="11" r="7" />
             <path d="m20 20-3.5-3.5" />
+          </svg>
+        ),
+      },
+      {
+        id: 'messages',
+        label: isVi ? 'Tin nhắn' : 'Messages',
+        icon: (
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M22 2 11 13" />
+            <path d="m22 2-7 20-4-9-9-4 20-7Z" />
           </svg>
         ),
       },

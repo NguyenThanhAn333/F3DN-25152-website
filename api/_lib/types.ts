@@ -171,12 +171,32 @@ export interface ActivityEvent {
   createdAt: string;
 }
 
+export interface StoredDirectMessage {
+  id: string;
+  fromUserId: string;
+  fromUsername: string;
+  fromDisplayName: string;
+  fromAvatar?: string;
+  toUserId: string;
+  toUsername: string;
+  toDisplayName: string;
+  toAvatar?: string;
+  body: string;
+  voice?: {
+    duration: string;
+    bars: number[];
+  };
+  readByRecipient: boolean;
+  createdAt: string;
+}
+
 export interface DatabaseState {
   visitors: number;
   nextUidSeq?: number;
   users: DbUser[];
   posts: StoredCommunityPost[];
   chat: StoredChatMessage[];
+  directMessages?: StoredDirectMessage[];
   contacts: ContactSubmission[];
   gameScores: GameScoreEntry[];
   gameProgressByUser: Record<string, GamesProgressPayload>;

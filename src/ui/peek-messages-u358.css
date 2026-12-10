@@ -410,6 +410,7 @@
 }
 
 .f3-u358-form {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 8px;
@@ -418,28 +419,44 @@
   flex-shrink: 0;
 }
 
-.f3-u358-in {
+.f3-u358-bar {
+  position: relative;
   flex: 1;
-  height: 40px;
-  padding: 0 14px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 46px;
+  padding: 0 5px 0 14px;
   border-radius: 999px;
   border: 1px solid var(--line-strong);
   background: var(--bg);
+}
+
+.f3-u358-in {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
   color: var(--fg);
   font-size: 13px;
   outline: none;
+  transition: opacity 0.2s;
+}
+
+.f3-u358-form.is-rec .f3-u358-in,
+.f3-u358-form.is-trash .f3-u358-in {
+  opacity: 0;
+  pointer-events: none;
 }
 
 .f3-u358-in::placeholder {
   color: var(--fg-faint);
 }
 
-.f3-u358-in:focus {
-  border-color: var(--accent);
-}
-
 .f3-u358-send {
-  height: 40px;
+  height: 36px;
   padding: 0 14px;
   border-radius: 999px;
   border: 0;
@@ -454,6 +471,246 @@
 .f3-u358-send:disabled {
   opacity: 0.45;
   cursor: default;
+}
+
+/* Lucian #333 Hold-to-Record Voice Message + Slide-to-Cancel Trash */
+.f3-u333-vm {
+  align-self: flex-end;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 12px;
+  border: 0;
+  border-radius: 18px 18px 6px 18px;
+  background: var(--fg);
+  color: var(--bg);
+  cursor: pointer;
+  animation: f3-u333-up 0.45s cubic-bezier(0.34, 1.45, 0.64, 1);
+}
+
+@keyframes f3-u333-up {
+  from {
+    transform: translateY(24px) scale(0.84);
+    opacity: 0;
+  }
+}
+
+.f3-u333-vm i {
+  display: block;
+  width: 0;
+  height: 0;
+  border-left: 8px solid currentColor;
+  border-top: 5px solid transparent;
+  border-bottom: 5px solid transparent;
+  flex-shrink: 0;
+}
+
+.f3-u333-vm .w {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  height: 20px;
+}
+
+.f3-u333-vm .w b {
+  width: 3px;
+  border-radius: 2px;
+  background: currentColor;
+  opacity: 0.85;
+}
+
+.f3-u333-vm span.t {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.f3-u333-sys {
+  align-self: center;
+  margin: 2px 0;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--fg-muted);
+  animation: f3-u333-up 0.35s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.f3-u333-rec {
+  position: absolute;
+  left: 12px;
+  right: 54px;
+  top: 0;
+  bottom: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.2s;
+}
+
+.f3-u358-form.is-rec .f3-u333-rec {
+  opacity: 1;
+}
+
+.f3-u333-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #ef4444;
+  animation: f3-u333-blink 1s steps(2) infinite;
+  flex-shrink: 0;
+}
+
+@keyframes f3-u333-blink {
+  50% {
+    opacity: 0.25;
+  }
+}
+
+.f3-u333-tm {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1;
+  color: var(--fg);
+  font-variant-numeric: tabular-nums;
+  flex-shrink: 0;
+}
+
+.f3-u333-wv {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 2px;
+  height: 24px;
+  overflow: hidden;
+  -webkit-mask-image: linear-gradient(90deg, transparent, #000 30%);
+  mask-image: linear-gradient(90deg, transparent, #000 30%);
+}
+
+.f3-u333-wv b {
+  flex: none;
+  width: 3px;
+  border-radius: 2px;
+  background: var(--fg-muted);
+}
+
+.f3-u333-cx {
+  position: absolute;
+  right: 58px;
+  top: 0;
+  bottom: 0;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--fg-faint);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.2s;
+}
+
+.f3-u358-form.is-rec .f3-u333-cx {
+  opacity: var(--o, 1);
+}
+
+.f3-u333-trash {
+  position: absolute;
+  left: 12px;
+  top: 50%;
+  width: 24px;
+  height: 26px;
+  margin-top: -13px;
+  opacity: 0;
+  pointer-events: none;
+  transform-origin: 50% 100%;
+}
+
+.f3-u333-trash svg {
+  width: 100%;
+  height: 100%;
+  fill: none;
+  stroke: #ef4444;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  overflow: visible;
+}
+
+.f3-u333-trash .bd {
+  fill: rgba(239, 68, 68, 0.14);
+}
+
+.f3-u333-trash .lid {
+  transform-box: view-box;
+  transform-origin: 3.5px 8px;
+}
+
+.f3-u333-bl {
+  position: absolute;
+  left: 13px;
+  top: 50%;
+  width: 26px;
+  height: 13px;
+  margin-top: -6.5px;
+  border-radius: 7px;
+  background: repeating-linear-gradient(90deg, transparent 0 4px, rgba(255, 255, 255, 0.9) 4px 6px) 2px 3px / 22px 7px no-repeat, #ef4444;
+  box-shadow: 0 4px 10px -3px rgba(239, 68, 68, 0.55);
+  opacity: 0;
+  pointer-events: none;
+}
+
+.f3-u333-mic {
+  position: relative;
+  flex: none;
+  width: 36px;
+  height: 36px;
+  border: 0;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: var(--fg);
+  color: var(--bg);
+  cursor: pointer;
+  touch-action: none;
+  transition: transform 0.35s cubic-bezier(0.34, 1.45, 0.64, 1), background-color 0.25s;
+}
+
+.f3-u333-mic svg {
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+}
+
+.f3-u358-form.is-rec .f3-u333-mic {
+  transform: translateX(var(--dx, 0px)) scale(1.32);
+  background: #ef4444;
+  color: #ffffff;
+  transition: background-color 0.25s;
+}
+
+.f3-u333-mic::before {
+  content: '';
+  position: absolute;
+  inset: -6px;
+  border-radius: 50%;
+  background: #ef4444;
+  opacity: 0;
+  transform: scale(calc(0.9 + var(--lv, 0) * 0.5));
+  pointer-events: none;
+}
+
+.f3-u358-form.is-rec .f3-u333-mic::before {
+  opacity: 0.24;
 }
 
 /* Bottom Pill Toast */

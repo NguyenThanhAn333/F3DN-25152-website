@@ -4,6 +4,11 @@ import './peek-messages-u358.css';
 interface PeekMessageItem {
   text: string;
   fromMe?: boolean;
+  voice?: {
+    duration: string;
+    bars: number[];
+  };
+  system?: boolean;
 }
 
 interface PeekConversation {
@@ -142,10 +147,16 @@ export const PeekMessagesPanel: React.FC<PeekMessagesPanelProps> = ({ isVi }) =>
   const fullRef = useRef<HTMLDivElement>(null);
   const backRef = useRef<HTMLButtonElement>(null);
   const replyInputRef = useRef<HTMLInputElement>(null);
+  const formRef = useRef<HTMLFormElement>(null);
+  const micBtnRef = useRef<HTMLButtonElement>(null);
+  const trashRef = useRef<HTMLSpanElement>(null);
+  const lidRef = useRef<SVGGElement>(null);
+  const blobRef = useRef<HTMLSpanElement>(null);
   const rowBtnRefs = useRef<Record<string, HTMLButtonElement | null>>({});
   const rowLiRefs = useRef<Record<string, HTMLLIElement | null>>({});
   const actBtnRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const toastTimerRef = useRef<number>(0);
+  const trashTimerRef = useRef<number>(0);
 
   const [conversations, setConversations] = useState<PeekConversation[]>(() =>
     buildInitialConversations(isVi)
@@ -158,6 +169,30 @@ export const PeekMessagesPanel: React.FC<PeekMessagesPanelProps> = ({ isVi }) =>
   const [toastText, setToastText] = useState('');
   const [toastVisible, setToastVisible] = useState(false);
   const [replyDraft, setReplyDraft] = useState('');
+  const [isRecording, setIsRecording] = useState(false);
+  const [isTrashing, setIsTrashing] = useState(false);
+  const [recDuration, setRecDuration] = useState('0:00');
+  const [recWave, setRecWave] = useState<number[]>([]);
+
+  const recStateRef = useRef<{
+    active: boolean;
+    t0: number;
+    iv: number;
+    sx: number;
+    k: number;
+    lv: number;
+    bars: number[];
+    canceled: boolean;
+  }>({
+    active: false,
+    t0: 0,
+    iv: 0,
+    sx: 0,
+    k: 1,
+    lv: 0,
+    bars: [],
+    canceled: false,
+  });
 
   const gestureRef = useRef<{
     timer: number;
@@ -195,8 +230,138 @@ export const PeekMessagesPanel: React.FC<PeekMessagesPanelProps> = ({ isVi }) =>
     return () => {
       window.clearTimeout(toastTimerRef.current);
       window.clearTimeout(gestureRef.current.timer);
+      window.clearTimeout(trashTimerRef.current);
+      window.clearInterval(recStateRef.current.iv);
     };
   }, []);
+
+  const fmtSeconds = (sec: number) => {
+    const s = Math.floor(sec);
+    return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+  };
+
+  const startVoiceRecord = (clientX: number) => {
+    const st = recStateRef.current;
+    st.active = true;
+    st.canceled = false;
+    st.t0 = performance.now();
+    st.bars = [];
+    st.lv = 0;
+    const form = formRef.current;
+    if (form) {
+      const r = form.getBoundingClientRect();
+      st.k = form.offsetWidth / (r.width || 1);
+      form.style.setProperty('--dx', '0px');
+      form.style.setProperty('--o', '1');
+    }
+    st.sx = clientX;
+    setRecDuration('0:00');
+    setRecWave([]);
+    setIsRecording(true);
+    window.clearInterval(st.iv);
+    st.iv = window.setInterval(() => {
+      const s = (performance.now() - st.t0) / 1000;
+      setRecDuration(fmtSeconds(s));
+      st.lv += ((0.25 + Math.random() * 0.75) * (Math.sin(s * 5) * 0.3 + 0.7) - st.lv) * 0.5;
+      micBtnRef.current?.style.setProperty('--lv', st.lv.toFixed(2));
+      st.bars.push(st.lv);
+      setRecWave((prev) => {
+        const next = [...prev, Math.max(3, Math.round(st.lv * 22))];
+        return next.length > 48 ? next.slice(next.length - 48) : next;
+      });
+    }, 70);
+  };
+
+  const stopVoiceRecord = (send: boolean) => {
+    const st = recStateRef.current;
+    if (!st.active) return;
+    st.active = false;
+    window.clearInterval(st.iv);
+    setIsRecording(false);
+    formRef.current?.style.setProperty('--dx', '0px');
+    const dur = (performance.now() - st.t0) / 1000;
+    if (send && dur > 0.45 && activeId) {
+      const snapshot: number[] = [];
+      for (let i = 0; i < 18; i += 1) {
+        const v = st.bars[Math.floor((i / 18) * st.bars.length)] ?? 0.25;
+        snapshot.push(Math.max(3, Math.round(v * 20)));
+      }
+      const durLabel = fmtSeconds(dur);
+      setConversations((prev) =>
+        prev.map((c) =>
+          c.id === activeId
+            ? {
+                ...c,
+                time: isVi ? 'Vừa xong' : 'Now',
+                messages: [
+                  ...c.messages,
+                  {
+                    text: isVi ? `Tin nhắn thoại (${durLabel})` : `Voice message (${durLabel})`,
+                    fromMe: true,
+                    voice: { duration: durLabel, bars: snapshot },
+                  },
+                ],
+              }
+            : c
+        )
+      );
+    }
+  };
+
+  const cancelVoiceRecord = () => {
+    const st = recStateRef.current;
+    if (st.canceled) return;
+    st.canceled = true;
+    stopVoiceRecord(false);
+    setIsTrashing(true);
+    window.clearTimeout(trashTimerRef.current);
+    const rm = reducedMotion();
+    const D = rm ? 0 : 1250;
+    const trash = trashRef.current;
+    const lid = lidRef.current;
+    const blob = blobRef.current;
+    if (!rm && trash?.animate && lid?.animate && blob?.animate) {
+      trash.animate(
+        [
+          { opacity: 0, transform: 'translateY(24px)' },
+          { opacity: 1, transform: 'none', offset: 0.18 },
+          { opacity: 1, transform: 'none', offset: 0.6 },
+          { opacity: 1, transform: 'rotate(-8deg)', offset: 0.65 },
+          { opacity: 1, transform: 'rotate(7deg)', offset: 0.71 },
+          { opacity: 1, transform: 'rotate(-3deg)', offset: 0.77 },
+          { opacity: 1, transform: 'none', offset: 0.84 },
+          { opacity: 0, transform: 'translateY(24px)' },
+        ],
+        { duration: D, easing: 'ease-out' }
+      );
+      lid.animate(
+        [
+          { transform: 'none' },
+          { transform: 'none', offset: 0.1 },
+          { transform: 'rotate(-40deg)', offset: 0.24 },
+          { transform: 'rotate(-40deg)', offset: 0.52 },
+          { transform: 'rotate(5deg)', offset: 0.58 },
+          { transform: 'none', offset: 0.63 },
+          { transform: 'none' },
+        ],
+        { duration: D }
+      );
+      blob.animate(
+        [
+          { opacity: 0, transform: 'translate(130px,0) scale(1.15)' },
+          { opacity: 1, transform: 'translate(115px,-14px) scale(1.1) rotate(-8deg)', offset: 0.12 },
+          { opacity: 1, transform: 'translate(62px,-48px) scale(.92) rotate(-20deg)', offset: 0.5 },
+          { opacity: 1, transform: 'translate(1px,-12px) scale(.6) rotate(-35deg)', offset: 0.86 },
+          { opacity: 0, transform: 'translate(1px,2px) scale(.3) rotate(-40deg)' },
+        ],
+        { duration: 600, delay: 130, easing: 'cubic-bezier(.3,0,.6,1)' }
+      );
+    }
+    window.setTimeout(() => {
+      showToast(isVi ? 'Đã huỷ ghi âm' : 'Recording canceled');
+    }, rm ? 0 : 700);
+    trashTimerRef.current = window.setTimeout(() => setIsTrashing(false), D);
+  };
 
   const getRelativeRect = (el: HTMLElement | null) => {
     const root = rootRef.current;
@@ -708,29 +873,138 @@ export const PeekMessagesPanel: React.FC<PeekMessagesPanelProps> = ({ isVi }) =>
             <b>{activeConv?.name ?? ''}</b>
           </div>
           <div className="f3-u358-th" data-lenis-prevent>
-            {(activeConv?.messages ?? []).map((m, i) => (
-              <span key={i} className={m.fromMe ? 'is-me' : undefined}>
-                {m.text}
-              </span>
-            ))}
+            {(activeConv?.messages ?? []).map((m, i) =>
+              m.voice ? (
+                <button
+                  key={i}
+                  type="button"
+                  className="f3-u333-vm"
+                  aria-label={m.text}
+                  onClick={() =>
+                    showToast(
+                      isVi
+                        ? `Đang phát tin nhắn thoại (${m.voice?.duration})`
+                        : `Playing voice message (${m.voice?.duration})`
+                    )
+                  }
+                >
+                  <i aria-hidden="true" />
+                  <span className="w" aria-hidden="true">
+                    {m.voice.bars.map((h, bi) => (
+                      <b key={bi} style={{ height: `${h}px` }} />
+                    ))}
+                  </span>
+                  <span className="t">{m.voice.duration}</span>
+                </button>
+              ) : m.system ? (
+                <p key={i} className="f3-u333-sys">
+                  {m.text}
+                </p>
+              ) : (
+                <span key={i} className={m.fromMe ? 'is-me' : undefined}>
+                  {m.text}
+                </span>
+              )
+            )}
           </div>
-          <form className="f3-u358-form" onSubmit={handleSendReply}>
-            <input
-              ref={replyInputRef}
-              type="text"
-              className="f3-u358-in"
-              value={replyDraft}
-              onChange={(e) => setReplyDraft(e.target.value)}
-              placeholder={isVi ? 'Nhập tin nhắn...' : 'Type a message...'}
-              aria-label={isVi ? 'Nhập tin nhắn' : 'Type a message'}
-            />
-            <button
-              type="submit"
-              className="f3-u358-send"
-              disabled={!replyDraft.trim()}
-            >
-              {isVi ? 'Gửi' : 'Send'}
-            </button>
+          <form
+            ref={formRef}
+            className={`f3-u358-form ${isRecording ? 'is-rec' : ''} ${isTrashing ? 'is-trash' : ''}`}
+            onSubmit={handleSendReply}
+          >
+            <div className="f3-u358-bar">
+              <input
+                ref={replyInputRef}
+                type="text"
+                className="f3-u358-in"
+                value={replyDraft}
+                onChange={(e) => setReplyDraft(e.target.value)}
+                placeholder={isVi ? 'Nhập tin nhắn hoặc giữ micro...' : 'Message or hold mic...'}
+                aria-label={isVi ? 'Nhập tin nhắn' : 'Type a message'}
+              />
+
+              {/* Lucian #333 Live recording overlay */}
+              <div className="f3-u333-rec" aria-hidden="true">
+                <i className="f3-u333-dot" />
+                <span className="f3-u333-tm">{recDuration}</span>
+                <div className="f3-u333-wv">
+                  {recWave.map((h, wi) => (
+                    <b key={wi} style={{ height: `${h}px` }} />
+                  ))}
+                </div>
+              </div>
+              <span className="f3-u333-cx" aria-hidden="true">
+                {isVi ? '‹ Trượt để huỷ' : '‹ Slide to cancel'}
+              </span>
+
+              {/* Lucian #333 Animated Trash Can + Flying Audio Blob */}
+              <span ref={trashRef} className="f3-u333-trash" aria-hidden="true">
+                <svg viewBox="0 0 28 30">
+                  <path className="bd" d="M6 11h16l-1.3 14.2a2 2 0 0 1-2 1.8H9.3a2 2 0 0 1-2-1.8z" />
+                  <path d="M11.5 15v8M16.5 15v8" />
+                  <g ref={lidRef} className="lid">
+                    <path d="M3.5 8h21M10.5 8V5.8a1 1 0 0 1 1-1h5a1 1 0 0 1 1 1V8" />
+                  </g>
+                </svg>
+              </span>
+              <span ref={blobRef} className="f3-u333-bl" aria-hidden="true" />
+
+              {replyDraft.trim() ? (
+                <button type="submit" className="f3-u358-send">
+                  {isVi ? 'Gửi' : 'Send'}
+                </button>
+              ) : (
+                <button
+                  ref={micBtnRef}
+                  type="button"
+                  className="f3-u333-mic"
+                  aria-label={
+                    isVi
+                      ? 'Giữ để ghi âm, thả để gửi, trượt trái để huỷ'
+                      : 'Hold to record, release to send, slide left to cancel'
+                  }
+                  onPointerDown={(e) => {
+                    e.preventDefault();
+                    try {
+                      e.currentTarget.setPointerCapture(e.pointerId);
+                    } catch {
+                      // ignore
+                    }
+                    startVoiceRecord(e.clientX);
+                  }}
+                  onPointerMove={(e) => {
+                    const st = recStateRef.current;
+                    if (!st.active) return;
+                    const dx = Math.min(0, (e.clientX - st.sx) * st.k);
+                    formRef.current?.style.setProperty('--dx', `${Math.max(-120, dx).toFixed(0)}px`);
+                    formRef.current?.style.setProperty('--o', Math.max(0, 1 + dx / 90).toFixed(2));
+                    if (dx < -95) cancelVoiceRecord();
+                  }}
+                  onPointerUp={() => stopVoiceRecord(true)}
+                  onPointerCancel={() => stopVoiceRecord(false)}
+                  onKeyDown={(e) => {
+                    if ((e.key === ' ' || e.key === 'Enter') && !recStateRef.current.active && !e.repeat) {
+                      e.preventDefault();
+                      startVoiceRecord(0);
+                    }
+                    if (e.key === 'Escape' && recStateRef.current.active) {
+                      e.preventDefault();
+                      cancelVoiceRecord();
+                    }
+                  }}
+                  onKeyUp={(e) => {
+                    if (e.key === ' ' || e.key === 'Enter') {
+                      stopVoiceRecord(true);
+                    }
+                  }}
+                >
+                  <svg viewBox="0 0 24 24" aria-hidden="true">
+                    <rect x="9" y="3" width="6" height="11" rx="3" />
+                    <path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21" />
+                  </svg>
+                </button>
+              )}
+            </div>
           </form>
         </div>
 

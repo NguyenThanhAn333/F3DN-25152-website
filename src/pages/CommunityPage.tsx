@@ -6,6 +6,9 @@ import { MentionCommentBox, type MentionPerson } from '../ui/MentionCommentBox';
 import { FileDropzone, type UploadedFileItem } from '../ui/FileDropzone';
 import { EmojiPickerPopover } from '../ui/EmojiPickerPopover';
 import { ComposerFormattingToolbar } from '../ui/ComposerFormattingToolbar';
+import { HeartBurstButton } from '../ui/HeartBurstButton';
+import { BookmarkBurstButton } from '../ui/BookmarkBurstButton';
+import { ActivityNotificationPanel } from '../ui/ActivityNotificationPanel';
 import {
   PaperPlaneSendButton,
   PaperPlaneSky,
@@ -1417,91 +1420,11 @@ export const CommunityPage: React.FC = () => {
                   </div>
 
                   {activityTab === 'all' ? (
-                    <div>
-                      {[
-                        {
-                          id: 'act-1',
-                          handle: 'f3dn.mechanical',
-                          time: isVi ? '2 giờ' : '2h',
-                          label: isVi ? 'Đã theo dõi bạn' : 'Followed you',
-                          followBack: true,
-                        },
-                        {
-                          id: 'act-2',
-                          handle: 'f3dn.software',
-                          time: isVi ? '5 giờ' : '5h',
-                          label: isVi ? 'Thread gợi ý' : 'Suggested thread',
-                          snippet: isVi
-                            ? 'Vừa cập nhật cấu hình PIDF mới cho đường chạy 30s Autonomous!'
-                            : 'Just updated the new PIDF tuning for 30s Autonomous!',
-                        },
-                        {
-                          id: 'act-3',
-                          handle: 'f3dn.system',
-                          time: isVi ? '1 ngày' : '1d',
-                          label: isVi ? 'Hệ thống an toàn AI' : 'AI Safety System',
-                          snippet: isVi
-                            ? 'Bộ lọc kiểm duyệt AI đang bảo vệ mọi bài đăng và bình luận khỏi spam.'
-                            : 'AI moderation is actively protecting all threads and replies from spam.',
-                        },
-                      ].map((act) => {
-                        const isFollowing = followed.includes(act.handle);
-                        return (
-                          <div
-                            key={act.id}
-                            className="flex items-start gap-3 px-5 py-4 border-b last:border-b-0"
-                            style={{ borderColor: 'var(--line)' }}
-                          >
-                            <div
-                              className="w-9 h-9 rounded-full grid place-items-center text-xs font-bold shrink-0 border"
-                              style={{ background: 'var(--accent-soft)', borderColor: 'var(--line-strong)', color: 'var(--fg)' }}
-                            >
-                              {act.handle.slice(0, 2).toUpperCase()}
-                            </div>
-                            <div className="flex-1 min-w-0">
-                              <div className="flex items-center justify-between gap-2">
-                                <div className="min-w-0">
-                                  <span className="text-sm font-bold mr-1.5" style={{ color: 'var(--fg)' }}>
-                                    {act.handle}
-                                  </span>
-                                  <span className="text-xs" style={{ color: 'var(--fg-faint)' }}>
-                                    {act.time}
-                                  </span>
-                                  <div className="text-xs" style={{ color: 'var(--fg-faint)' }}>
-                                    {act.label}
-                                  </div>
-                                </div>
-                                {act.followBack && (
-                                  <button
-                                    type="button"
-                                    onClick={() => toggleFollow(act.handle)}
-                                    className="px-3.5 py-1.5 rounded-lg text-xs font-semibold border cursor-pointer shrink-0"
-                                    style={{
-                                      background: isFollowing ? 'transparent' : 'var(--fg)',
-                                      color: isFollowing ? 'var(--fg-muted)' : 'var(--bg)',
-                                      borderColor: 'var(--line-strong)',
-                                    }}
-                                  >
-                                    {isFollowing
-                                      ? isVi
-                                        ? 'Đang theo dõi'
-                                        : 'Following'
-                                      : isVi
-                                        ? 'Theo dõi lại'
-                                        : 'Follow back'}
-                                  </button>
-                                )}
-                              </div>
-                              {act.snippet && (
-                                <p className="mt-1.5 text-sm" style={{ color: 'var(--fg-muted)' }}>
-                                  {act.snippet}
-                                </p>
-                              )}
-                            </div>
-                          </div>
-                        );
-                      })}
-                    </div>
+                    <ActivityNotificationPanel
+                      isVi={isVi}
+                      followed={followed}
+                      onToggleFollow={toggleFollow}
+                    />
                   ) : (
                     /* LIVE CHAT ROOM (Lucian #005 Paper Plane Messenger) */
                     <div className="p-4 sm:p-5">
@@ -2535,18 +2458,11 @@ export const CommunityPage: React.FC = () => {
                                       </span>
                                     </div>
 
-                                    <button
-                                      type="button"
-                                      onClick={() => toggleBookmark(post.id)}
-                                      className="border-0 bg-transparent p-1 cursor-pointer transition hover:scale-110"
-                                      style={{ color: post.bookmarked ? 'var(--accent)' : 'var(--fg-faint)' }}
-                                      aria-label={isVi ? 'Lưu bài viết' : 'Save thread'}
-                                      title={isVi ? 'Lưu bài viết' : 'Save thread'}
-                                    >
-                                      <svg width="16" height="16" viewBox="0 0 24 24" fill={post.bookmarked ? 'currentColor' : 'none'} stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                                        <path d="m19 21-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z" />
-                                      </svg>
-                                    </button>
+                                    <BookmarkBurstButton
+                                      bookmarked={!!post.bookmarked}
+                                      onToggle={() => toggleBookmark(post.id)}
+                                      ariaLabel={isVi ? 'Lưu bài viết' : 'Save thread'}
+                                    />
                                   </div>
 
                                   {/* Title & Body */}
@@ -2697,17 +2613,12 @@ export const CommunityPage: React.FC = () => {
 
                                   {/* Threads Action Bar (Heart, Comment, Repost, React Emoji, Share) */}
                                   <div className="relative flex items-center gap-4 pt-1.5">
-                                    <button
-                                      type="button"
-                                      onClick={() => toggleVote(post.id)}
-                                      className="inline-flex items-center gap-1.5 border-0 bg-transparent p-0 text-xs font-medium cursor-pointer transition active:scale-90"
-                                      style={{ color: post.voted ? '#f43f5e' : 'var(--fg-muted)' }}
-                                    >
-                                      <svg width="17" height="17" viewBox="0 0 24 24" fill={post.voted ? 'currentColor' : 'none'} stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
-                                        <path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z" />
-                                      </svg>
-                                      <span>{post.votes}</span>
-                                    </button>
+                                    <HeartBurstButton
+                                      voted={!!post.voted}
+                                      count={post.votes}
+                                      onToggle={() => toggleVote(post.id)}
+                                      ariaLabel={isVi ? 'Thích bài viết' : 'Like thread'}
+                                    />
 
                                     <button
                                       type="button"

@@ -1,0 +1,444 @@
+/* Lucian #022 Heart Burst, #012 Bookmark Ribbon Burst & #074 Activity Notification Panel */
+
+/* --- Lucian #022 Heart Burst (inline feed scale) --- */
+.f3-u022 {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border: 0;
+  padding: 2px 4px;
+  margin: -2px -4px;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--fg-muted);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: color 0.2s ease, transform 0.25s cubic-bezier(0.34, 1.45, 0.64, 1);
+}
+
+.f3-u022:hover {
+  color: var(--fg);
+}
+
+.f3-u022:active {
+  transform: scale(0.9);
+}
+
+.f3-u022.is-on {
+  color: #ff4d6d;
+}
+
+.f3-u022-stage {
+  position: relative;
+  width: 20px;
+  height: 20px;
+  display: grid;
+  place-items: center;
+  flex: none;
+}
+
+.f3-u022-heart {
+  position: relative;
+  width: 18px;
+  height: 18px;
+  display: block;
+}
+
+.f3-u022-heart svg {
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.f3-u022-o {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 3.4;
+  stroke-linejoin: round;
+  transition: stroke 0.2s ease;
+}
+
+.f3-u022.is-on .f3-u022-o {
+  stroke: transparent;
+}
+
+.f3-u022-f {
+  transform-origin: 50% 55%;
+  transform: scale(0);
+  transition: transform 0.22s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.f3-u022.is-on .f3-u022-f {
+  transform: scale(1);
+}
+
+.f3-u022.is-pop .f3-u022-heart {
+  animation: f3-u022-beat 0.68s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+@keyframes f3-u022-beat {
+  0% { transform: scale(1); }
+  18% { transform: scale(0.7); }
+  48% { transform: scale(1.28); }
+  70% { transform: scale(0.94); }
+  100% { transform: scale(1); }
+}
+
+.f3-u022.is-pop .f3-u022-f {
+  animation: f3-u022-fill 0.68s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+@keyframes f3-u022-fill {
+  0%, 18% { transform: scale(0); }
+  48% { transform: scale(1); }
+}
+
+.f3-u022-ring {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 38px;
+  height: 38px;
+  margin: -19px;
+  border-radius: 50%;
+  border: 4px solid #ff7a93;
+  transform: scale(0);
+  opacity: 0;
+  pointer-events: none;
+}
+
+.f3-u022.is-pop .f3-u022-ring {
+  animation: f3-u022-ring 0.56s cubic-bezier(0.2, 0.8, 0.2, 1) 0.08s;
+}
+
+@keyframes f3-u022-ring {
+  0% { transform: scale(0.25); opacity: 1; border-width: 7px; }
+  100% { transform: scale(1); opacity: 0; border-width: 0; }
+}
+
+.f3-u022-dot {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 0;
+  height: 0;
+  pointer-events: none;
+  transform: rotate(var(--a));
+}
+
+.f3-u022-dot i {
+  position: absolute;
+  width: 4px;
+  height: 4px;
+  margin: -2px;
+  border-radius: 50%;
+  background: var(--c);
+  opacity: 0;
+}
+
+.f3-u022-dot i + i {
+  width: 3px;
+  height: 3px;
+  margin: -1.5px;
+  background: var(--c2);
+}
+
+.f3-u022.is-pop .f3-u022-dot i {
+  animation: f3-u022-fly 0.65s cubic-bezier(0.2, 0.8, 0.2, 1) 0.14s;
+}
+
+.f3-u022.is-pop .f3-u022-dot i + i {
+  animation-name: f3-u022-fly2;
+}
+
+@keyframes f3-u022-fly {
+  0% { opacity: 1; transform: translate(0, -12px) scale(1); }
+  100% { opacity: 0; transform: translate(0, -25px) scale(0.2); }
+}
+
+@keyframes f3-u022-fly2 {
+  0% { opacity: 1; transform: translate(3px, -10px) scale(1); }
+  100% { opacity: 0; transform: translate(6px, -21px) scale(0.2); }
+}
+
+.f3-u022-roll {
+  position: relative;
+  display: inline-block;
+  height: 16px;
+  overflow: hidden;
+  font-variant-numeric: tabular-nums;
+}
+
+.f3-u022-roll > span {
+  display: block;
+  line-height: 16px;
+  animation: f3-u022-num-up 0.34s cubic-bezier(0.34, 1.45, 0.64, 1);
+}
+
+@keyframes f3-u022-num-up {
+  from { transform: translateY(70%); opacity: 0; }
+  to { transform: none; opacity: 1; }
+}
+
+/* --- Lucian #012 Bookmark Ribbon Burst (inline feed scale) --- */
+.f3-u012 {
+  position: relative;
+  width: 28px;
+  height: 28px;
+  border: 0;
+  padding: 0;
+  border-radius: 9px;
+  display: grid;
+  place-items: center;
+  background: transparent;
+  color: var(--fg-faint);
+  cursor: pointer;
+  transition: transform 0.35s cubic-bezier(0.34, 1.45, 0.64, 1), color 0.2s ease, background-color 0.2s ease;
+}
+
+.f3-u012:hover {
+  background: var(--accent-soft);
+  color: var(--fg);
+}
+
+.f3-u012:active {
+  transform: scale(0.88);
+}
+
+.f3-u012-icon {
+  position: relative;
+  width: 15px;
+  height: 18px;
+  display: block;
+}
+
+.f3-u012-icon svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.f3-u012-out {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 3.4;
+  stroke-linejoin: round;
+  transition: stroke 0.2s 0.3s ease;
+}
+
+.f3-u012-in {
+  clip-path: inset(0 0 100% 0);
+  transition: clip-path 0.48s cubic-bezier(0.6, 0, 0.3, 1);
+}
+
+.f3-u012.is-on .f3-u012-in {
+  clip-path: inset(0 0 0 0);
+}
+
+.f3-u012.is-on .f3-u012-out {
+  stroke: transparent;
+}
+
+.f3-u012.is-on .f3-u012-icon {
+  animation: f3-u012-drop 0.62s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+@keyframes f3-u012-drop {
+  0% { transform: translateY(0); }
+  30% { transform: translateY(3px) scaleY(0.88); }
+  60% { transform: translateY(-3px); }
+  100% { transform: none; }
+}
+
+.f3-u012-ring {
+  position: absolute;
+  inset: -1px;
+  border-radius: 10px;
+  box-shadow: 0 0 0 2px #ff9f5a;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.f3-u012.is-burst .f3-u012-ring {
+  animation: f3-u012-ring 0.55s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+@keyframes f3-u012-ring {
+  from { opacity: 1; transform: scale(0.85); }
+  to { opacity: 0; transform: scale(1.42); }
+}
+
+.f3-u012-p {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 4.5px;
+  height: 4.5px;
+  margin: -2.25px 0 0 -2.25px;
+  border-radius: 1.5px;
+  background: var(--c);
+  opacity: 0;
+  pointer-events: none;
+}
+
+.f3-u012.is-burst .f3-u012-p {
+  animation: f3-u012-burst 0.7s cubic-bezier(0.2, 0.8, 0.2, 1) forwards;
+}
+
+@keyframes f3-u012-burst {
+  0% { opacity: 1; transform: rotate(var(--a)) translateY(-8px) scale(0.6); }
+  100% { opacity: 0; transform: rotate(var(--a)) translateY(-24px) scale(1.05) rotate(140deg); }
+}
+
+/* --- Lucian #074 Activity Notification Panel --- */
+.f3-u074-bell {
+  position: relative;
+  width: 36px;
+  height: 36px;
+  border: 1px solid var(--line-strong);
+  padding: 0;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: var(--bg);
+  color: var(--fg);
+  cursor: pointer;
+  transition: transform 0.3s cubic-bezier(0.34, 1.45, 0.64, 1);
+}
+
+.f3-u074-bell:active {
+  transform: scale(0.9);
+}
+
+.f3-u074-bell svg {
+  width: 17px;
+  height: 17px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  transform-origin: 50% 15%;
+}
+
+.f3-u074-bell.is-ring svg {
+  animation: f3-u074-ring 0.85s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+@keyframes f3-u074-ring {
+  10% { transform: rotate(18deg); }
+  25% { transform: rotate(-16deg); }
+  40% { transform: rotate(12deg); }
+  55% { transform: rotate(-8deg); }
+  70% { transform: rotate(4deg); }
+}
+
+.f3-u074-badge {
+  position: absolute;
+  right: -3px;
+  top: -3px;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 4px;
+  border-radius: 9px;
+  background: #ff4d6d;
+  color: #ffffff;
+  font-size: 10px;
+  font-weight: 800;
+  line-height: 18px;
+  text-align: center;
+  box-shadow: 0 0 0 2px var(--bg-raised);
+  font-variant-numeric: tabular-nums;
+  transition: transform 0.38s cubic-bezier(0.34, 1.45, 0.64, 1);
+}
+
+.f3-u074-badge.is-zero {
+  transform: scale(0);
+}
+
+.f3-u074-row {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  width: 100%;
+  padding: 12px 28px 12px 12px;
+  border: 0;
+  border-radius: 14px;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 0.2s ease, opacity 0.25s ease;
+}
+
+.f3-u074-row:hover {
+  background: var(--accent-soft);
+}
+
+.f3-u074-av {
+  position: relative;
+  width: 38px;
+  height: 38px;
+  flex: none;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  font-size: 12px;
+  font-weight: 700;
+  color: #ffffff;
+  background: var(--g);
+}
+
+.f3-u074-av em {
+  position: absolute;
+  right: -3px;
+  bottom: -3px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: var(--bg-raised);
+  border: 1px solid var(--line-strong);
+  color: var(--fg);
+  font-style: normal;
+}
+
+.f3-u074-dot {
+  position: absolute;
+  right: 12px;
+  top: 50%;
+  width: 8px;
+  height: 8px;
+  margin-top: -4px;
+  border-radius: 50%;
+  background: var(--accent);
+  transition:
+    transform 0.35s cubic-bezier(0.34, 1.45, 0.64, 1),
+    opacity 0.25s ease;
+}
+
+.f3-u074-row.is-read .f3-u074-dot {
+  transform: scale(0);
+  opacity: 0;
+}
+
+.f3-u074-row.is-read {
+  opacity: 0.72;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .f3-u022.is-pop .f3-u022-heart,
+  .f3-u022.is-pop .f3-u022-ring,
+  .f3-u022.is-pop .f3-u022-dot i,
+  .f3-u012.is-on .f3-u012-icon,
+  .f3-u012.is-burst .f3-u012-ring,
+  .f3-u012.is-burst .f3-u012-p,
+  .f3-u074-bell.is-ring svg {
+    animation: none !important;
+  }
+}

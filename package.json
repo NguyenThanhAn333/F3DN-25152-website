@@ -5,8 +5,10 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "dev:api": "node api/dev-server.ts",
+    "dev:api": "npm run build:api && node dist-api/server.mjs",
     "build": "tsc --noEmit && vite build",
+    "build:api": "npx esbuild api/dev-server.ts --bundle --platform=node --format=esm --target=node20 --outfile=dist-api/server.mjs",
+    "start:api": "node dist-api/server.mjs",
     "typecheck": "tsc --noEmit",
     "preview": "vite preview"
   },

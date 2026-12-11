@@ -1,6 +1,7 @@
 import { CONTENT } from '../../data/content';
 import { FTC_CARDS } from '../games/ftcDeckData';
 import type { Language } from '../../types';
+import { buildF3SimFunCornerDocs } from './f3simFunCornerKnowledge';
 import type { KnowledgeCategory, KnowledgeDoc, RagMatch } from './types';
 
 interface PlaybookItem {
@@ -651,6 +652,9 @@ export function buildKnowledgeCorpus(lang: Language): KnowledgeDoc[] {
       weight: 1.05,
     });
   });
+
+  // 4. Full F3Sim "Góc giải trí" dataset (93 FTC/BIOBUZZ terms, 31 rules/fouls/scoring situations, 13 field components)
+  docs.push(...buildF3SimFunCornerDocs(lang));
 
   return docs;
 }

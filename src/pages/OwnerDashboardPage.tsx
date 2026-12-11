@@ -240,13 +240,24 @@ export const OwnerDashboardPage: React.FC = () => {
           </p>
           <div className="flex flex-wrap items-center justify-center gap-2.5 pt-2">
             {!user && (
-              <button
-                type="button"
-                className="f3-btn f3-btn-primary"
-                onClick={() => setAuthModalOpen(true)}
-              >
-                {isVi ? 'Đăng nhập Owner' : 'Sign in as Owner'}
-              </button>
+              <>
+                <button
+                  type="button"
+                  className="f3-btn f3-btn-primary"
+                  onClick={() => {
+                    window.location.href = '/api/auth/google';
+                  }}
+                >
+                  {isVi ? 'Đăng nhập bằng Google' : 'Continue with Google'}
+                </button>
+                <button
+                  type="button"
+                  className="f3-btn"
+                  onClick={() => setAuthModalOpen(true)}
+                >
+                  {isVi ? 'Đăng nhập bằng Email' : 'Sign in with Email'}
+                </button>
+              </>
             )}
             <button
               type="button"

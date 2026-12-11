@@ -3,6 +3,7 @@ import { AnimatePresence, motion } from 'motion/react';
 import { apiClient } from '../services/apiClient';
 import { useAppStore } from '../store/appStore';
 import { TermsConsentChecklist } from '../ui/TermsConsentChecklist';
+import { PasswordResetPanel } from './PasswordResetPanel';
 import '../ui/auth-u062.css';
 
 type FieldKey = 'username' | 'email' | 'password' | 'terms';
@@ -10,6 +11,7 @@ type FieldKey = 'username' | 'email' | 'password' | 'terms';
 export const AuthModal: React.FC = () => {
   const { authModalOpen, setAuthModalOpen, signIn, signUp, lang, pushToast, navigate } = useAppStore();
   const [mode, setMode] = useState<'signin' | 'signup'>('signin');
+  const [resetMode, setResetMode] = useState(false);
 
   // Shared fields
   const [username, setUsername] = useState('');
@@ -218,6 +220,7 @@ export const AuthModal: React.FC = () => {
     setShowWelcome(false);
     setWelcomeUser(null);
     setSubmitState('idle');
+    setResetMode(false);
     setAuthModalOpen(false);
   };
 
@@ -241,7 +244,7 @@ export const AuthModal: React.FC = () => {
             onAnimationEnd={(e) => {
               if (e.animationName === 'f3-u062-no') setCardShake(false);
             }}
-            className={`f3-surface f3-u404 f3-u244 f3-u062-card rounded-3xl p-6 sm:p-7 max-w-md w-full ${
+            className={`f3-surface f3-u404 f3-u244 f3-u062-card rounded-3xl p-6 sm:p-7 max-w-md w-full max-h-[92dvh] overflow-y-auto ${
               mode === 'signup' && tried && signupBad.length > 0 ? 'is-err' : ''
             } ${cardShake ? 'is-card-shake' : ''} ${showWelcome ? 'is-welcome' : ''}`}
             data-lv={strength}
@@ -252,18 +255,22 @@ export const AuthModal: React.FC = () => {
               <div>
                 <p className="f3-eyebrow">F3DN · #25152</p>
                 <h2 className="f3-display text-3xl mt-1 mb-0">
-                  {mode === 'signin'
+                  {resetMode
                     ? isVi
-                      ? 'Đăng nhập F3DN'
-                      : 'Sign in to F3DN'
-                    : isVi
-                      ? 'Tạo tài khoản mới'
-                      : 'Create F3DN Account'}
+                      ? 'Đặt lại mật khẩu'
+                      : 'Reset password'
+                    : mode === 'signin'
+                      ? isVi
+                        ? 'Đăng nhập F3DN'
+                        : 'Sign in to F3DN'
+                      : isVi
+                        ? 'Tạo tài khoản mới'
+                        : 'Create F3DN Account'}
                 </h2>
               </div>
               <button
                 type="button"
-                onClick={() => setAuthModalOpen(false)}
+                onClick={closeModal}
                 className="border-0 bg-transparent text-xl cursor-pointer"
                 style={{ color: 'var(--fg-faint)' }}
                 aria-label="Close"
@@ -271,6 +278,15 @@ export const AuthModal: React.FC = () => {
                 ×
               </button>
             </div>
+
+            {resetMode ? (
+              <PasswordResetPanel
+                isVi={isVi}
+                initialEmail={email}
+                onBack={() => setResetMode(false)}
+              />
+            ) : (
+            <>
 
             {/* Sign in / Sign up Mode Switcher */}
             <div
@@ -493,13 +509,14 @@ export const AuthModal: React.FC = () => {
                     <span className="text-xs font-semibold" style={{ color: 'var(--danger)' }}>
                       {signInErr}
                     </span>
-                    <a
-                      href="mailto:f3dn43.25152@gmail.com?subject=%5BF3DN%20Password%20Reset%5D%20Y%C3%AAu%20c%E1%BA%A7u%20c%E1%BA%A5p%20l%E1%BA%A1i%20m%E1%BA%ADt%20kh%E1%BA%A9u"
-                      className="text-xs font-semibold hover:underline shrink-0"
+                    <button
+                      type="button"
+                      onClick={() => setResetMode(true)}
+                      className="text-xs font-semibold hover:underline shrink-0 border-0 bg-transparent p-0 cursor-pointer"
                       style={{ color: 'var(--accent)' }}
                     >
                       {isVi ? 'Quên mật khẩu?' : 'Forgot password?'}
-                    </a>
+                    </button>
                   </div>
                 )}
 
@@ -652,6 +669,8 @@ export const AuthModal: React.FC = () => {
                 </button>
               </div>
             </form>
+            </>
+            )}
             </div>
 
             {/* Lucian #062 Slide-In Welcome Confirmation Pane */}

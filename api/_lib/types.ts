@@ -167,7 +167,7 @@ export interface StoredAiMessage {
 export interface ActivityEvent {
   id: string;
   actorId: string;
-  type: 'like' | 'unlike' | 'bookmark' | 'unbookmark' | 'repost' | 'unrepost' | 'reaction' | 'comment' | 'post' | 'follow' | 'unfollow' | 'chat';
+  type: 'like' | 'unlike' | 'bookmark' | 'unbookmark' | 'repost' | 'unrepost' | 'reaction' | 'comment' | 'post' | 'follow' | 'unfollow' | 'chat' | 'owner';
   targetId?: string;
   summary: string;
   createdAt: string;

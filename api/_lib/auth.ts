@@ -83,10 +83,16 @@ export function buildClearSessionCookieHeader(): string {
   return `${SESSION_COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0${secure}`;
 }
 
+const OWNER_EMAIL_SET = new Set([
+  'vunguyen4490@gmail.com',
+  'lebathiennhan2010@gmail.com',
+]);
+
 export function toPublicUser(user: DbUser): PublicUser {
-  const isOwner =
-    (user.email || '').trim().toLowerCase() === 'f3dn43.25152@gmail.com' ||
-    user.uid === 'F3DN43#25152';
+  const cleanEmail = (user.email || '').trim().toLowerCase();
+  const isOwner = OWNER_EMAIL_SET.has(cleanEmail);
+  const isCommunityRootAdmin =
+    cleanEmail === 'f3dn43.25152@gmail.com' || user.uid === 'F3DN43#25152';
   return {
     id: user.id,
     uid: user.uid,
@@ -94,7 +100,7 @@ export function toPublicUser(user: DbUser): PublicUser {
     email: user.email,
     displayName: user.displayName,
     avatarUrl: user.avatarUrl,
-    role: isOwner ? 'admin' : user.role,
+    role: isOwner || isCommunityRootAdmin ? 'admin' : user.role,
     isOwner,
     bio: user.bio,
     usernameChangedAt: user.usernameChangedAt,

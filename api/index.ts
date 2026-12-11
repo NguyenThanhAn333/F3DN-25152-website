@@ -19,6 +19,7 @@ import {
 } from './_lib/http.js';
 import { moderateTextServer } from './_lib/moderation.js';
 import {
+  F3DN_OWNER_EMAILS,
   F3DN_ROOT_ADMIN_EMAIL,
   F3DN_SPECIAL_UID,
   getStorageMode,
@@ -81,14 +82,15 @@ async function parseBodyOrError(
   }
 }
 
-function isOwnerIdentity(email?: string, uid?: string): boolean {
+function isOwnerIdentity(email?: string): boolean {
   const cleanEmail = (email || '').trim().toLowerCase();
-  return cleanEmail === F3DN_ROOT_ADMIN_EMAIL || uid === F3DN_SPECIAL_UID;
+  return (F3DN_OWNER_EMAILS as readonly string[]).includes(cleanEmail);
 }
 
 function isAdminIdentity(email?: string, username?: string): boolean {
   const configuredEmails = (
-    process.env.ADMIN_EMAILS || 'f3dn43.25152@gmail.com,lebathiennhan2010@gmail.com'
+    process.env.ADMIN_EMAILS ||
+    'vunguyen4490@gmail.com,lebathiennhan2010@gmail.com,f3dn43.25152@gmail.com'
   )
     .split(',')
     .map((e) => e.trim().toLowerCase())
@@ -102,6 +104,7 @@ function isAdminIdentity(email?: string, username?: string): boolean {
   const cleanEmail = (email || '').trim().toLowerCase();
   const cleanUser = (username || '').trim().toLowerCase().replace(/^@/, '');
   return (
+    isOwnerIdentity(cleanEmail) ||
     (Boolean(cleanEmail) && configuredEmails.includes(cleanEmail)) ||
     (Boolean(cleanUser) && configuredUsers.includes(cleanUser))
   );
@@ -947,11 +950,11 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
       if (!target) {
         return { status: 404, error: `Không tìm thấy người dùng với UID/Email "${identifier}".` };
       }
-      if (isOwnerIdentity(target.email, target.uid)) {
-        return { status: 403, error: 'Không thể thay đổi quyền của Owner (Chủ sở hữu website).' };
+      if (isOwnerIdentity(target.email)) {
+        return { status: 403, error: 'Không thể thay đổi quyền của Owner (Chủ sở hữu toàn bộ website).' };
       }
       if (role === 'member' && isAdminIdentity(target.email, target.username)) {
-        return { status: 403, error: 'Không thể hạ quyền tài khoản Admin gốc của hệ thống.' };
+        return { status: 403, error: 'Không thể hạ quyền tài khoản Admin cộng đồng gốc.' };
       }
       if (role === 'member' && session && target.id === session.id) {
         return { status: 400, error: 'Bạn không thể tự hạ quyền Admin của chính mình.' };
@@ -966,6 +969,135 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
     }
 
     return sendJson(res, 200, { ok: true, user: toPublicUser(outcome.user) });
+  }
+
+  // ---------------------------------------------------------------------------
+  // 2c. Exclusive Website Owner Panel APIs (ONLY vunguyen4490@gmail.com & lebathiennhan2010@gmail.com)
+  // ---------------------------------------------------------------------------
+  if (path.startsWith('/api/owner/')) {
+    if (!session) {
+      return sendJson(res, 401, { error: 'Vui lòng đăng nhập tài khoản Owner.' });
+    }
+    const checkDb = await readDb();
+    const sessionUser = checkDb.users.find((u) => u.id === session.id);
+    if (!sessionUser || !isOwnerIdentity(sessionUser.email)) {
+      return sendJson(res, 403, {
+        error: 'Truy cập bị từ chối: chỉ 2 tài khoản Owner quản trị toàn trang web mới có quyền này.',
+      });
+    }
+
+    if (path === '/api/owner/overview' && method === 'GET') {
+      return sendJson(res, 200, {
+        ownerEmail: sessionUser.email,
+        ownerEmails: [...F3DN_OWNER_EMAILS],
+        storageMode: getStorageMode(),
+        timestamp: new Date().toISOString(),
+        stats: {
+          visitors: checkDb.visitors,
+          usersCount: checkDb.users.length,
+          adminsCount: checkDb.users.filter((u) => u.role === 'admin' || isOwnerIdentity(u.email)).length,
+          postsCount: checkDb.posts.length,
+          chatCount: checkDb.chat.length,
+          contactsCount: checkDb.contacts.length,
+          dmCount: (checkDb.directMessages || []).length,
+          gameScoresCount: checkDb.gameScores.length,
+        },
+        users: checkDb.users.map((u) => ({
+          ...toPublicUser(u),
+          createdAt: u.createdAt,
+        })),
+        posts: checkDb.posts.map((p) => ({
+          id: p.id,
+          section: p.section || 'general',
+          title: p.title,
+          body: p.body,
+          author: p.author,
+          authorHandle: p.authorHandle,
+          votes: p.votes,
+          commentsCount: (p.comments || []).length,
+          createdAt: p.createdAt,
+        })),
+        contacts: checkDb.contacts.slice(0, 200),
+        chat: checkDb.chat.slice(-150).reverse(),
+        activityLog: (checkDb.activityLog || []).slice(0, 80),
+      });
+    }
+
+    if (path === '/api/owner/export' && method === 'GET') {
+      const sanitizedUsers = checkDb.users.map(({ passwordHash: _h, passwordSalt: _s, ...rest }) => rest);
+      return sendJson(res, 200, {
+        exportedAt: new Date().toISOString(),
+        exportedBy: sessionUser.email,
+        data: {
+          ...checkDb,
+          users: sanitizedUsers,
+        },
+      });
+    }
+
+    if (path === '/api/owner/visitors' && method === 'POST') {
+      const body = await parseBodyOrError(req, res);
+      if (!body) return;
+      const nextVisitors = Number(body.visitors);
+      if (!Number.isFinite(nextVisitors) || nextVisitors < 0 || nextVisitors > 100000000) {
+        return sendJson(res, 400, { error: 'Số lượt truy cập không hợp lệ.' });
+      }
+      const updated = await mutateDb<number>((db) => {
+        db.visitors = Math.floor(nextVisitors);
+        pushActivity(db, sessionUser.id, 'owner', `Owner cập nhật lượt truy cập thành ${db.visitors}`);
+        return db.visitors;
+      });
+      return sendJson(res, 200, { ok: true, visitors: updated });
+    }
+
+    const delUserMatch = path.match(/^\/api\/owner\/users\/([^/]+)$/);
+    if (delUserMatch && method === 'DELETE') {
+      const targetId = decodeURIComponent(delUserMatch[1]);
+      const outcome = await mutateDb<{ ok?: boolean; status?: number; error?: string }>((db) => {
+        const idx = db.users.findIndex((u) => u.id === targetId);
+        if (idx === -1) return { status: 404, error: 'Không tìm thấy người dùng.' };
+        const target = db.users[idx];
+        if (isOwnerIdentity(target.email)) {
+          return { status: 403, error: 'Không thể xóa tài khoản Owner.' };
+        }
+        if (target.email.toLowerCase() === F3DN_ROOT_ADMIN_EMAIL) {
+          return { status: 403, error: 'Không thể xóa tài khoản Admin cộng đồng chính thức F3DN.' };
+        }
+        db.users.splice(idx, 1);
+        pushActivity(db, sessionUser.id, 'owner', `Owner đã xóa tài khoản @${target.username}`);
+        return { ok: true };
+      });
+      if (outcome.error) return sendJson(res, outcome.status || 400, { error: outcome.error });
+      return sendJson(res, 200, { ok: true, id: targetId });
+    }
+
+    const delContactMatch = path.match(/^\/api\/owner\/contacts\/([^/]+)$/);
+    if (delContactMatch && method === 'DELETE') {
+      const contactId = decodeURIComponent(delContactMatch[1]);
+      const found = await mutateDb<boolean>((db) => {
+        const idx = db.contacts.findIndex((c) => c.id === contactId);
+        if (idx === -1) return false;
+        db.contacts.splice(idx, 1);
+        return true;
+      });
+      if (!found) return sendJson(res, 404, { error: 'Không tìm thấy liên hệ.' });
+      return sendJson(res, 200, { ok: true, id: contactId });
+    }
+
+    const delChatMatch = path.match(/^\/api\/owner\/chat\/([^/]+)$/);
+    if (delChatMatch && method === 'DELETE') {
+      const chatId = decodeURIComponent(delChatMatch[1]);
+      const found = await mutateDb<boolean>((db) => {
+        const idx = db.chat.findIndex((c) => c.id === chatId);
+        if (idx === -1) return false;
+        db.chat.splice(idx, 1);
+        return true;
+      });
+      if (!found) return sendJson(res, 404, { error: 'Không tìm thấy tin nhắn chat.' });
+      return sendJson(res, 200, { ok: true, id: chatId });
+    }
+
+    return sendJson(res, 404, { error: 'Không tìm thấy endpoint Owner.' });
   }
 
   // ---------------------------------------------------------------------------

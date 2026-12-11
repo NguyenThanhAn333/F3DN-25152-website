@@ -348,4 +348,75 @@ export const apiClient = {
       method: 'POST',
       body: JSON.stringify({ toUserId, body, ...(options || {}) }),
     }),
+
+  // Exclusive Owner Control Panel APIs (vunguyen4490@gmail.com & lebathiennhan2010@gmail.com)
+  ownerGetOverview: () => requestJson<OwnerOverviewResponse>('/api/owner/overview'),
+  ownerExportBackup: () =>
+    requestJson<{ exportedAt: string; exportedBy: string; data: unknown }>('/api/owner/export'),
+  ownerSetVisitors: (visitors: number) =>
+    requestJson<{ ok: boolean; visitors: number }>('/api/owner/visitors', {
+      method: 'POST',
+      body: JSON.stringify({ visitors }),
+    }),
+  ownerDeleteUser: (id: string) =>
+    requestJson<{ ok: boolean; id: string }>(`/api/owner/users/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    }),
+  ownerDeleteContact: (id: string) =>
+    requestJson<{ ok: boolean; id: string }>(`/api/owner/contacts/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    }),
+  ownerDeleteChat: (id: string) =>
+    requestJson<{ ok: boolean; id: string }>(`/api/owner/chat/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    }),
 };
+
+export interface OwnerOverviewResponse {
+  ownerEmail: string;
+  ownerEmails: string[];
+  storageMode: 'kv' | 'file';
+  timestamp: string;
+  stats: {
+    visitors: number;
+    usersCount: number;
+    adminsCount: number;
+    postsCount: number;
+    chatCount: number;
+    contactsCount: number;
+    dmCount: number;
+    gameScoresCount: number;
+  };
+  users: Array<CommunityUser & { createdAt: string }>;
+  posts: Array<{
+    id: string;
+    section: string;
+    title: string;
+    body: string;
+    author: string;
+    authorHandle: string;
+    votes: number;
+    commentsCount: number;
+    createdAt: string;
+  }>;
+  contacts: Array<{
+    id: string;
+    name: string;
+    email: string;
+    message: string;
+    createdAt: string;
+  }>;
+  chat: Array<{
+    id: string;
+    author: string;
+    body: string;
+    createdAt: string;
+  }>;
+  activityLog: Array<{
+    id: string;
+    actorId: string;
+    type: string;
+    summary: string;
+    createdAt: string;
+  }>;
+}

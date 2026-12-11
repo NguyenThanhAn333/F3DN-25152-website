@@ -200,7 +200,9 @@ export const CommunityPage: React.FC = () => {
   const [ctxMenu, setCtxMenu] = useState<{ post: CommunityPost; x: number; y: number } | null>(null);
   const isAdminUser =
     user?.role === 'admin' ||
+    user?.isOwner ||
     user?.username?.toLowerCase() === 'lebathiennhan2010' ||
+    user?.email?.toLowerCase() === 'vunguyen4490@gmail.com' ||
     user?.email?.toLowerCase() === 'f3dn43.25152@gmail.com' ||
     user?.email?.toLowerCase() === 'lebathiennhan2010@gmail.com' ||
     adminKeyInput.trim().length > 0;
@@ -1672,10 +1674,14 @@ export const CommunityPage: React.FC = () => {
                       </div>
                     ) : (
                       adminUsers.map((u) => {
+                        const cleanEmail = (u.email || '').toLowerCase();
                         const isTargetOwner =
-                          u.email?.toLowerCase() === 'f3dn43.25152@gmail.com' ||
+                          cleanEmail === 'vunguyen4490@gmail.com' ||
+                          cleanEmail === 'lebathiennhan2010@gmail.com';
+                        const isCommunityRoot =
+                          cleanEmail === 'f3dn43.25152@gmail.com' ||
                           u.uid === 'F3DN43#25152';
-                        const isTargetAdmin = isTargetOwner || u.role === 'admin';
+                        const isTargetAdmin = isTargetOwner || isCommunityRoot || u.role === 'admin';
                         const isBusy = adminRoleBusyUid === u.uid;
                         return (
                           <div

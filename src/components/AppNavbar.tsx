@@ -11,6 +11,7 @@ import {
 } from '../utils/profileUtils';
 import { TactileSearchBar } from './TactileSearchBar';
 import { FullScreenMenuSheet } from '../ui/FullScreenMenuSheet';
+import { isWebsiteOwner } from '../pages/OwnerDashboardPage';
 
 export const AppNavbar: React.FC = () => {
   const {
@@ -357,6 +358,26 @@ export const AppNavbar: React.FC = () => {
                   </span>
                 </div>
 
+                {isWebsiteOwner(user) && (
+                  <button
+                    type="button"
+                    className="f3-u408-it"
+                    role="menuitem"
+                    tabIndex={-1}
+                    style={{ ['--i' as string]: 0 }}
+                    onClick={() => {
+                      closeAccount(true);
+                      navigate('owner');
+                    }}
+                  >
+                    <svg viewBox="0 0 18 18" aria-hidden="true">
+                      <path d="M9 2.2 15 4.6v4.3c0 3.7-2.6 6.1-6 6.9-3.4-.8-6-3.2-6-6.9V4.6L9 2.2Z" />
+                      <path d="M6.8 9.1 8.3 10.6 11.4 7.5" />
+                    </svg>
+                    <span>{isVi ? 'Quản trị Web (Owner)' : 'Web Owner Panel'}</span>
+                  </button>
+                )}
+
                 <button
                   ref={(el) => {
                     accountItemRefs.current[0] = el;
@@ -614,14 +635,14 @@ export const AppNavbar: React.FC = () => {
                           }}
                         >
                           <span className="w-1.5 h-1.5 rounded-full" style={{ background: 'var(--green)' }} />
-                          {user.isOwner ||
-                          user.email?.toLowerCase() === 'f3dn43.25152@gmail.com' ||
-                          user.uid === 'F3DN43#25152'
+                          {isWebsiteOwner(user)
                             ? isVi
-                              ? 'Owner · Toàn quyền'
-                              : 'Owner · Full Access'
+                              ? 'Owner · Toàn quyền Web'
+                              : 'Owner · Full Web Access'
                             : user.role === 'admin'
-                              ? 'Admin F3DN'
+                              ? isVi
+                                ? 'Admin Cộng đồng'
+                                : 'Community Admin'
                               : user.role === 'guest'
                                 ? isVi
                                   ? 'Tài khoản nhanh'

@@ -179,37 +179,37 @@ export const AppNavbar: React.FC = () => {
     <header
       className={`f3-header ${headerSolid ? 'is-solid' : ''} ${headerHidden ? 'is-hide' : ''}`}
     >
-      <div className="f3-container h-full flex items-center justify-between gap-3 md:grid md:grid-cols-[1fr_auto_1fr] md:items-center">
+      <div className="f3-container h-full flex items-center justify-between gap-2 sm:gap-3 md:grid md:grid-cols-[1fr_auto_1fr] md:items-center">
         {/* Brand */}
         <button
           type="button"
           onClick={() => navigate('home', 'home')}
-          className="flex items-center gap-2.5 border-0 bg-transparent p-0 cursor-pointer shrink-0 justify-self-start"
+          className="flex items-center gap-2 sm:gap-2.5 border-0 bg-transparent p-0 cursor-pointer shrink-0 justify-self-start"
           aria-label="F3DN 25152 Home"
         >
           <img
             src={`${ASSET_BASE}/F3DN%20logo.jpg`}
             alt="F3DN 25152 Logo"
-            className="h-10 w-10 rounded-full object-cover border"
+            className="h-9 w-9 sm:h-10 sm:w-10 rounded-full object-cover border"
             style={{ borderColor: 'var(--line-strong)' }}
           />
           <div className="text-left leading-tight">
             <div className="text-sm font-bold tracking-wide" style={{ color: 'var(--fg)' }}>
               F3DN
             </div>
-            <div className="font-mono text-[11px]" style={{ color: 'var(--fg-faint)' }}>
+            <div className="font-mono text-[10px] sm:text-[11px]" style={{ color: 'var(--fg-faint)' }}>
               FTC #25152
             </div>
           </div>
         </button>
 
-        {/* Dead-Centered Tactile 3D Keycap Search Bar (Lucian #471) */}
-        <div className="flex-1 flex justify-center px-2 sm:px-4 min-w-0 md:flex-none md:justify-self-center">
+        {/* Dead-Centered Tactile 3D Keycap Search Bar (Lucian #471) — desktop/tablet */}
+        <div className="hidden md:flex justify-center px-4 min-w-0 md:flex-none md:justify-self-center">
           <TactileSearchBar />
         </div>
 
         {/* Right Controls: Theme, Lang, Login */}
-        <div className="flex items-center gap-2 shrink-0 justify-self-end">
+        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0 justify-self-end">
           {/* Theme toggle — Lucian #219 circular ripple + spring icon */}
           <button
             type="button"

@@ -707,3 +707,44 @@
   font-size: 12px;
 }
 
+@media (max-width: 767px) {
+  .f3-dm-shell {
+    height: min(540px, calc(100dvh - 246px));
+    min-height: 360px;
+    max-height: calc(100dvh - 230px);
+    border-radius: 18px;
+    margin-bottom: 12px;
+  }
+
+  .f3-dm-h-grip {
+    display: none;
+  }
+
+  .f3-dm-composer {
+    padding: 8px 10px;
+    gap: 6px;
+  }
+
+  .f3-dm-input-wrap {
+    padding: 4px 6px 4px 10px;
+    gap: 4px;
+    min-width: 0;
+  }
+
+  .f3-dm-input {
+    min-width: 0;
+    font-size: 14px;
+  }
+
+  .f3-dm-ic-btn {
+    width: 28px;
+    height: 28px;
+  }
+
+  .f3-dm-picker {
+    left: 8px;
+    right: 8px;
+    max-width: none;
+  }
+}
+

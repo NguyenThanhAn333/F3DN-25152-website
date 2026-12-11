@@ -4671,6 +4671,50 @@ html[data-theme='light'] .f3-u439-bar {
     margin: 0 auto;
     border-radius: 14px;
   }
+
+  /* Keep footer, community feed & DM comfortably above mobile bottom bars */
+  main {
+    padding-bottom: calc(92px + env(safe-area-inset-bottom));
+  }
+
+  /* Prevent email copy box clipping on 360px-410px screens */
+  .f3-u008-box {
+    flex-wrap: wrap;
+    gap: 8px;
+    padding: 10px 12px;
+  }
+
+  .f3-u008-code {
+    font-size: 12px;
+    min-width: 0;
+    flex: 1 1 auto;
+    overflow-wrap: anywhere;
+    word-break: break-all;
+  }
+
+  /* Crisp contrast for Community refresh icon button */
+  .f3-u439-re {
+    background: var(--bg-raised) !important;
+    color: var(--fg) !important;
+    border: 1px solid var(--line-strong) !important;
+  }
+
+  /* Hide thick horizontal scrollbars on mobile pill strips */
+  .overflow-x-auto {
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+  }
+
+  .overflow-x-auto::-webkit-scrollbar {
+    display: none;
+  }
+
+  /* Keep navbar login button compact so hamburger never clips off-screen */
+  .f3-header .f3-btn {
+    padding-inline: 10px;
+    height: 34px;
+    font-size: 12px;
+  }
 }
 
 @media (max-width: 420px) {

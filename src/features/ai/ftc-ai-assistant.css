@@ -1737,6 +1737,39 @@
   animation: f3-u215-in 0.34s cubic-bezier(0.3, 1.4, 0.5, 1) backwards;
 }
 
+@media (max-width: 640px) {
+  .f3-u450-fab {
+    right: 14px;
+    bottom: calc(84px + env(safe-area-inset-bottom));
+    width: 50px;
+    height: 50px;
+    border-radius: 25px;
+  }
+
+  .f3-u450-open {
+    width: 50px;
+    height: 50px;
+    border-radius: 25px;
+  }
+
+  .f3-u450.is-open .f3-u450-fab {
+    left: 10px !important;
+    right: 10px !important;
+    top: 10px !important;
+    bottom: calc(10px + env(safe-area-inset-bottom)) !important;
+    width: calc(100vw - 20px) !important;
+    height: calc(100dvh - 20px - env(safe-area-inset-bottom)) !important;
+    border-radius: 20px;
+    z-index: 95;
+  }
+
+  .f3-u450.is-open .f3-u450-p {
+    inset: 0;
+    width: 100%;
+    height: 100%;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .f3-u215-b,
   .ftc-ai-msg {

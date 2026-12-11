@@ -29,7 +29,7 @@ export const TurtleCursorFollower: React.FC = () => {
     if (typeof window === 'undefined') return undefined;
     const finePointer = window.matchMedia('(hover: hover) and (pointer: fine)').matches;
     const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    if (!finePointer || reduced || route === 'honor') return undefined;
+    if (!finePointer || reduced || route === 'honor' || window.innerWidth < 768) return undefined;
 
     const canvas = canvasRef.current;
     if (!canvas) return undefined;

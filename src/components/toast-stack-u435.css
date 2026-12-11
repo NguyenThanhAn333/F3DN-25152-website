@@ -1,0 +1,223 @@
+/* Lucian #435 Stacked Swipe-to-Dismiss Toast Notifications — F3DN Moonlight & Oxford */
+
+.f3-u435-rg {
+  position: fixed;
+  right: 18px;
+  bottom: 22px;
+  z-index: 98;
+  width: min(340px, calc(100vw - 24px));
+  height: 76px;
+  pointer-events: none;
+}
+
+@media (max-width: 640px) {
+  .f3-u435-rg {
+    right: 12px;
+    bottom: calc(82px + env(safe-area-inset-bottom));
+    width: calc(100vw - 24px);
+  }
+}
+
+.f3-u435-t {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  min-height: 56px;
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 10px 8px 12px 14px;
+  border-radius: 16px;
+  background: var(--bg-raised);
+  color: var(--fg);
+  box-shadow:
+    0 0 0 1px var(--line-strong),
+    0 14px 30px -14px rgba(0, 0, 0, 0.55),
+    0 2px 6px -2px rgba(0, 0, 0, 0.25);
+  transform-origin: 50% 100%;
+  transform: translate3d(var(--x, 0px), var(--y, 0px), 0) scale(var(--s, 1));
+  opacity: var(--o, 1);
+  transition:
+    transform 0.62s cubic-bezier(0.3, 1.42, 0.52, 1),
+    opacity 0.3s cubic-bezier(0.2, 0.8, 0.2, 1);
+  touch-action: pan-y;
+  user-select: none;
+  -webkit-user-select: none;
+  cursor: grab;
+  pointer-events: auto;
+  overflow: hidden;
+}
+
+.f3-u435-t.is-drag {
+  transition: opacity 0.3s cubic-bezier(0.2, 0.8, 0.2, 1);
+  cursor: grabbing;
+}
+
+.f3-u435-t > * {
+  transition: opacity 0.25s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.f3-u435-t.is-back > * {
+  opacity: 0;
+}
+
+.f3-u435-ic {
+  position: relative;
+  flex: none;
+  width: 24px;
+  height: 24px;
+}
+
+.f3-u435-ic > span {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  animation: f3-u435-pop 0.5s cubic-bezier(0.34, 1.7, 0.5, 1) 0.06s both;
+}
+
+.f3-u435-ic .is-success {
+  background: var(--green, #10b981);
+  color: #02122f;
+}
+
+.f3-u435-ic .is-info {
+  background: var(--accent, #3b82f6);
+  color: #ffffff;
+}
+
+.f3-u435-ic .is-warning {
+  background: var(--amber, #f59e0b);
+  color: #02122f;
+}
+
+.f3-u435-ic .is-error {
+  background: var(--danger, #ef4444);
+  color: #ffffff;
+}
+
+.f3-u435-ic svg {
+  width: 13px;
+  height: 13px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.f3-u435-ic .is-success path {
+  stroke-dasharray: 20;
+  stroke-dashoffset: 20;
+  animation: f3-u435-draw 0.4s cubic-bezier(0.2, 0.8, 0.2, 1) 0.18s forwards;
+}
+
+@keyframes f3-u435-draw {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes f3-u435-pop {
+  from {
+    transform: scale(0.3);
+  }
+}
+
+.f3-u435-tx {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.f3-u435-tx b {
+  font-size: 13.5px;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+  color: var(--fg);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.f3-u435-tx small {
+  font-size: 11.5px;
+  color: var(--fg-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.f3-u435-x {
+  flex: none;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  display: grid;
+  place-items: center;
+  background: transparent;
+  color: var(--fg-faint);
+  cursor: pointer;
+  transition: background-color 0.15s, color 0.15s;
+}
+
+.f3-u435-x:hover {
+  background: var(--accent-soft);
+  color: var(--fg);
+}
+
+.f3-u435-x svg {
+  width: 12px;
+  height: 12px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.4;
+  stroke-linecap: round;
+}
+
+.f3-u435-pb {
+  position: absolute;
+  left: 14px;
+  right: 14px;
+  bottom: 0;
+  height: 2px;
+  border-radius: 2px;
+  overflow: hidden;
+}
+
+.f3-u435-pb i {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  opacity: 0.8;
+  transform-origin: 0 50%;
+  animation: f3-u435-pb linear forwards;
+}
+
+.f3-u435-rg.is-paused .f3-u435-pb i {
+  animation-play-state: paused;
+}
+
+@keyframes f3-u435-pb {
+  from {
+    transform: scaleX(1);
+  }
+  to {
+    transform: scaleX(0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .f3-u435-pb {
+    display: none;
+  }
+  .f3-u435-t {
+    transition: none;
+  }
+}

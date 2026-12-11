@@ -1521,20 +1521,26 @@
 }
 
 @media (max-width: 640px) {
+  .ftc-ai-shell {
+    right: 12px;
+    bottom: calc(82px + env(safe-area-inset-bottom));
+  }
+
   .ftc-ai-fab {
     right: 14px;
-    bottom: calc(84px + env(safe-area-inset-bottom));
+    bottom: calc(82px + env(safe-area-inset-bottom));
     padding: 0 14px 0 11px;
     height: 48px;
   }
 
   .ftc-ai-panel,
   .ftc-ai-panel[data-wide='true'] {
-    inset: 10px;
+    position: fixed;
+    inset: 8px;
     width: auto;
     height: auto;
-    max-height: none;
-    border-radius: var(--radius-md);
+    max-height: calc(100dvh - 16px);
+    border-radius: 20px;
   }
 
   .ftc-ai-provider-grid {

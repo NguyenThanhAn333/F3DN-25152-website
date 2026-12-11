@@ -3798,6 +3798,80 @@ export const CommunityPage: React.FC = () => {
           }
         }}
       />
+
+      {/* Native-feel Mobile Bottom Tab Bar (Phones / Tablets < lg) */}
+      <nav
+        className="f3-mobile-comm-bar lg:hidden"
+        aria-label={isVi ? 'Thanh điều hướng Cộng đồng di động' : 'Mobile Community navigation'}
+      >
+        <button
+          type="button"
+          className={`f3-mobile-comm-btn ${navView === 'for-you' ? 'is-active' : ''}`}
+          onClick={() => setNavView('for-you')}
+          aria-label={isVi ? 'Bảng tin' : 'Feed'}
+        >
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M4 11l8-6.5 8 6.5V19a1 1 0 0 1-1 1h-4.5v-5h-5v5H5a1 1 0 0 1-1-1z" />
+          </svg>
+          <span>{isVi ? 'Bảng tin' : 'Feed'}</span>
+        </button>
+
+        <button
+          type="button"
+          className={`f3-mobile-comm-btn ${navView === 'search' ? 'is-active' : ''}`}
+          onClick={() => setNavView('search')}
+          aria-label={isVi ? 'Tìm kiếm' : 'Search'}
+        >
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+            <circle cx="11" cy="11" r="7" />
+            <path d="m20 20-3.5-3.5" />
+          </svg>
+          <span>{isVi ? 'Tìm' : 'Search'}</span>
+        </button>
+
+        <button
+          type="button"
+          className="f3-mobile-comm-btn is-create"
+          onClick={handleOpenComposer}
+          aria-label={isVi ? 'Đăng bài mới' : 'New thread'}
+        >
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round">
+            <path d="M12 5v14M5 12h14" />
+          </svg>
+        </button>
+
+        <button
+          type="button"
+          className={`f3-mobile-comm-btn ${navView === 'messages' ? 'is-active' : ''}`}
+          onClick={() => setNavView('messages')}
+          aria-label={isVi ? 'Tin nhắn' : 'Messages'}
+        >
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M22 2 11 13" />
+            <path d="m22 2-7 20-4-9-9-4 20-7Z" />
+          </svg>
+          <span>{isVi ? 'Tin nhắn' : 'DM'}</span>
+        </button>
+
+        <button
+          type="button"
+          className={`f3-mobile-comm-btn ${navView === 'profile' ? 'is-active' : ''}`}
+          onClick={() => {
+            if (!user) {
+              setAuthModalOpen(true);
+              return;
+            }
+            setNavView('profile');
+          }}
+          aria-label={isVi ? 'Hồ sơ' : 'Profile'}
+        >
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+            <circle cx="12" cy="8" r="4" />
+            <path d="M4 20c1.2-4 4.2-6 8-6s6.8 2 8 6" />
+          </svg>
+          <span>{isVi ? 'Hồ sơ' : 'Profile'}</span>
+        </button>
+      </nav>
     </section>
   );
 };

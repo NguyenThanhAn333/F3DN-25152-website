@@ -319,6 +319,254 @@ const FTC_PLAYBOOK: PlaybookItem[] = [
         '- **STEM Community (`#/community`) & Contact (`#contact`)**: Connect and collaborate via `f3dn43.25152@gmail.com`.',
     },
   },
+  {
+    id: 'pb-f3sim-tour-00d65244-overview',
+    category: 'team',
+    tags: [
+      'sim.25152.vn',
+      '00d65244',
+      '00D65244',
+      'FTCsim F3DN',
+      'F3Sim',
+      'BIOBUZZ',
+      'FIRST Canopy',
+      'Thang Nguyen',
+      'giai dau',
+      'tournament',
+      'Event Info',
+    ],
+    title: {
+      Vietnamese: 'Giải đấu FTCsim F3DN (Mã 00D65244) trên F3Sim 1.0 — Tổng quan & Các tab',
+      English: 'FTCsim F3DN Tournament (Code 00D65244) on F3Sim 1.0 — Overview & Tabs',
+    },
+    content: {
+      Vietnamese:
+        'Thông tin chi tiết giải đấu tại `https://sim.25152.vn/#giai/00d65244` (API: `/api/tour/00d65244`):\n' +
+        '- **Tên giải & Mã giải**: **FTCsim F3DN** · Event Code `00D65244` (`00d65244`).\n' +
+        '- **Nền tảng & Chủ đề**: **F3Sim 1.0** (`v1.0.0`, phát triển bởi `F3DN.43 · FTC #25152` dựa trên `UrSim` của `URAN92`, giấy phép MIT) · Sân đấu **FIRST Tech Challenge · BIOBUZZ** (`FIRST Canopy`).\n' +
+        '- **Người tổ chức (Host)**: **Thắng Nguyễn**.\n' +
+        '- **Lịch thi dự kiến**: Thứ 5, **26/11 · 16:10 – 23:00** (UTC: `2026-11-26T09:10:00Z` – `16:00:00Z`).\n' +
+        '- **Đăng ký & Thể thức**: Đủ **16/16 đội** (hạn đăng ký `25/11 23:59`) · **2 trận vòng loại mỗi đội** · **1 sân**.\n' +
+        '- **Luật trận khóa**: Theo **Game Manual BIOBUZZ** — AUTO 30 giây, chuyển tiếp 8 giây, TELEOP 2 phút, bật đủ lỗi và thẻ.\n' +
+        '- **Trạng thái giải**: **Đã hủy** (`cancelled`) — Hệ thống tự hủy lúc **04/12 07:48** với lý do *"Tự hủy: 7 ngày sau buổi thi cuối mà chưa xong"*.\n' +
+        '- **Trạng thái 5 tab trong giải**:\n' +
+        '  1. **Event Info**: Bảng thông tin giải, danh sách 16 đội đăng ký, lịch sử 31 sự kiện; 4 nút Event Results bị khóa do giải đã hủy.\n' +
+        '  2. **Rankings**: Có nút `Export CSV ↓`; hiển thị *"Chưa có lịch: người tổ chức chưa chốt danh sách."*.\n' +
+        '  3. **Qualifications**: Có ô tìm `Tên đội` + `Highlight`, `Filter`, `Reset`; hiển thị *"Chưa có lịch: người tổ chức chưa chốt danh sách."*.\n' +
+        '  4. **Playoffs**: Hiển thị *"Playoff bắt đầu khi vòng loại xong."*.\n' +
+        '  5. **Awards**: Hiển thị *"Giải chưa kết thúc."*.',
+      English:
+        'Complete details for `https://sim.25152.vn/#giai/00d65244` (API: `/api/tour/00d65244`):\n' +
+        '- **Event Name & Code**: **FTCsim F3DN** · Event Code `00D65244` (`00d65244`).\n' +
+        '- **Platform & Theme**: **F3Sim 1.0** (`v1.0.0`, built by `F3DN.43 · FTC #25152`, based on `UrSim` by `URAN92`, MIT License) · Field **FIRST Tech Challenge · BIOBUZZ** (`FIRST Canopy`).\n' +
+        '- **Host**: **Thắng Nguyễn**.\n' +
+        '- **Scheduled Session**: Thu **26/11 · 16:10 – 23:00** (UTC: `2026-11-26T09:10:00Z` – `16:00:00Z`).\n' +
+        '- **Registration & Format**: **16/16 teams** (deadline `25/11 23:59`) · **2 qualification matches per team** · **1 field**.\n' +
+        '- **Locked Rules**: **BIOBUZZ Game Manual** — 30s AUTO, 8s transition, 2:00 TELEOP, full fouls and cards enabled.\n' +
+        '- **Status**: **Cancelled** (`Đã hủy`) — Auto-cancelled by system at **04/12 07:48** (*"Auto-cancel: 7 days after last session without finishing"*).\n' +
+        '- **5 Event Tabs**: `Event Info` (metadata, 16 teams, 31 history entries; Event Results links disabled), `Rankings` (`Export CSV ↓`, no schedule finalized), `Qualifications` (team search/highlight/filter, no schedule finalized), `Playoffs` (waiting for quals), and `Awards` (event not finished).',
+    },
+  },
+  {
+    id: 'pb-f3sim-tour-00d65244-teams-history',
+    category: 'team',
+    tags: [
+      '00d65244',
+      '00D65244',
+      'FTCsim F3DN',
+      'danh sach doi',
+      'teams',
+      'F3DN.43',
+      'VuNQ',
+      'GiangNTH',
+      'AnNT',
+      'SARENE',
+      'NamCute',
+      'MinhPDN',
+      'OanhNTY',
+      'Bachtran',
+      'TnKhoi',
+      'CXDung',
+      'history',
+      'lich su',
+    ],
+    title: {
+      Vietnamese: 'Danh sách 16 đội đăng ký & Lịch sử giải FTCsim F3DN (00D65244)',
+      English: '16 Registered Teams & Event History of FTCsim F3DN (00D65244)',
+    },
+    content: {
+      Vietnamese:
+        'Danh sách đầy đủ **16/16 đội** đã đăng ký giải **FTCsim F3DN (`00D65244`)** trên `sim.25152.vn`:\n' +
+        '1. `#25152` **F3DN.43** (`25/11 22:24`) · 2. `#52125` **VuNQ** (`25/11 22:34`) · 3. `#12521` **Test** (`25/11 22:35`) · 4. `#12345` **GiangNTH** (`25/11 22:48`)\n' +
+        '5. `#32153` **AnNT** (`25/11 23:23`) · 6. `#23321` **Loc** (`26/11 07:05`) · 7. `#1624` **LongNT** (`26/11 07:09`) · 8. `#1036` **ThoVTA** (`26/11 07:24`)\n' +
+        '9. `#23119` **SARENE** (`26/11 07:35`) · 10. `#35125` **NamCute** (`26/11 07:43`) · 11. `#11242` **MinhPDN** (`26/11 08:10`) · 12. `#67676` **OanhNTY** (`26/11 09:12`)\n' +
+        '13. `#77898` **KH** (`26/11 10:09`) · 14. `#91121` **Bachtran** (`26/11 11:48`) · 15. `#64084` **TnKhoi** (`26/11 12:10`) · 16. `#19202` **CXDung** (`26/11 12:21`)\n\n' +
+        '**Mốc lịch sử nổi bật (31 bản ghi Event History)**:\n' +
+        '- `25/11 22:14`: **Thắng Nguyễn** tạo giải.\n' +
+        '- `25/11 22:17 – 22:24`: `F3DN.43` đăng ký, từng được host gỡ/rút bản ghi `F3DN,43` rồi đăng ký chuẩn `F3DN.43`.\n' +
+        '- `25/11 22:34 – 26/11 12:21`: 15 đội còn lại lần lượt đăng ký (một số đội đổi tên như `Nguyen` → `Test`, `Giang1` → `GiangNTH`, `100 con cá chép` → `AnNT`, `12345` → `Loc`).\n' +
+        '- `26/11 14:41`: **Thắng Nguyễn** chỉnh sửa các buổi thi (2 lần).\n' +
+        '- `04/12 07:48`: **Hệ thống** tự động hủy giải sau 7 ngày kể từ buổi thi cuối mà giải chưa hoàn tất.',
+      English:
+        'Full list of **16/16 teams** registered in **FTCsim F3DN (`00D65244`)** on `sim.25152.vn`:\n' +
+        '1. `#25152` **F3DN.43** (`25/11 22:24`) · 2. `#52125` **VuNQ** (`25/11 22:34`) · 3. `#12521` **Test** (`25/11 22:35`) · 4. `#12345` **GiangNTH** (`25/11 22:48`)\n' +
+        '5. `#32153` **AnNT** (`25/11 23:23`) · 6. `#23321` **Loc** (`26/11 07:05`) · 7. `#1624` **LongNT** (`26/11 07:09`) · 8. `#1036` **ThoVTA** (`26/11 07:24`)\n' +
+        '9. `#23119` **SARENE** (`26/11 07:35`) · 10. `#35125` **NamCute** (`26/11 07:43`) · 11. `#11242` **MinhPDN** (`26/11 08:10`) · 12. `#67676` **OanhNTY** (`26/11 09:12`)\n' +
+        '13. `#77898` **KH** (`26/11 10:09`) · 14. `#91121` **Bachtran** (`26/11 11:48`) · 15. `#64084` **TnKhoi** (`26/11 12:10`) · 16. `#19202` **CXDung** (`26/11 12:21`)\n\n' +
+        '**Key Event History Milestones (31 entries)**:\n' +
+        '- `25/11 22:14`: Created by **Thắng Nguyễn**.\n' +
+        '- `25/11 22:17 – 26/11 12:21`: All 16 teams registered (with renames such as `Nguyen` → `Test`, `100 con cá chép` → `AnNT`, `12345` → `Loc`).\n' +
+        '- `26/11 14:41`: Host **Thắng Nguyễn** updated match sessions.\n' +
+        '- `04/12 07:48`: System auto-cancelled the event (7 days after final session without completion).',
+    },
+  },
+  {
+    id: 'pb-f3sim-events-system',
+    category: 'rules',
+    tags: [
+      'F3Sim Events',
+      'sim.25152.vn',
+      'Asia Event 2026',
+      'F3 Event',
+      'King Cup 2026',
+      'FTCsim F3DN',
+      'TU10',
+      'Section 13',
+      'Table 13-2',
+      'RP',
+      'RS',
+      'Playoff',
+      'Double Elimination',
+    ],
+    title: {
+      Vietnamese: 'Hệ thống F3Sim Events & Thể thức giải đấu BIOBUZZ (Section 13)',
+      English: 'F3Sim Events System & BIOBUZZ Tournament Format (Section 13)',
+    },
+    content: {
+      Vietnamese:
+        '**F3Sim Events** trên `https://sim.25152.vn/` tổ chức giải đấu FTC online theo **Game Manual BIOBUZZ (TU10), Section 13**:\n' +
+        '- **Quy mô & Vòng loại**: 4–64 đội, thi đấu 2v2, mỗi đội 2–10 trận vòng loại trên 1–2 sân; xếp hạng theo **RP / RS** và hỗ trợ **Export CSV**.\n' +
+        '- **Liên minh & Playoff**: Thay vì chọn liên minh thủ công, hệ thống ghép cố định liên minh 2 đội theo thứ hạng (`#1` ghép `#2A`, v.v. theo **Table 13-2**) rồi đánh nhánh **Playoff Double-Elimination** (nhánh thắng – nhánh thua).\n' +
+        '- **Huy hiệu & Danh hiệu**: **Vô địch** (Champion), **Á quân** (Finalist) và **Hạng 1 vòng loại** (Qualification Rank 1).\n' +
+        '- **Các giải đấu trên F3Sim Events**:\n' +
+        '  - `Asia Event 2026` (`84821D1D`, `13/12`, Đang nhận đăng ký, `0/16`, Host: Vũ Nguyễn)\n' +
+        '  - `F3 Event` (`A878340B`, `13/12`, Đang nhận đăng ký, `0/16`, Host: Santo)\n' +
+        '  - `King Cup 2026` (`6C139049`, `28/11`, Đã kết thúc, `7/16`, Host: Santo)\n' +
+        '  - `FTCsim F3DN` (`00D65244`, `26/11`, Đã hủy, `16/16`, Host: Thắng Nguyễn)',
+      English:
+        '**F3Sim Events** on `https://sim.25152.vn/` runs online FTC tournaments under **BIOBUZZ Game Manual (TU10), Section 13**:\n' +
+        '- **Scale & Qualifications**: 4–64 teams, 2v2 matches, 2–10 qualification matches per team across 1–2 fields; ranked by **RP / RS** with **CSV export**.\n' +
+        '- **Alliances & Playoffs**: Fixed 2-team alliances paired by rank (`#1` with `#2A`, etc., per **Table 13-2**) competing in a **Double-Elimination** playoff bracket.\n' +
+        '- **Winner Badges**: Champion (`Vô địch`), Finalist (`Á quân`), and Qualification Rank 1 (`Hạng 1 vòng loại`).\n' +
+        '- **Listed Tournaments**: `Asia Event 2026` (`84821D1D`, Host Vũ Nguyễn), `F3 Event` (`A878340B`, Host Santo), `King Cup 2026` (`6C139049`, finished, 7/16, Host Santo), and `FTCsim F3DN` (`00D65244`, cancelled, 16/16, Host Thắng Nguyễn).',
+    },
+  },
+  {
+    id: 'pb-f3sim-biobuzz-rules-fouls',
+    category: 'rules',
+    tags: [
+      'BIOBUZZ',
+      'F3Sim',
+      'G402',
+      'G405',
+      'G408',
+      'G410',
+      'G417',
+      'G421',
+      'NECTAR',
+      'FLOWER',
+      'HIVE',
+      'POLLEN',
+      'MINOR FOUL',
+      'MAJOR FOUL',
+      'YELLOW CARD',
+      'RED CARD',
+      'luat',
+    ],
+    title: {
+      Vietnamese: 'Luật thi đấu, Lỗi & Thẻ phạt sân BIOBUZZ trên F3Sim 1.0',
+      English: 'BIOBUZZ Match Rules, Fouls & Cards on F3Sim 1.0',
+    },
+    content: {
+      Vietnamese:
+        'Trên **F3Sim 1.0** (`Cài đặt → Luật`), mỗi trận đấu **BIOBUZZ** (`Trận 2:30`) gồm **AUTO 30 giây**, **chuyển tiếp 8 giây** và **TELEOP 2 phút**.\n' +
+        '- **Điểm phạt & Thẻ**:\n' +
+        '  - `MINOR FOUL`: cộng **+5 điểm** cho đối thủ.\n' +
+        '  - `MAJOR FOUL`: cộng **+20 điểm** cho đối thủ.\n' +
+        '  - Nhận **YELLOW CARD thứ 2** → thành **RED CARD** (**0 điểm** trận đó).\n' +
+        '- **Các điều luật BIOBUZZ được mô phỏng tự động**:\n' +
+        '  - `G402`: Trong AUTO, không chạm bóng hoặc robot đối phương bên phần sân của họ → `MAJOR FOUL`.\n' +
+        '  - `G405`: Không bắn bóng ra ngoài sân (trừ cú bắn trượt mục tiêu) → `MAJOR FOUL` cho mỗi quả bóng.\n' +
+        '  - `G408`: Không giữ `NECTAR` của đối phương → `VERBAL WARNING`, tái phạm nhận `YELLOW CARD`.\n' +
+        '  - `G410`: Chỉ được đặt `NECTAR` vào `FLOWER` trong phút cuối trận → `MAJOR FOUL` cho mỗi `NECTAR`.\n' +
+        '  - `G417`: Không đâm mạnh vào khung `HIVE` → `VERBAL WARNING`, tái phạm `MAJOR FOUL` + `YELLOW CARD`.\n' +
+        '  - `G421`: Không ép/khóa (pin/trap) robot đối phương quá 3 giây → `MAJOR FOUL`, cộng thêm lỗi mỗi 3 giây tiếp theo.\n' +
+        '- **Tùy chọn luật/vật lý khi luyện tập**: Bật/tắt `Lỗi`, `Nhắc nhở và thẻ`, `Pin` (hao pin thực tế) và `Vừa chạy vừa bắn` (turret tự ngắm). Trong giải đấu chính thức, luật BIOBUZZ bị khóa đầy đủ.',
+      English:
+        'In **F3Sim 1.0** (`Settings → Rules`), a **BIOBUZZ** match (`2:30`) consists of **30s AUTO**, **8s transition**, and **2:00 TELEOP**.\n' +
+        '- **Penalties & Cards**: `MINOR FOUL` = **+5 pts** to opponent; `MAJOR FOUL` = **+20 pts** to opponent; 2nd `YELLOW CARD` = `RED CARD` (**0 pts** for that match).\n' +
+        '- **Enforced BIOBUZZ Rules**:\n' +
+        '  - `G402`: No contacting opponent balls/robots in their half during AUTO → `MAJOR FOUL`.\n' +
+        '  - `G405`: Do not shoot balls out of the field (missed shots excluded) → `MAJOR FOUL` per ball.\n' +
+        '  - `G408`: Do not hold opponent `NECTAR` → `VERBAL WARNING`, then `YELLOW CARD`.\n' +
+        '  - `G410`: Only place `NECTAR` into `FLOWER` during the final minute → `MAJOR FOUL` per `NECTAR`.\n' +
+        '  - `G417`: Do not ram the `HIVE` frame → `VERBAL WARNING`, then `MAJOR FOUL` + `YELLOW CARD`.\n' +
+        '  - `G421`: Do not pin/trap an opponent for >3 seconds → `MAJOR FOUL`, plus another foul every 3s.\n' +
+        '- **Practice Toggles**: Fouls, Warnings & Cards, Battery drain, and Shoot-while-moving auto-aim turret (locked to full BIOBUZZ rules in official tournaments).',
+    },
+  },
+  {
+    id: 'pb-f3sim-platform-robots-controls',
+    category: 'hardware',
+    tags: [
+      'F3Sim',
+      'sim.25152.vn',
+      'UrSim',
+      'URAN V2',
+      'Bumble V',
+      'Silver Bullet Blaster',
+      'Sirius Shadow',
+      'Ri3D',
+      'Mechatronics',
+      'DHB',
+      'Flower Mode',
+      'Auto Lab',
+      'Xuong robot',
+      'Chien thuat',
+      'dieu khien',
+      'controls',
+      'gamepad',
+      'WASD',
+    ],
+    title: {
+      Vietnamese: 'Tính năng nền tảng F3Sim 1.0, Danh sách Robot & Phím điều khiển',
+      English: 'F3Sim 1.0 Platform Features, Robots & Controls',
+    },
+    content: {
+      Vietnamese:
+        '**F3Sim 1.0** (`https://sim.25152.vn/`) là nền tảng mô phỏng FTC toàn diện do **F3DN.43 · FTC #25152** phát triển (dựa trên `UrSim` của `URAN92`):\n' +
+        '- **Các phân hệ chính**: `Chơi` (1v1, 2v2, Luyện tập, đấu AI Dễ/Vừa/Khó), `Online` (phòng đấu qua mạng), `Giải đấu` (F3Sim Events), `Xưởng robot` (lắp khối hoặc mô hình 3D), `Chiến thuật` (sa bàn vẽ chiến thuật & scout), `Học` (Lập trình, Linh kiện, CAD Onshape, In 3D), `Auto Lab` (viết code autonomous của đội), `Góc giải trí`, `Kỷ lục`, `Bạn bè`, hỗ trợ song ngữ Việt/Anh.\n' +
+        '- **Danh sách Robot mẫu**: **URAN V2** (`URAN92 · #25300 · 518 RPM · mecanum 82 mm`, nặng 9 kg, tốc độ 2.2 m/s, turret ±200°, bắn 4 bóng/0.2s, hút `POLLEN` + `Flower Mode`), **Bumble V**, **Silver Bullet Blaster**, **Sirius Shadow**, **Ri3D**, **Mechatronics**, **DHB**, và **`+ Robot của bạn`**.\n' +
+        '- **Tùy chọn trận đấu**: Chế độ `Trận 2:30` / `Luyện tập`, liên minh `Đỏ`/`Xanh`, Auto (`Người lái`/`Đứng yên`/`Chạy tự động`), Camera (`Góc người lái`/`Góc khán giả`/`Theo robot`), kiểu lái `Field-centric`/`Robot-centric`, hỗ trợ 2 tay cầm hoặc Driver + Operator chuẩn FTC.\n' +
+        '- **Phím điều khiển mặc định (Tay cầm / Bàn phím)**:\n' +
+        '  - Di chuyển (Tiến/Lùi/Ngang): `Left Stick` / `W`, `S`, `A`, `D` · Xoay: `Right Stick` / `Q`, `E`\n' +
+        '  - Hút bóng (giữ): `L1` / `F` · Nhả bóng (giữ): `↓` / `K` · Đẩy bóng lên nòng (giữ): `R1` / `Space`\n' +
+        '  - Bật / Tắt súng bắn: `L2` / `Z` và `R2` / `V`\n' +
+        '  - Bật `Flower Mode` (lấy `POLLEN` từ đế `FLOWER`) / Tắt (nâng tay): `✕` / `X` và `△` / `Y`\n' +
+        '  - Chuyển `Field-centric ↔ Robot-centric`: `Share` / `Tab` · Reset góc IMU: `Options` / `Enter`\n' +
+        '  - Zoom camera theo robot: `R3` / `C` · Tạm dừng: `PS` / `Esc` · Chơi lại: `R`',
+      English:
+        '**F3Sim 1.0** (`https://sim.25152.vn/`) is an all-in-one browser FTC simulator by **F3DN.43 · FTC #25152** (based on `UrSim` by `URAN92`):\n' +
+        '- **Modules**: `Play` (AI/local 1v1, 2v2, Practice), `Online` rooms, `Tournaments` (F3Sim Events), `Robot Workshop` (block/3D builder), `Strategy` (tactical whiteboard & scouting), `Learn` (Programming, Parts, Onshape CAD, 3D Printing), `Auto Lab` (autonomous code), `Fun Corner`, `Records`, `Friends`, bilingual VN/EN.\n' +
+        '- **Robots**: **URAN V2** (`URAN92 · #25300 · 518 RPM · 82mm mecanum`, 9 kg, 2.2 m/s, ±200° turret, 4 balls/0.2s, `POLLEN` intake + `Flower Mode`), **Bumble V**, **Silver Bullet Blaster**, **Sirius Shadow**, **Ri3D**, **Mechatronics**, **DHB**, plus **`+ Your Robot`**.\n' +
+        '- **Default Controls (Gamepad / Keyboard)**:\n' +
+        '  - Drive / Strafe: `Left Stick` / `W, S, A, D` · Rotate: `Right Stick` / `Q, E`\n' +
+        '  - Intake (hold): `L1` / `F` · Outtake (hold): `↓` / `K` · Feed shooter (hold): `R1` / `Space`\n' +
+        '  - Shooter On / Off: `L2` / `Z` and `R2` / `V`\n' +
+        '  - Flower Mode On / Off (lift arm): `✕` / `X` and `△` / `Y`\n' +
+        '  - Toggle Field/Robot-centric: `Share` / `Tab` · Reset IMU: `Options` / `Enter` · Zoom: `R3` / `C` · Pause: `PS` / `Esc` · Restart: `R`',
+    },
+  },
 ];
 
 const STOP_WORDS = new Set([
@@ -520,8 +768,8 @@ export function generateOfflineFtcAnswer(
 
   if (matches.length === 0 || matches[0].score < 2.2) {
     return isVi
-      ? 'Mình chưa rõ ý câu hỏi này lắm. Bạn hãy hỏi cụ thể hơn về các chủ đề FTC như `luật kiểm định`, `Mecanum`, `PIDF`, `Linear Slides`, `Pedro Pathing`, `AprilTags`, `Inspire Award`, `INTO THE DEEP / DECODE`, hoặc về đội `F3DN #25152` nhé!'
-      : 'Could you share a bit more detail? Feel free to ask about FTC topics like `Robot Inspection`, `Mecanum`, `PIDF`, `Linear Slides`, `Pedro Pathing`, `AprilTags`, `Inspire Award`, `INTO THE DEEP / DECODE`, or `Team F3DN #25152`!';
+      ? 'Mình chưa rõ ý câu hỏi này lắm. Bạn hãy hỏi cụ thể hơn về các chủ đề FTC như `luật kiểm định`, `Mecanum`, `PIDF`, `Linear Slides`, `Pedro Pathing`, `AprilTags`, `Inspire Award`, `F3Sim 1.0`, `BIOBUZZ`, giải `FTCsim F3DN (00D65244)`, hoặc về đội `F3DN #25152` nhé!'
+      : 'Could you share a bit more detail? Feel free to ask about FTC topics like `Robot Inspection`, `Mecanum`, `PIDF`, `Linear Slides`, `Pedro Pathing`, `AprilTags`, `Inspire Award`, `F3Sim 1.0`, `BIOBUZZ`, tournament `FTCsim F3DN (00D65244)`, or `Team F3DN #25152`!';
   }
 
   const top = matches[0];

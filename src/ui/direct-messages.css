@@ -115,10 +115,27 @@
 }
 
 @media (max-width: 767px) {
+  .f3-dm-shell {
+    height: calc(100dvh - 210px);
+    min-height: 420px;
+    border-radius: 18px;
+  }
   .f3-dm-shell.has-active .f3-dm-inbox {
     display: none;
   }
   .f3-dm-shell:not(.has-active) .f3-dm-pane {
+    display: none;
+  }
+  .f3-dm-ic-btn {
+    width: 28px;
+    height: 28px;
+  }
+  .f3-dm-picker {
+    left: 6px;
+    right: 6px;
+    max-width: none;
+  }
+  .f3-dm-h-grip {
     display: none;
   }
 }

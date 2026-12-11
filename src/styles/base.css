@@ -4544,3 +4544,138 @@ html[data-theme='light'] .f3-u439-bar {
     animation: none;
   }
 }
+
+/* ============================================================================
+   MOBILE-FIRST PHONE POLISH (<= 640px)
+   ============================================================================ */
+@media (max-width: 640px) {
+  :root {
+    --nav-h: 62px;
+  }
+
+  html,
+  body {
+    overflow-x: clip;
+  }
+
+  .f3-container {
+    padding-inline: 14px;
+  }
+
+  .f3-stage-panel {
+    padding: 20px 15px;
+    border-radius: 22px;
+  }
+
+  .f3-stage-pill {
+    padding: 16px 14px;
+    border-radius: 20px;
+  }
+
+  /* Compact Bottom Floating Dock for 7 tabs on 360px–430px phones */
+  .f3-u041 {
+    bottom: calc(10px + env(safe-area-inset-bottom));
+    width: calc(100vw - 14px);
+    height: 64px;
+  }
+
+  .f3-u041-shadow,
+  .f3-u041-bar {
+    border-radius: 22px;
+  }
+
+  .f3-u041-bar {
+    -webkit-mask: radial-gradient(circle 30px at var(--x) -4px, transparent 96%, #000 100%);
+    mask: radial-gradient(circle 30px at var(--x) -4px, transparent 96%, #000 100%);
+  }
+
+  .f3-u041-bub {
+    top: -26px;
+    width: 46px;
+    height: 46px;
+    margin-left: -23px;
+  }
+
+  .f3-u041-ic {
+    top: 19px;
+    width: 19px;
+    height: 19px;
+    margin-left: -9.5px;
+  }
+
+  .f3-u041-tab[aria-selected='true'] .f3-u041-ic {
+    transform: translateY(-31px);
+  }
+
+  .f3-u041-lab {
+    bottom: 7px;
+    font-size: 9px;
+    letter-spacing: -0.02em;
+  }
+
+  /* Compact Hero typography on small phones */
+  .f3-hero-serif {
+    font-size: clamp(42px, 13vw, 68px);
+  }
+
+  /* Native-feel Mobile Bottom Tab Bar for CommunityPage */
+  .f3-mobile-comm-bar {
+    position: fixed;
+    left: 10px;
+    right: 10px;
+    bottom: calc(10px + env(safe-area-inset-bottom));
+    z-index: 60;
+    height: 60px;
+    padding: 0 8px;
+    border-radius: 22px;
+    background: color-mix(in srgb, var(--bg-raised) 92%, transparent);
+    -webkit-backdrop-filter: blur(16px) saturate(1.2);
+    backdrop-filter: blur(16px) saturate(1.2);
+    border: 1px solid var(--line-strong);
+    box-shadow: 0 18px 40px -16px rgba(0, 0, 0, 0.65);
+    display: grid;
+    grid-template-columns: repeat(5, 1fr);
+    align-items: center;
+  }
+
+  .f3-mobile-comm-btn {
+    height: 48px;
+    border: 0;
+    background: transparent;
+    color: var(--fg-faint);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+    font-size: 10px;
+    font-weight: 650;
+    cursor: pointer;
+    border-radius: 14px;
+    transition: color 0.18s, transform 0.18s;
+  }
+
+  .f3-mobile-comm-btn:active {
+    transform: scale(0.92);
+  }
+
+  .f3-mobile-comm-btn.is-active {
+    color: var(--fg);
+  }
+
+  .f3-mobile-comm-btn.is-create {
+    background: var(--fg);
+    color: var(--bg);
+    height: 40px;
+    width: 46px;
+    margin: 0 auto;
+    border-radius: 14px;
+  }
+}
+
+@media (max-width: 420px) {
+  .f3-header .f3-container {
+    gap: 6px;
+    padding-inline: 10px;
+  }
+}

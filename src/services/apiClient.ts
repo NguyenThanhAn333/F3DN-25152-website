@@ -370,6 +370,40 @@ export const apiClient = {
     requestJson<{ ok: boolean; id: string }>(`/api/owner/chat/${encodeURIComponent(id)}`, {
       method: 'DELETE',
     }),
+
+  // Real WebAuthn Passkey APIs
+  listPasskeys: () =>
+    requestJson<{
+      passkeys: Array<{ id: string; deviceName: string; createdAt: string }>;
+    }>('/api/auth/passkey/list'),
+  deletePasskey: (id: string) =>
+    requestJson<{ ok: boolean; user: CommunityUser }>(`/api/auth/passkey/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    }),
+  getPasskeyRegisterOptions: () =>
+    requestJson<{ options: unknown }>('/api/auth/passkey/register/options', {
+      method: 'POST',
+      body: JSON.stringify({}),
+    }),
+  verifyPasskeyRegister: (response: unknown, deviceName: string) =>
+    requestJson<{
+      ok: boolean;
+      user: CommunityUser;
+      passkey: { id: string; deviceName: string; createdAt: string };
+    }>('/api/auth/passkey/register/verify', {
+      method: 'POST',
+      body: JSON.stringify({ response, deviceName }),
+    }),
+  getPasskeyLoginOptions: (identifier?: string) =>
+    requestJson<{ options: unknown }>('/api/auth/passkey/login/options', {
+      method: 'POST',
+      body: JSON.stringify({ identifier: identifier || '' }),
+    }),
+  verifyPasskeyLogin: (response: unknown) =>
+    requestJson<{ ok: boolean; user: CommunityUser }>('/api/auth/passkey/login/verify', {
+      method: 'POST',
+      body: JSON.stringify({ response }),
+    }),
 };
 
 export interface OwnerOverviewResponse {

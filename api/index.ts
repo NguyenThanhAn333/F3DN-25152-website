@@ -1,11 +1,23 @@
 import crypto from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import {
+  generateAuthenticationOptions,
+  generateRegistrationOptions,
+  verifyAuthenticationResponse,
+  verifyRegistrationResponse,
+  type AuthenticationResponseJSON,
+  type AuthenticatorTransport,
+  type RegistrationResponseJSON,
+} from '@simplewebauthn/server';
+import {
   buildClearSessionCookieHeader,
+  buildClearWebAuthnChallengeCookie,
   buildSessionCookieHeader,
+  buildWebAuthnChallengeCookie,
   createSessionToken,
   getSessionFromRequest,
   hashPassword,
+  readWebAuthnChallenge,
   toPublicUser,
   verifyPassword,
 } from './_lib/auth.js';
@@ -722,7 +734,242 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
     const googleEnabled = Boolean(
       process.env.GOOGLE_CLIENT_ID?.trim() && process.env.GOOGLE_CLIENT_SECRET?.trim()
     );
-    return sendJson(res, 200, { google: googleEnabled });
+    return sendJson(res, 200, { google: googleEnabled, passkey: true });
+  }
+
+  // ---------------------------------------------------------------------------
+  // 2a. WebAuthn Passkeys (Register & Sign-In via Face ID / Touch ID / Windows Hello)
+  // ---------------------------------------------------------------------------
+  if (path.startsWith('/api/auth/passkey/')) {
+    const protoHeader = req.headers['x-forwarded-proto'];
+    const proto = typeof protoHeader === 'string' && protoHeader ? protoHeader.split(',')[0].trim() : 'http';
+    const hostHeader = req.headers['x-forwarded-host'] || req.headers.host || 'localhost:5173';
+    const host = (Array.isArray(hostHeader) ? hostHeader[0] : hostHeader).split(',')[0].trim();
+    const expectedOrigin = `${proto}://${host}`;
+    const rpID = host.replace(/:\d+$/, '');
+    const rpName = 'F3DN · FTC #25152';
+
+    if (path === '/api/auth/passkey/list' && method === 'GET') {
+      if (!session) return sendJson(res, 401, { error: 'Vui lòng đăng nhập.' });
+      const db = await readDb();
+      const user = db.users.find((u) => u.id === session.id);
+      if (!user) return sendJson(res, 404, { error: 'Không tìm thấy tài khoản.' });
+      return sendJson(res, 200, {
+        passkeys: (user.passkeys || []).map((pk) => ({
+          id: pk.id,
+          deviceName: pk.deviceName,
+          createdAt: pk.createdAt,
+        })),
+      });
+    }
+
+    const delPkMatch = path.match(/^\/api\/auth\/passkey\/([^/]+)$/);
+    if (delPkMatch && method === 'DELETE') {
+      if (!session) return sendJson(res, 401, { error: 'Vui lòng đăng nhập.' });
+      const pkId = decodeURIComponent(delPkMatch[1]);
+      const updated = await mutateDb<DbUser | null>((db) => {
+        const user = db.users.find((u) => u.id === session.id);
+        if (!user || !user.passkeys) return null;
+        const idx = user.passkeys.findIndex((p) => p.id === pkId);
+        if (idx === -1) return null;
+        user.passkeys.splice(idx, 1);
+        user.updatedAt = new Date().toISOString();
+        return user;
+      });
+      if (!updated) return sendJson(res, 404, { error: 'Không tìm thấy Passkey.' });
+      return sendJson(res, 200, { ok: true, user: toPublicUser(updated) });
+    }
+
+    if (path === '/api/auth/passkey/register/options' && method === 'POST') {
+      if (!session) return sendJson(res, 401, { error: 'Vui lòng đăng nhập trước khi thêm Passkey.' });
+      const db = await readDb();
+      const user = db.users.find((u) => u.id === session.id);
+      if (!user) return sendJson(res, 404, { error: 'Không tìm thấy tài khoản.' });
+
+      const options = await generateRegistrationOptions({
+        rpName,
+        rpID,
+        userName: user.email || user.username,
+        userDisplayName: user.displayName || user.username,
+        attestationType: 'none',
+        excludeCredentials: (user.passkeys || []).map((pk) => ({
+          id: pk.id,
+          transports: pk.transports as AuthenticatorTransport[] | undefined,
+        })),
+        authenticatorSelection: {
+          residentKey: 'preferred',
+          userVerification: 'preferred',
+        },
+      });
+
+      res.setHeader('Set-Cookie', buildWebAuthnChallengeCookie(options.challenge, user.id));
+      return sendJson(res, 200, { options });
+    }
+
+    if (path === '/api/auth/passkey/register/verify' && method === 'POST') {
+      if (!session) return sendJson(res, 401, { error: 'Vui lòng đăng nhập.' });
+      const ch = readWebAuthnChallenge(req);
+      if (!ch || ch.userId !== session.id) {
+        return sendJson(res, 400, { error: 'Phiên tạo Passkey đã hết hạn, vui lòng thử lại.' });
+      }
+      const body = await parseBodyOrError(req, res);
+      if (!body || !body.response) return sendJson(res, 400, { error: 'Thiếu dữ liệu xác thực Passkey.' });
+
+      try {
+        const verification = await verifyRegistrationResponse({
+          response: body.response as RegistrationResponseJSON,
+          expectedChallenge: ch.challenge,
+          expectedOrigin,
+          expectedRPID: rpID,
+          requireUserVerification: false,
+        });
+
+        if (!verification.verified || !verification.registrationInfo) {
+          return sendJson(res, 400, { error: 'Không thể xác minh Passkey từ thiết bị.' });
+        }
+
+        const { credential } = verification.registrationInfo;
+        const deviceName =
+          sanitizeString(body.deviceName, 60) || 'Passkey thiết bị này';
+        const now = new Date().toISOString();
+
+        const updatedUser = await mutateDb<DbUser | null>((db) => {
+          const user = db.users.find((u) => u.id === session.id);
+          if (!user) return null;
+          user.passkeys = user.passkeys || [];
+          const exists = user.passkeys.some((p) => p.id === credential.id);
+          if (!exists) {
+            user.passkeys.push({
+              id: credential.id,
+              publicKey: Buffer.from(credential.publicKey).toString('base64url'),
+              counter: credential.counter,
+              transports: credential.transports,
+              deviceName,
+              createdAt: now,
+            });
+          }
+          user.updatedAt = now;
+          return user;
+        });
+
+        if (!updatedUser) return sendJson(res, 404, { error: 'Không tìm thấy tài khoản.' });
+        res.setHeader('Set-Cookie', buildClearWebAuthnChallengeCookie());
+        return sendJson(res, 200, {
+          ok: true,
+          user: toPublicUser(updatedUser),
+          passkey: { id: credential.id, deviceName, createdAt: now },
+        });
+      } catch (err) {
+        return sendJson(res, 400, {
+          error: err instanceof Error ? err.message : 'Xác minh Passkey thất bại.',
+        });
+      }
+    }
+
+    if (path === '/api/auth/passkey/login/options' && method === 'POST') {
+      const body = (await parseBodyOrError(req, res)) || {};
+      const identifier = sanitizeString(body.identifier, 120).trim().toLowerCase();
+      const db = await readDb();
+
+      let allowCredentials: Array<{ id: string; transports?: AuthenticatorTransport[] }> | undefined;
+      if (identifier) {
+        const cleanHandle = identifier.replace(/^@/, '');
+        const matched = db.users.find(
+          (u) => u.email.toLowerCase() === identifier || u.username.toLowerCase() === cleanHandle
+        );
+        if (matched && matched.passkeys && matched.passkeys.length > 0) {
+          allowCredentials = matched.passkeys.map((pk) => ({
+            id: pk.id,
+            transports: pk.transports as AuthenticatorTransport[] | undefined,
+          }));
+        }
+      }
+
+      const options = await generateAuthenticationOptions({
+        rpID,
+        userVerification: 'preferred',
+        ...(allowCredentials ? { allowCredentials } : {}),
+      });
+
+      res.setHeader('Set-Cookie', buildWebAuthnChallengeCookie(options.challenge));
+      return sendJson(res, 200, { options });
+    }
+
+    if (path === '/api/auth/passkey/login/verify' && method === 'POST') {
+      const ch = readWebAuthnChallenge(req);
+      if (!ch) {
+        return sendJson(res, 400, { error: 'Phiên đăng nhập Passkey đã hết hạn, vui lòng thử lại.' });
+      }
+      const body = await parseBodyOrError(req, res);
+      if (!body || !body.response) return sendJson(res, 400, { error: 'Thiếu dữ liệu Passkey.' });
+
+      const authResponse = body.response as AuthenticationResponseJSON;
+      const db = await readDb();
+      let matchedUser: DbUser | undefined;
+      let matchedPkIdx = -1;
+
+      for (const u of db.users) {
+        const idx = (u.passkeys || []).findIndex((pk) => pk.id === authResponse.id);
+        if (idx >= 0) {
+          matchedUser = u;
+          matchedPkIdx = idx;
+          break;
+        }
+      }
+
+      if (!matchedUser || matchedPkIdx === -1 || !matchedUser.passkeys) {
+        return sendJson(res, 404, {
+          error: 'Không tìm thấy Passkey này trên hệ thống. Hãy đăng nhập bằng Email/Google rồi thêm Passkey trước.',
+        });
+      }
+
+      const storedPk = matchedUser.passkeys[matchedPkIdx];
+      try {
+        const verification = await verifyAuthenticationResponse({
+          response: authResponse,
+          expectedChallenge: ch.challenge,
+          expectedOrigin,
+          expectedRPID: rpID,
+          credential: {
+            id: storedPk.id,
+            publicKey: new Uint8Array(Buffer.from(storedPk.publicKey, 'base64url')),
+            counter: storedPk.counter,
+            transports: storedPk.transports as AuthenticatorTransport[] | undefined,
+          },
+          requireUserVerification: false,
+        });
+
+        if (!verification.verified) {
+          return sendJson(res, 401, { error: 'Xác thực Passkey không hợp lệ.' });
+        }
+
+        const updatedUser = await mutateDb<DbUser | null>((mutDb) => {
+          const u = mutDb.users.find((x) => x.id === matchedUser!.id);
+          if (!u || !u.passkeys) return null;
+          const pk = u.passkeys.find((p) => p.id === storedPk.id);
+          if (pk) pk.counter = verification.authenticationInfo.newCounter;
+          u.uid = resolveUidForUser(mutDb, u.email, u.uid);
+          if (isAdminIdentity(u.email, u.username)) u.role = 'admin';
+          u.updatedAt = new Date().toISOString();
+          return u;
+        });
+
+        if (!updatedUser) return sendJson(res, 500, { error: 'Lỗi cập nhật phiên đăng nhập.' });
+        const publicUser = toPublicUser(updatedUser);
+        const sessionToken = createSessionToken(publicUser);
+        res.setHeader('Set-Cookie', [
+          buildClearWebAuthnChallengeCookie(),
+          buildSessionCookieHeader(sessionToken),
+        ]);
+        return sendJson(res, 200, { ok: true, user: publicUser });
+      } catch (err) {
+        return sendJson(res, 401, {
+          error: err instanceof Error ? err.message : 'Xác thực Passkey thất bại.',
+        });
+      }
+    }
+
+    return sendJson(res, 404, { error: 'Passkey endpoint not found.' });
   }
 
   if (path === '/api/auth/google' && method === 'GET') {

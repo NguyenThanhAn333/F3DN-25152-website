@@ -4,7 +4,9 @@ import { parseCookies } from './http.js';
 import type { DbUser, PublicUser } from './types.js';
 
 export const SESSION_COOKIE = 'f3dn_session';
+export const WEBAUTHN_CHALLENGE_COOKIE = 'f3dn_webauthn_ch';
 const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000; // 30 days
+const CHALLENGE_TTL_MS = 5 * 60 * 1000; // 5 minutes
 const SECRET = process.env.SESSION_SECRET || 'f3dn-25152-dev-hmac-secret-change-in-prod';
 
 interface SessionPayload {
@@ -83,6 +85,43 @@ export function buildClearSessionCookieHeader(): string {
   return `${SESSION_COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0${secure}`;
 }
 
+export function buildWebAuthnChallengeCookie(challenge: string, userId?: string): string {
+  const payload = Buffer.from(
+    JSON.stringify({ challenge, userId: userId || '', exp: Date.now() + CHALLENGE_TTL_MS })
+  ).toString('base64url');
+  const token = `${payload}.${signPayload(payload)}`;
+  const secure = process.env.NODE_ENV === 'production' || process.env.VERCEL === '1' ? '; Secure' : '';
+  return `${WEBAUTHN_CHALLENGE_COOKIE}=${encodeURIComponent(token)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=300${secure}`;
+}
+
+export function buildClearWebAuthnChallengeCookie(): string {
+  const secure = process.env.NODE_ENV === 'production' || process.env.VERCEL === '1' ? '; Secure' : '';
+  return `${WEBAUTHN_CHALLENGE_COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0${secure}`;
+}
+
+export function readWebAuthnChallenge(req: IncomingMessage): { challenge: string; userId?: string } | null {
+  const cookies = parseCookies(req.headers.cookie);
+  const token = cookies[WEBAUTHN_CHALLENGE_COOKIE];
+  if (!token || !token.includes('.')) return null;
+  const dotIdx = token.indexOf('.');
+  const payload = token.slice(0, dotIdx);
+  const sig = token.slice(dotIdx + 1);
+  const expected = signPayload(payload);
+  if (!payload || !sig || sig.length !== expected.length) return null;
+  if (!crypto.timingSafeEqual(Buffer.from(sig), Buffer.from(expected))) return null;
+  try {
+    const parsed = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8')) as {
+      challenge?: string;
+      userId?: string;
+      exp?: number;
+    };
+    if (!parsed.challenge || (typeof parsed.exp === 'number' && Date.now() > parsed.exp)) return null;
+    return { challenge: parsed.challenge, userId: parsed.userId || undefined };
+  } catch {
+    return null;
+  }
+}
+
 const OWNER_EMAIL_SET = new Set([
   'vunguyen4490@gmail.com',
   'lebathiennhan2010@gmail.com',
@@ -102,6 +141,7 @@ export function toPublicUser(user: DbUser): PublicUser {
     avatarUrl: user.avatarUrl,
     role: isOwner || isCommunityRootAdmin ? 'admin' : user.role,
     isOwner,
+    passkeysCount: (user.passkeys || []).length,
     bio: user.bio,
     usernameChangedAt: user.usernameChangedAt,
     displayNameChangedAt: user.displayNameChangedAt,

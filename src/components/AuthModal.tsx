@@ -704,10 +704,24 @@ export const AuthModal: React.FC = () => {
             <PasskeySheet
               open={passkeyOpen}
               isVi={isVi}
+              identifier={email}
               onCancel={() => setPasskeyOpen(false)}
-              onConfirmed={() => {
+              onConfirmed={(loggedInUser) => {
                 setPasskeyOpen(false);
-                window.location.href = '/api/auth/google';
+                try {
+                  window.localStorage.setItem('f3dn_user_v2', JSON.stringify(loggedInUser));
+                } catch {
+                  // ignore
+                }
+                pushToast({
+                  type: 'success',
+                  title: isVi
+                    ? `Xin chào, ${loggedInUser.displayName}!`
+                    : `Welcome back, ${loggedInUser.displayName}!`,
+                  message: isVi ? 'Đã đăng nhập bằng Passkey.' : 'Signed in with Passkey.',
+                });
+                closeModal();
+                window.location.reload();
               }}
             />
 

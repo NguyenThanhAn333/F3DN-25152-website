@@ -1,3 +1,12 @@
+export interface StoredPasskey {
+  id: string;
+  publicKey: string;
+  counter: number;
+  transports?: string[];
+  deviceName: string;
+  createdAt: string;
+}
+
 export interface DbUser {
   id: string;
   uid: string;
@@ -10,6 +19,7 @@ export interface DbUser {
   bio: string;
   passwordHash: string;
   passwordSalt: string;
+  passkeys?: StoredPasskey[];
   followedHandles: string[];
   usernameChangedAt?: string;
   displayNameChangedAt?: string;
@@ -34,6 +44,7 @@ export interface PublicUser {
   avatarUrl?: string;
   role: 'member' | 'guest' | 'admin';
   isOwner?: boolean;
+  passkeysCount?: number;
   bio?: string;
   usernameChangedAt?: string;
   displayNameChangedAt?: string;

@@ -1,5 +1,10 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import {
+  browserSupportsWebAuthn,
+  startRegistration,
+  type PublicKeyCredentialCreationOptionsJSON,
+} from '@simplewebauthn/browser';
 import { ASSET_BASE } from '../data/content';
 import { ApiError, apiClient } from '../services/apiClient';
 import { useAppStore } from '../store/appStore';
@@ -39,6 +44,8 @@ export const AppNavbar: React.FC = () => {
   const [showPw, setShowPw] = useState(false);
   const [pwError, setPwError] = useState('');
   const [pwSaving, setPwSaving] = useState(false);
+  const [passkeys, setPasskeys] = useState<Array<{ id: string; deviceName: string; createdAt: string }>>([]);
+  const [passkeyBusy, setPasskeyBusy] = useState(false);
   const [openHelpIdx, setOpenHelpIdx] = useState<number | null>(0);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsName, setSettingsName] = useState('');
@@ -56,6 +63,85 @@ export const AppNavbar: React.FC = () => {
   const accountItemRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const progressBarRef = useRef<HTMLSpanElement>(null);
   const isVi = lang === 'Vietnamese';
+
+  useEffect(() => {
+    if (!helpOpen || helpTab !== 'security' || !user) return undefined;
+    let active = true;
+    apiClient
+      .listPasskeys()
+      .then((res) => {
+        if (active) setPasskeys(res.passkeys || []);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [helpOpen, helpTab, user]);
+
+  const handleAddPasskey = async () => {
+    if (!browserSupportsWebAuthn()) {
+      pushToast({
+        type: 'warning',
+        title: isVi ? 'Trình duyệt chưa hỗ trợ Passkey' : 'Browser does not support Passkeys',
+      });
+      return;
+    }
+    setPasskeyBusy(true);
+    try {
+      const { options } = await apiClient.getPasskeyRegisterOptions();
+      const attestation = await startRegistration({
+        optionsJSON: options as PublicKeyCredentialCreationOptionsJSON,
+      });
+      const ua = navigator.userAgent || '';
+      const deviceName = /iPhone|iPad/i.test(ua)
+        ? 'iPhone / iPad Passkey'
+        : /Android/i.test(ua)
+          ? 'Android Passkey'
+          : /Mac/i.test(ua)
+            ? 'Mac Touch ID'
+            : /Windows/i.test(ua)
+              ? 'Windows Hello'
+              : 'Passkey thiết bị này';
+      const res = await apiClient.verifyPasskeyRegister(attestation, deviceName);
+      setPasskeys((prev) => [...prev, res.passkey]);
+      pushToast({
+        type: 'success',
+        title: isVi ? 'Đã thêm Passkey thành công!' : 'Passkey added!',
+        message: isVi
+          ? 'Lần sau bạn có thể đăng nhập nhanh bằng vân tay / Face ID / Windows Hello.'
+          : 'You can now sign in with biometrics on this device.',
+      });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : '';
+      if (!/NotAllowedError|AbortError/i.test(msg)) {
+        pushToast({
+          type: 'error',
+          title: msg || (isVi ? 'Không thể thêm Passkey' : 'Failed to add Passkey'),
+        });
+      }
+    } finally {
+      setPasskeyBusy(false);
+    }
+  };
+
+  const handleRemovePasskey = async (id: string) => {
+    setPasskeyBusy(true);
+    try {
+      await apiClient.deletePasskey(id);
+      setPasskeys((prev) => prev.filter((p) => p.id !== id));
+      pushToast({
+        type: 'info',
+        title: isVi ? 'Đã xóa Passkey' : 'Passkey removed',
+      });
+    } catch (err) {
+      pushToast({
+        type: 'error',
+        title: err instanceof Error ? err.message : 'Không thể xóa Passkey',
+      });
+    } finally {
+      setPasskeyBusy(false);
+    }
+  };
 
   // Lucian #212: smart auto-hide on scroll down, reveal on scroll up + 2px reading progress bar
   useEffect(() => {
@@ -854,6 +940,64 @@ export const AppNavbar: React.FC = () => {
                         </button>
                       </div>
                     </form>
+
+                    {/* Real WebAuthn Passkey Management */}
+                    <div
+                      className="rounded-2xl border p-3.5 space-y-2.5"
+                      style={{ background: 'var(--bg)', borderColor: 'var(--line-strong)' }}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <div>
+                          <div className="text-xs font-bold" style={{ color: 'var(--fg)' }}>
+                            {isVi ? 'Passkey (Face ID · Touch ID · Windows Hello)' : 'Passkeys (Biometric Sign-In)'}
+                          </div>
+                          <div className="text-[11px]" style={{ color: 'var(--fg-faint)' }}>
+                            {isVi
+                              ? 'Đăng nhập không cần mật khẩu bằng bảo mật sinh trắc học của thiết bị.'
+                              : 'Sign in passwordlessly using your device biometrics.'}
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          disabled={passkeyBusy}
+                          onClick={() => void handleAddPasskey()}
+                          className="px-3 py-1.5 rounded-xl border-0 text-xs font-bold cursor-pointer shrink-0 disabled:opacity-50"
+                          style={{ background: 'var(--fg)', color: 'var(--bg)' }}
+                        >
+                          {passkeyBusy ? '...' : isVi ? '+ Thêm Passkey' : '+ Add Passkey'}
+                        </button>
+                      </div>
+
+                      {passkeys.length > 0 && (
+                        <div className="space-y-1.5 pt-1">
+                          {passkeys.map((pk) => (
+                            <div
+                              key={pk.id}
+                              className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl border text-xs"
+                              style={{ background: 'var(--bg-raised)', borderColor: 'var(--line)' }}
+                            >
+                              <div className="min-w-0">
+                                <div className="font-semibold truncate" style={{ color: 'var(--fg)' }}>
+                                  {pk.deviceName}
+                                </div>
+                                <div className="font-mono text-[10px]" style={{ color: 'var(--fg-faint)' }}>
+                                  {new Date(pk.createdAt).toLocaleDateString('vi-VN')}
+                                </div>
+                              </div>
+                              <button
+                                type="button"
+                                disabled={passkeyBusy}
+                                onClick={() => void handleRemovePasskey(pk.id)}
+                                className="px-2 py-1 rounded-lg border text-[11px] font-semibold cursor-pointer"
+                                style={{ borderColor: 'rgba(239,68,68,0.4)', color: '#f87171', background: 'transparent' }}
+                              >
+                                {isVi ? 'Xóa' : 'Remove'}
+                              </button>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
                   </>
                 ) : (
                   <div className="space-y-3">

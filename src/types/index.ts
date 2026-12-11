@@ -12,6 +12,7 @@ export interface CommunityUser {
   avatarUrl?: string;
   role: 'member' | 'guest' | 'admin';
   isOwner?: boolean;
+  passkeysCount?: number;
   bio?: string;
   usernameChangedAt?: string;
   displayNameChangedAt?: string;

@@ -27,8 +27,6 @@ export const AdaptiveSpringCursor: React.FC = () => {
     const sp = { x: -100, y: -100 };
     const vel = { x: 0, y: 0 };
     let mode: CursorMode = '';
-    let box: { x: number; y: number; w: number; h: number; rad: string } | null = null;
-    let lastEl: Element | null = null;
     let raf = 0;
     let lastTime = 0;
     let visible = false;
@@ -36,15 +34,19 @@ export const AdaptiveSpringCursor: React.FC = () => {
     const hide = () => {
       visible = false;
       mode = '';
-      box = null;
-      lastEl = null;
       cur.className = 'f3-u314-cur';
       document.documentElement.classList.remove('f3-u314-active');
     };
 
     const detectTarget = (hit: Element | null): { mode: CursorMode; el: Element | null } => {
       if (!hit) return { mode: '', el: null };
-      if (hit.closest('iframe, canvas')) return { mode: '', el: null };
+      if (
+        hit.closest(
+          'iframe, canvas, .f3-u041, .f3-u450-fab, .f3-resizer, [data-cursor="none"]'
+        )
+      ) {
+        return { mode: '', el: null };
+      }
 
       const explicit = hit.closest('[data-cursor]');
       if (explicit) {
@@ -64,16 +66,13 @@ export const AdaptiveSpringCursor: React.FC = () => {
 
       const btnEl = hit.closest('button, [role="button"], [role="tab"], [role="menuitem"]');
       if (btnEl) {
-        const rect = btnEl.getBoundingClientRect();
-        if (rect.width > 0 && rect.height > 0 && rect.width <= 280 && rect.height <= 90) {
-          return { mode: 'btn', el: btnEl };
-        }
+        return { mode: 'btn', el: btnEl };
       }
 
       const imgEl = hit.closest('img');
       if (imgEl) {
         const rect = imgEl.getBoundingClientRect();
-        if (rect.width >= 96 && rect.height >= 72) {
+        if (rect.width >= 140 && rect.height >= 100) {
           return { mode: 'img', el: imgEl };
         }
       }
@@ -81,39 +80,18 @@ export const AdaptiveSpringCursor: React.FC = () => {
       return { mode: '', el: null };
     };
 
-    const setMode = (nextMode: CursorMode, el: Element | null) => {
+    const setMode = (nextMode: CursorMode) => {
       mode = nextMode;
       cur.className = `f3-u314-cur is-on${nextMode ? ` is-${nextMode}` : ''}`;
-      box = null;
-      if (nextMode === 'btn' && el) {
-        const b = el.getBoundingClientRect();
-        box = {
-          x: b.left,
-          y: b.top,
-          w: b.width,
-          h: b.height,
-          rad: window.getComputedStyle(el).borderRadius || '12px',
-        };
-      }
       cl.textContent = nextMode === 'img' ? (isVi ? 'Xem' : 'View') : nextMode === 'link' ? '→' : '';
     };
 
     const getTarget = () => {
-      if (mode === 'btn' && box) {
-        const cxp = box.x + box.w / 2;
-        const cyp = box.y + box.h / 2;
-        return {
-          x: cxp + (pos.x - cxp) * 0.15,
-          y: cyp + (pos.y - cyp) * 0.15,
-          w: box.w + 8,
-          h: box.h + 8,
-          r: box.rad,
-        };
-      }
-      if (mode === 'text') return { x: pos.x, y: pos.y, w: 3, h: 22, r: '2px' };
-      if (mode === 'img') return { x: pos.x, y: pos.y, w: 58, h: 58, r: '999px' };
-      if (mode === 'link') return { x: pos.x, y: pos.y, w: 30, h: 30, r: '999px' };
-      return { x: pos.x, y: pos.y, w: 14, h: 14, r: '999px' };
+      if (mode === 'btn') return { x: pos.x, y: pos.y, w: 22, h: 22, r: '999px' };
+      if (mode === 'text') return { x: pos.x, y: pos.y, w: 2.5, h: 20, r: '2px' };
+      if (mode === 'img') return { x: pos.x, y: pos.y, w: 42, h: 42, r: '999px' };
+      if (mode === 'link') return { x: pos.x, y: pos.y, w: 26, h: 26, r: '999px' };
+      return { x: pos.x, y: pos.y, w: 12, h: 12, r: '999px' };
     };
 
     const frame = (now: number) => {
@@ -174,35 +152,18 @@ export const AdaptiveSpringCursor: React.FC = () => {
         document.documentElement.classList.add('f3-u314-active');
       }
 
-      if (detected.mode !== mode || (detected.mode === 'btn' && detected.el !== lastEl)) {
-        lastEl = detected.el;
-        setMode(detected.mode, detected.el);
+      if (detected.mode !== mode) {
+        setMode(detected.mode);
       }
       kick();
     };
 
-    const onScroll = () => {
-      if (mode === 'btn' && lastEl) {
-        const b = lastEl.getBoundingClientRect();
-        box = {
-          x: b.left,
-          y: b.top,
-          w: b.width,
-          h: b.height,
-          rad: window.getComputedStyle(lastEl).borderRadius || '12px',
-        };
-        kick();
-      }
-    };
-
     window.addEventListener('pointermove', onPointerMove, { passive: true });
-    window.addEventListener('scroll', onScroll, { passive: true });
     document.addEventListener('mouseleave', hide);
     window.addEventListener('blur', hide);
 
     return () => {
       window.removeEventListener('pointermove', onPointerMove);
-      window.removeEventListener('scroll', onScroll);
       document.removeEventListener('mouseleave', hide);
       window.removeEventListener('blur', hide);
       if (raf) window.cancelAnimationFrame(raf);

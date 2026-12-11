@@ -12,7 +12,13 @@
   }
 
   html.f3-u314-active iframe,
-  html.f3-u314-active canvas {
+  html.f3-u314-active canvas,
+  html.f3-u314-active .f3-u041,
+  html.f3-u314-active .f3-u041 *,
+  html.f3-u314-active .f3-u450-fab,
+  html.f3-u314-active .f3-u450-fab *,
+  html.f3-u314-active [data-cursor='none'],
+  html.f3-u314-active [data-cursor='none'] * {
     cursor: auto !important;
   }
 }

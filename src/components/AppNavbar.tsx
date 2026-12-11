@@ -614,15 +614,21 @@ export const AppNavbar: React.FC = () => {
                           }}
                         >
                           <span className="w-1.5 h-1.5 rounded-full" style={{ background: 'var(--green)' }} />
-                          {user.role === 'admin'
-                            ? 'Admin F3DN'
-                            : user.role === 'guest'
-                              ? isVi
-                                ? 'Tài khoản nhanh'
-                                : 'Quick guest'
-                              : isVi
-                                ? 'Thành viên'
-                                : 'Member'}
+                          {user.isOwner ||
+                          user.email?.toLowerCase() === 'f3dn43.25152@gmail.com' ||
+                          user.uid === 'F3DN43#25152'
+                            ? isVi
+                              ? 'Owner · Toàn quyền'
+                              : 'Owner · Full Access'
+                            : user.role === 'admin'
+                              ? 'Admin F3DN'
+                              : user.role === 'guest'
+                                ? isVi
+                                  ? 'Tài khoản nhanh'
+                                  : 'Quick guest'
+                                : isVi
+                                  ? 'Thành viên'
+                                  : 'Member'}
                         </span>
                       </div>
                       <div className="flex flex-wrap items-center justify-between gap-2" style={{ color: 'var(--fg-faint)' }}>

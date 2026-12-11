@@ -3,7 +3,8 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import type { ClientCommunityPost, DatabaseState, DbUser, StoredCommunityPost } from './types.js';
 
-export const F3DN_ROOT_ADMIN_EMAIL = 'f3dn43.25152@gmail.com';
+export const F3DN_OWNER_EMAIL = 'f3dn43.25152@gmail.com';
+export const F3DN_ROOT_ADMIN_EMAIL = F3DN_OWNER_EMAIL;
 export const F3DN_SPECIAL_UID = 'F3DN43#25152';
 
 const KV_URL = process.env.UPSTASH_REDIS_REST_URL || process.env.KV_REST_API_URL || '';
@@ -175,7 +176,7 @@ function ensureRootAdminAccount(state: DatabaseState): void {
     email: F3DN_ROOT_ADMIN_EMAIL,
     displayName: 'FTC_F3DN.43',
     role: 'admin',
-    bio: 'FPT 3 Da Nang · FTC Team #25152 — Official Admin Account',
+    bio: 'FPT 3 Da Nang · FTC Team #25152 — Official Website Owner',
     passwordHash: hash,
     passwordSalt: salt,
     followedHandles: ['f3dn.25152'],

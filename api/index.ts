@@ -81,6 +81,11 @@ async function parseBodyOrError(
   }
 }
 
+function isOwnerIdentity(email?: string, uid?: string): boolean {
+  const cleanEmail = (email || '').trim().toLowerCase();
+  return cleanEmail === F3DN_ROOT_ADMIN_EMAIL || uid === F3DN_SPECIAL_UID;
+}
+
 function isAdminIdentity(email?: string, username?: string): boolean {
   const configuredEmails = (
     process.env.ADMIN_EMAILS || 'f3dn43.25152@gmail.com,lebathiennhan2010@gmail.com'
@@ -885,12 +890,12 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
   if (path === '/api/admin/users' && method === 'GET') {
     const adminKey = process.env.ADMIN_API_KEY || '';
     const reqKey = typeof req.headers['x-admin-key'] === 'string' ? req.headers['x-admin-key'] : '';
-    const isAdmin =
+    const isOwnerOrAdmin =
       session?.role === 'admin' ||
       isAdminIdentity(undefined, session?.username) ||
       (Boolean(adminKey) && reqKey === adminKey);
-    if (!isAdmin) {
-      return sendJson(res, 403, { error: 'Chỉ Admin mới có quyền xem danh sách UID & người dùng.' });
+    if (!isOwnerOrAdmin) {
+      return sendJson(res, 403, { error: 'Chỉ Owner/Admin mới có quyền xem danh sách UID & người dùng.' });
     }
 
     const db = await readDb();
@@ -941,6 +946,9 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
       );
       if (!target) {
         return { status: 404, error: `Không tìm thấy người dùng với UID/Email "${identifier}".` };
+      }
+      if (isOwnerIdentity(target.email, target.uid)) {
+        return { status: 403, error: 'Không thể thay đổi quyền của Owner (Chủ sở hữu website).' };
       }
       if (role === 'member' && isAdminIdentity(target.email, target.username)) {
         return { status: 403, error: 'Không thể hạ quyền tài khoản Admin gốc của hệ thống.' };

@@ -100,7 +100,7 @@ export const F3dnProfileCard: React.FC<F3dnProfileCardProps> = ({
           <svg width="11" height="11" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
             <path d="M12.5 2.5l5 5-2.5 1-3 3 .5 3.5-1.5 1.5-7-7L5.5 7l3.5.5 3-3zM6.5 13.5 2.5 17.5" />
           </svg>
-          {isVi ? 'ADMIN GHIM · F3DN43#25152' : 'PINNED ADMIN · F3DN43#25152'}
+          {isVi ? 'OWNER GHIM · F3DN43#25152' : 'PINNED OWNER · F3DN43#25152'}
         </span>
       </div>
 
@@ -166,7 +166,7 @@ export const F3dnProfileCard: React.FC<F3dnProfileCardProps> = ({
             />
           </svg>
         </h3>
-        <p className="f3-u054-role">@f3dn.25152 · UID: F3DN43#25152 · Admin</p>
+        <p className="f3-u054-role">@f3dn.25152 · UID: F3DN43#25152 · Owner</p>
         <p className="f3-u054-bio">
           {isVi
             ? 'Đội tuyển FPT 3 Da Nang — chia sẻ CAD Onshape, Java Autonomous, kinh nghiệm thi đấu FTC & STEM Outreach.'

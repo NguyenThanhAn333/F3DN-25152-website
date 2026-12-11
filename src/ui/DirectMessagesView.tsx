@@ -593,9 +593,13 @@ export const DirectMessagesView: React.FC<DirectMessagesViewProps> = ({
                             {member.role === 'admin' && (
                               <span
                                 className="font-mono text-[10px] px-1.5 py-0.5 rounded-full"
-                                style={{ background: 'var(--accent-soft)', color: 'var(--accent)' }}
+                                style={
+                                  member.uid === 'F3DN43#25152'
+                                    ? { background: 'var(--fg)', color: 'var(--bg)' }
+                                    : { background: 'var(--accent-soft)', color: 'var(--accent)' }
+                                }
                               >
-                                Admin
+                                {member.uid === 'F3DN43#25152' ? 'Owner' : 'Admin'}
                               </span>
                             )}
                           </span>
@@ -682,9 +686,13 @@ export const DirectMessagesView: React.FC<DirectMessagesViewProps> = ({
                     {activePeer.role === 'admin' && (
                       <span
                         className="font-mono text-[10px] px-1.5 py-0.5 rounded-full"
-                        style={{ background: 'var(--accent-soft)', color: 'var(--accent)' }}
+                        style={
+                          activePeer.uid === 'F3DN43#25152'
+                            ? { background: 'var(--fg)', color: 'var(--bg)' }
+                            : { background: 'var(--accent-soft)', color: 'var(--accent)' }
+                        }
                       >
-                        Admin
+                        {activePeer.uid === 'F3DN43#25152' ? 'Owner' : 'Admin'}
                       </span>
                     )}
                   </div>

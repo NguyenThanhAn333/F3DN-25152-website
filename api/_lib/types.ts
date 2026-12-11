@@ -33,6 +33,7 @@ export interface PublicUser {
   displayName: string;
   avatarUrl?: string;
   role: 'member' | 'guest' | 'admin';
+  isOwner?: boolean;
   bio?: string;
   usernameChangedAt?: string;
   displayNameChangedAt?: string;

@@ -1672,7 +1672,10 @@ export const CommunityPage: React.FC = () => {
                       </div>
                     ) : (
                       adminUsers.map((u) => {
-                        const isTargetAdmin = u.role === 'admin';
+                        const isTargetOwner =
+                          u.email?.toLowerCase() === 'f3dn43.25152@gmail.com' ||
+                          u.uid === 'F3DN43#25152';
+                        const isTargetAdmin = isTargetOwner || u.role === 'admin';
                         const isBusy = adminRoleBusyUid === u.uid;
                         return (
                           <div
@@ -1704,12 +1707,14 @@ export const CommunityPage: React.FC = () => {
                                   <span
                                     className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase border"
                                     style={
-                                      isTargetAdmin
-                                        ? { background: 'var(--accent-soft)', borderColor: 'var(--accent)', color: 'var(--accent)' }
-                                        : { background: 'transparent', borderColor: 'var(--line-strong)', color: 'var(--fg-faint)' }
+                                      isTargetOwner
+                                        ? { background: 'var(--fg)', borderColor: 'var(--fg)', color: 'var(--bg)' }
+                                        : isTargetAdmin
+                                          ? { background: 'var(--accent-soft)', borderColor: 'var(--accent)', color: 'var(--accent)' }
+                                          : { background: 'transparent', borderColor: 'var(--line-strong)', color: 'var(--fg-faint)' }
                                     }
                                   >
-                                    {isTargetAdmin ? 'Admin' : 'User'}
+                                    {isTargetOwner ? 'Owner' : isTargetAdmin ? 'Admin' : 'User'}
                                   </span>
                                 </div>
                                 <div className="text-xs font-mono flex flex-wrap items-center gap-2 mt-0.5" style={{ color: 'var(--fg-faint)' }}>
@@ -1733,7 +1738,14 @@ export const CommunityPage: React.FC = () => {
 
                             {u.uid && (
                               <div className="flex items-center gap-2 shrink-0">
-                                {isTargetAdmin ? (
+                                {isTargetOwner ? (
+                                  <span
+                                    className="px-3 py-1.5 rounded-xl border text-xs font-semibold"
+                                    style={{ background: 'var(--accent-soft)', borderColor: 'var(--line-strong)', color: 'var(--fg)' }}
+                                  >
+                                    {isVi ? 'Owner · Toàn quyền' : 'Owner · Full Access'}
+                                  </span>
+                                ) : isTargetAdmin ? (
                                   <button
                                     type="button"
                                     disabled={isBusy}

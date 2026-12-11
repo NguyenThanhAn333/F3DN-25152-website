@@ -84,6 +84,9 @@ export function buildClearSessionCookieHeader(): string {
 }
 
 export function toPublicUser(user: DbUser): PublicUser {
+  const isOwner =
+    (user.email || '').trim().toLowerCase() === 'f3dn43.25152@gmail.com' ||
+    user.uid === 'F3DN43#25152';
   return {
     id: user.id,
     uid: user.uid,
@@ -91,7 +94,8 @@ export function toPublicUser(user: DbUser): PublicUser {
     email: user.email,
     displayName: user.displayName,
     avatarUrl: user.avatarUrl,
-    role: user.role,
+    role: isOwner ? 'admin' : user.role,
+    isOwner,
     bio: user.bio,
     usernameChangedAt: user.usernameChangedAt,
     displayNameChangedAt: user.displayNameChangedAt,

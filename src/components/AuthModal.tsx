@@ -236,7 +236,8 @@ export const AuthModal: React.FC = () => {
           exit={{ opacity: 0 }}
           onClick={closeModal}
           data-lenis-prevent
-          className="fixed inset-0 z-[90] grid place-items-center p-4 overflow-y-auto"
+          onWheel={(e) => e.stopPropagation()}
+          className="fixed inset-0 z-[90] flex items-start sm:items-center justify-center p-3 sm:p-4 overflow-y-auto"
           style={{ background: 'rgba(2, 18, 47, 0.68)', backdropFilter: 'blur(12px)' }}
         >
           <motion.div
@@ -244,10 +245,12 @@ export const AuthModal: React.FC = () => {
             animate={{ opacity: 1, scale: 1, y: 0 }}
             exit={{ opacity: 0, scale: 0.95, y: 8 }}
             onClick={(e) => e.stopPropagation()}
+            data-lenis-prevent
+            onWheel={(e) => e.stopPropagation()}
             onAnimationEnd={(e) => {
               if (e.animationName === 'f3-u062-no') setCardShake(false);
             }}
-            className={`f3-surface f3-u404 f3-u244 f3-u062-card rounded-3xl p-6 sm:p-7 max-w-md w-full max-h-[92dvh] overflow-y-auto ${
+            className={`f3-surface f3-u404 f3-u244 f3-u062-card rounded-3xl p-5 sm:p-7 max-w-md w-full max-h-[90dvh] my-auto ${
               mode === 'signup' && tried && signupBad.length > 0 ? 'is-err' : ''
             } ${cardShake ? 'is-card-shake' : ''} ${showWelcome ? 'is-welcome' : ''}`}
             data-lv={strength}

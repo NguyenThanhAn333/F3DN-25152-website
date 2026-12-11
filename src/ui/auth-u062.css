@@ -1,7 +1,10 @@
 /* Lucian UX/UI Prompt #062 · Card Shake, Caps Lock Warning, Slash-Eye & Welcome Slide-In */
 .f3-u062-card {
   position: relative;
-  overflow: hidden;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
 }
 
 .f3-u062-card.is-card-shake {

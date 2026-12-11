@@ -3,6 +3,7 @@ import { AnimatePresence, motion } from 'motion/react';
 import { apiClient } from '../services/apiClient';
 import { useAppStore } from '../store/appStore';
 import { TermsConsentChecklist } from '../ui/TermsConsentChecklist';
+import { PasskeySheet } from '../ui/PasskeySheet';
 import { PasswordResetPanel } from './PasswordResetPanel';
 import '../ui/auth-u062.css';
 
@@ -12,6 +13,7 @@ export const AuthModal: React.FC = () => {
   const { authModalOpen, setAuthModalOpen, signIn, signUp, lang, pushToast, navigate } = useAppStore();
   const [mode, setMode] = useState<'signin' | 'signup'>('signin');
   const [resetMode, setResetMode] = useState(false);
+  const [passkeyOpen, setPasskeyOpen] = useState(false);
 
   // Shared fields
   const [username, setUsername] = useState('');
@@ -221,6 +223,7 @@ export const AuthModal: React.FC = () => {
     setWelcomeUser(null);
     setSubmitState('idle');
     setResetMode(false);
+    setPasskeyOpen(false);
     setAuthModalOpen(false);
   };
 
@@ -667,11 +670,43 @@ export const AuthModal: React.FC = () => {
                     <span className="s2" aria-hidden="true">{isVi ? 'Đã đăng nhập' : 'Signed in'}</span>
                   </span>
                 </button>
+
+                {mode === 'signin' && (
+                  <button
+                    type="button"
+                    className="f3-u232-pk mt-2"
+                    onClick={() => setPasskeyOpen(true)}
+                  >
+                    <svg viewBox="0 0 20 20" aria-hidden="true">
+                      <circle cx="7.5" cy="7" r="3.3" fill="none" stroke="currentColor" strokeWidth="1.7" />
+                      <path
+                        d="M2 16.5c.6-2.8 2.7-4.3 5.5-4.3 1.2 0 2.3.3 3.2.8"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="1.7"
+                        strokeLinecap="round"
+                      />
+                      <circle cx="15" cy="12.5" r="2.2" fill="none" stroke="currentColor" strokeWidth="1.6" />
+                      <path d="M15 14.7v3.3M15 16.4h1.6" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+                    </svg>
+                    <span>{isVi ? 'Đăng nhập nhanh bằng Passkey' : 'Sign in with a passkey'}</span>
+                  </button>
+                )}
               </div>
             </form>
             </>
             )}
             </div>
+
+            <PasskeySheet
+              open={passkeyOpen}
+              isVi={isVi}
+              onCancel={() => setPasskeyOpen(false)}
+              onConfirmed={() => {
+                setPasskeyOpen(false);
+                window.location.href = '/api/auth/google';
+              }}
+            />
 
             {/* Lucian #062 Slide-In Welcome Confirmation Pane */}
             <div className="f3-u062-hi" aria-hidden={!showWelcome}>

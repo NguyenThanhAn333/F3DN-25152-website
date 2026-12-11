@@ -1,0 +1,197 @@
+/* Lucian #406 Animated 6-Digit OTP Verification Input — F3DN Moonlight & Oxford */
+
+.f3-u406 {
+  position: relative;
+  width: 100%;
+  display: grid;
+  place-items: center;
+  padding: 6px 0;
+}
+
+.f3-u406-wrap {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+}
+
+.f3-u406-row {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(6, 40px);
+  gap: 7px;
+}
+
+@media (max-width: 380px) {
+  .f3-u406-row {
+    grid-template-columns: repeat(6, 34px);
+    gap: 5px;
+  }
+}
+
+.f3-u406-row.is-shake {
+  animation: f3-u406-shake 0.45s cubic-bezier(0.36, 0.07, 0.19, 0.97);
+}
+
+@keyframes f3-u406-shake {
+  15% {
+    transform: translateX(-8px);
+  }
+  35% {
+    transform: translateX(7px);
+  }
+  55% {
+    transform: translateX(-4px);
+  }
+  75% {
+    transform: translateX(2px);
+  }
+}
+
+.f3-u406-b {
+  position: relative;
+  width: 40px;
+  height: 50px;
+  border-radius: 12px;
+  background: var(--bg);
+  box-shadow: inset 0 0 0 1px var(--line-strong);
+  transition:
+    box-shadow 0.2s,
+    background 0.3s,
+    transform 0.55s cubic-bezier(0.34, 1.45, 0.64, 1),
+    opacity 0.3s;
+  transition-delay: 0s, 0s, calc(var(--d, 0) * 35ms), calc(var(--d, 0) * 35ms);
+}
+
+@media (max-width: 380px) {
+  .f3-u406-b {
+    width: 34px;
+    height: 44px;
+  }
+}
+
+.f3-u406-b:hover,
+.f3-u406-b.is-fill {
+  box-shadow: inset 0 0 0 1px var(--fg-faint);
+}
+
+.f3-u406-b.is-cur {
+  box-shadow:
+    inset 0 0 0 1.5px var(--accent),
+    0 0 0 4px var(--accent-soft);
+}
+
+.f3-u406-in {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  border-radius: 12px;
+  background: transparent;
+  text-align: center;
+  font-size: 20px;
+  color: transparent;
+  caret-color: var(--accent);
+  outline: none;
+}
+
+.f3-u406-g {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  font-family: var(--font-mono);
+  font-size: 20px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--fg);
+  pointer-events: none;
+}
+
+.f3-u406-g.is-pop {
+  animation: f3-u406-pop 0.45s cubic-bezier(0.34, 1.45, 0.64, 1);
+}
+
+@keyframes f3-u406-pop {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.4);
+  }
+}
+
+.f3-u406-row.is-err .f3-u406-b {
+  box-shadow: inset 0 0 0 1px var(--danger, #ef4444);
+  background: color-mix(in srgb, var(--danger, #ef4444) 10%, var(--bg));
+}
+
+.f3-u406-row.is-busy .f3-u406-b {
+  animation: f3-u406-wave 0.8s cubic-bezier(0.2, 0.8, 0.2, 1) infinite;
+  animation-delay: calc(var(--i) * 70ms);
+}
+
+@keyframes f3-u406-wave {
+  40% {
+    transform: translateY(-4px);
+  }
+}
+
+.f3-u406-row.is-merge .f3-u406-b {
+  transform: translateX(var(--mx)) scale(0.35);
+  opacity: 0;
+  background: var(--green, #10b981);
+  box-shadow: none;
+}
+
+.f3-u406-row.is-merge .f3-u406-g {
+  opacity: 0;
+  transition: opacity 0.15s;
+}
+
+.f3-u406-ck {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 56px;
+  height: 56px;
+  margin: -28px 0 0 -28px;
+  opacity: 0;
+  transform: scale(0.2);
+  pointer-events: none;
+  transition:
+    transform 0.6s cubic-bezier(0.34, 1.45, 0.64, 1) 0.18s,
+    opacity 0.2s 0.18s;
+}
+
+.f3-u406-ck circle {
+  fill: var(--green, #10b981);
+}
+
+.f3-u406-ck path {
+  fill: none;
+  stroke: #02122f;
+  stroke-width: 3.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-dasharray: 32;
+  stroke-dashoffset: 32;
+  transition: stroke-dashoffset 0.45s cubic-bezier(0.2, 0.8, 0.2, 1) 0.45s;
+}
+
+.f3-u406-row.is-merge + .f3-u406-ck {
+  opacity: 1;
+  transform: none;
+}
+
+.f3-u406-row.is-merge + .f3-u406-ck path {
+  stroke-dashoffset: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .f3-u406-b,
+  .f3-u406-ck,
+  .f3-u406-ck path {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+  }
+}

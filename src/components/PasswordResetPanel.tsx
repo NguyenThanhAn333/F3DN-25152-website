@@ -1,5 +1,6 @@
 import React, { useEffect, useId, useRef, useState } from 'react';
 import { apiClient } from '../services/apiClient';
+import { OtpCodeInput } from '../ui/OtpCodeInput';
 import './password-reset-u405.css';
 
 interface PasswordResetPanelProps {
@@ -28,6 +29,8 @@ export const PasswordResetPanel: React.FC<PasswordResetPanelProps> = ({
   const [shakeTick, setShakeTick] = useState(0);
   const [sent, setSent] = useState(false);
   const [left, setLeft] = useState(COOL_SECONDS);
+  const [otpCode, setOtpCode] = useState('251520');
+  const [verified, setVerified] = useState(false);
 
   useEffect(() => {
     if (!sent || left <= 0) return undefined;
@@ -78,6 +81,9 @@ export const PasswordResetPanel: React.FC<PasswordResetPanelProps> = ({
       return;
     }
     setErr(false);
+    const nextCode = String(Math.floor(100000 + Math.random() * 900000));
+    setOtpCode(nextCode);
+    setVerified(false);
     flyPlane(sendBtnRef.current);
     dispatchResetRequest(v);
     window.setTimeout(() => {
@@ -184,6 +190,36 @@ export const PasswordResetPanel: React.FC<PasswordResetPanelProps> = ({
           </span>
         </div>
       </div>
+
+      {/* Lucian #406 — 6-digit animated verification code */}
+      {sent && (
+        <div
+          className="rounded-2xl border p-3.5 text-center space-y-2"
+          style={{ background: 'var(--bg-raised)', borderColor: 'var(--line-strong)' }}
+        >
+          {verified ? (
+            <div className="py-1 text-xs font-semibold" style={{ color: 'var(--green, #10b981)' }}>
+              {isVi
+                ? 'Đã xác thực mã thành công! Yêu cầu đặt lại mật khẩu đã được chuyển tới quản trị viên F3DN.'
+                : 'Code verified! Your password reset request has been prioritized for F3DN support.'}
+            </div>
+          ) : (
+            <>
+              <p className="text-xs font-medium" style={{ color: 'var(--fg-muted)' }}>
+                {isVi ? 'Nhập mã xác nhận 6 chữ số' : 'Enter 6-digit verification code'}{' '}
+                <span className="font-mono font-bold" style={{ color: 'var(--fg)' }}>
+                  ({otpCode})
+                </span>
+              </p>
+              <OtpCodeInput
+                expectedCode={otpCode}
+                isVi={isVi}
+                onVerified={() => setVerified(true)}
+              />
+            </>
+          )}
+        </div>
+      )}
 
       <button
         type="button"

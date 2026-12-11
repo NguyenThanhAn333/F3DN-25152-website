@@ -48,6 +48,11 @@
     0 0 0 1px var(--line-strong);
 }
 
+.f3-u450.is-dragging .f3-u450-fab {
+  transition: none !important;
+  user-select: none;
+}
+
 .f3-u450-open {
   position: absolute;
   right: 0;
@@ -60,11 +65,25 @@
   border: 0;
   border-radius: 28px;
   background: linear-gradient(135deg, var(--accent), #3d8bff);
-  cursor: pointer;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-drag: none;
   transition:
     opacity 0.2s var(--ease-ux),
     transform 0.45s var(--ease-spring),
     visibility 0s;
+}
+
+.f3-u450.is-dragging .f3-u450-open,
+.f3-u450.is-dragging .f3-u215-wh {
+  cursor: grabbing;
+}
+
+.f3-u215-wh {
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
 }
 
 .f3-u450-open:hover img {

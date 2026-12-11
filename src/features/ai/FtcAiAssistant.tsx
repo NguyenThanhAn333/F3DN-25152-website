@@ -10,7 +10,40 @@ import type { AiChatMessage, AiMessageMeta, FreeModelId } from './types';
 import './ftc-ai-assistant.css';
 
 const CHAT_STORAGE_KEY = 'f3dn_ftc_ai_chat_v2';
+const FAB_POS_STORAGE_KEY = 'f3dn_ftc_ai_fab_pos_v1';
+const FAB_SIZE = 56;
+const FAB_EDGE_PAD = 10;
 const F3DN_LOGO_URL = `${ASSET_BASE}/F3DN%20logo.jpg`;
+
+interface FabPos {
+  x: number;
+  y: number;
+}
+
+function clampFabPos(pos: FabPos): FabPos {
+  if (typeof window === 'undefined') return pos;
+  const maxX = Math.max(FAB_EDGE_PAD, window.innerWidth - FAB_SIZE - FAB_EDGE_PAD);
+  const maxY = Math.max(FAB_EDGE_PAD, window.innerHeight - FAB_SIZE - FAB_EDGE_PAD);
+  return {
+    x: Math.min(Math.max(FAB_EDGE_PAD, pos.x), maxX),
+    y: Math.min(Math.max(FAB_EDGE_PAD, pos.y), maxY),
+  };
+}
+
+function loadInitialFabPos(): FabPos | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = window.localStorage.getItem(FAB_POS_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<FabPos>;
+    if (typeof parsed.x === 'number' && typeof parsed.y === 'number' && Number.isFinite(parsed.x) && Number.isFinite(parsed.y)) {
+      return clampFabPos({ x: parsed.x, y: parsed.y });
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return null;
+}
 
 const QUICK_PROMPTS = {
   Vietnamese: [
@@ -274,18 +307,119 @@ export const FtcAiAssistant: React.FC = () => {
   const [wide, setWide] = useState(false);
   const [modelId, setModelId] = useState<FreeModelId>('openai-fast');
   const [messages, setMessages] = useState<AiChatMessage[]>(() => loadInitialMessages());
+  const [fabPos, setFabPos] = useState<FabPos | null>(() => loadInitialFabPos());
+  const [isDragging, setIsDragging] = useState(false);
 
   const [input, setInput] = useState('');
   const [activePrompt, setActivePrompt] = useState('');
   const [loading, setLoading] = useState(false);
   const [streamState, setStreamState] = useState<StreamState | null>(null);
 
+  const fabRef = useRef<HTMLDivElement | null>(null);
   const openBtnRef = useRef<HTMLButtonElement | null>(null);
+  const dragMovedRef = useRef(false);
   const abortRef = useRef<AbortController | null>(null);
   const streamTimerRef = useRef<number>(0);
   const messagesEndRef = useRef<HTMLDivElement>(null);
 
   const isBusy = loading || streamState !== null;
+
+  useEffect(() => {
+    if (!fabPos) return;
+    try {
+      window.localStorage.setItem(FAB_POS_STORAGE_KEY, JSON.stringify(fabPos));
+    } catch {
+      // ignore storage errors
+    }
+  }, [fabPos]);
+
+  useEffect(() => {
+    const onResize = () => {
+      setFabPos((prev) => (prev ? clampFabPos(prev) : null));
+    };
+    window.addEventListener('resize', onResize, { passive: true });
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
+
+  const startFabDrag = (e: React.PointerEvent<HTMLElement>, allowOpenPanel = false) => {
+    if (e.button !== 0) return;
+    if (allowOpenPanel && (e.target as HTMLElement).closest('button, a, input, textarea')) return;
+    const fabEl = fabRef.current;
+    if (!fabEl) return;
+
+    const rect = fabEl.getBoundingClientRect();
+    const startX = e.clientX;
+    const startY = e.clientY;
+    const origX = rect.left;
+    const origY = rect.top;
+    const maxW = allowOpenPanel ? rect.width : FAB_SIZE;
+    const maxH = allowOpenPanel ? rect.height : FAB_SIZE;
+    let moved = false;
+    dragMovedRef.current = false;
+
+    const onMove = (ev: PointerEvent) => {
+      const dx = ev.clientX - startX;
+      const dy = ev.clientY - startY;
+      if (!moved && Math.hypot(dx, dy) > 5) {
+        moved = true;
+        dragMovedRef.current = true;
+        setIsDragging(true);
+      }
+      if (!moved) return;
+      const nextX = Math.min(
+        Math.max(FAB_EDGE_PAD, origX + dx),
+        Math.max(FAB_EDGE_PAD, window.innerWidth - maxW - FAB_EDGE_PAD)
+      );
+      const nextY = Math.min(
+        Math.max(FAB_EDGE_PAD, origY + dy),
+        Math.max(FAB_EDGE_PAD, window.innerHeight - maxH - FAB_EDGE_PAD)
+      );
+      setFabPos({ x: Math.round(nextX), y: Math.round(nextY) });
+    };
+
+    const onUp = () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onUp);
+      setIsDragging(false);
+    };
+
+    window.addEventListener('pointermove', onMove, { passive: true });
+    window.addEventListener('pointerup', onUp, { once: true });
+    window.addEventListener('pointercancel', onUp, { once: true });
+  };
+
+  const fabInlineStyle = useMemo<React.CSSProperties | undefined>(() => {
+    if (!fabPos) return undefined;
+    if (typeof window === 'undefined') return undefined;
+    if (!open) {
+      return {
+        left: `${fabPos.x}px`,
+        top: `${fabPos.y}px`,
+        right: 'auto',
+        bottom: 'auto',
+      };
+    }
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    if (vw <= 640) return undefined;
+    const panelW = wide ? Math.min(700, vw - 32) : Math.min(410, vw - 28);
+    const panelH = wide ? Math.min(700, vh - 44) : Math.min(580, vh - 44);
+    const clampedLeft = Math.min(
+      Math.max(12, fabPos.x - (panelW - FAB_SIZE)),
+      Math.max(12, vw - panelW - 12)
+    );
+    const clampedTop = Math.min(
+      Math.max(12, fabPos.y - (panelH - FAB_SIZE)),
+      Math.max(12, vh - panelH - 12)
+    );
+    return {
+      left: `${Math.round(clampedLeft)}px`,
+      top: `${Math.round(clampedTop)}px`,
+      right: 'auto',
+      bottom: 'auto',
+    };
+  }, [fabPos, open, wide]);
 
   // Sync open state to documentElement so Lucian #450 paired BackToTop ring hides smoothly
   useEffect(() => {
@@ -623,10 +757,15 @@ export const FtcAiAssistant: React.FC = () => {
 
   return (
     <div
-      className={`f3-u450${open ? ' is-open' : ''}`}
+      className={`f3-u450${open ? ' is-open' : ''}${isDragging ? ' is-dragging' : ''}`}
       data-wide={wide ? 'true' : 'false'}
     >
-      <div className="f3-u450-fab">
+      <div
+        ref={fabRef}
+        className="f3-u450-fab"
+        style={fabInlineStyle}
+        data-cursor="none"
+      >
         <button
           ref={openBtnRef}
           type="button"
@@ -634,10 +773,17 @@ export const FtcAiAssistant: React.FC = () => {
           aria-expanded={open ? 'true' : 'false'}
           aria-controls={panelId}
           aria-label={isVi ? 'Mở trợ lý hỏi đáp F3DN FTC AI (Alt+A)' : 'Open F3DN FTC AI Assistant (Alt+A)'}
-          title={isVi ? 'F3DN FTC AI · Alt+A' : 'F3DN FTC AI · Alt+A'}
-          onClick={() => setOpen(true)}
+          title={isVi ? 'F3DN FTC AI · Kéo để di chuyển · Alt+A' : 'F3DN FTC AI · Drag to move · Alt+A'}
+          onPointerDown={(e) => startFabDrag(e, false)}
+          onClick={() => {
+            if (dragMovedRef.current) {
+              dragMovedRef.current = false;
+              return;
+            }
+            setOpen(true);
+          }}
         >
-          <img src={F3DN_LOGO_URL} alt="F3DN AI" />
+          <img src={F3DN_LOGO_URL} alt="F3DN AI" draggable={false} />
           <span className="f3-u450-open__dot" aria-hidden="true" />
         </button>
 
@@ -648,7 +794,11 @@ export const FtcAiAssistant: React.FC = () => {
           aria-hidden={!open}
           aria-label={isVi ? 'Trợ lý hỏi đáp FTC F3DN' : 'F3DN FTC Q&A Assistant'}
         >
-          <header className="f3-u215-wh" style={{ '--i': 0 } as React.CSSProperties}>
+          <header
+            className="f3-u215-wh"
+            style={{ '--i': 0 } as React.CSSProperties}
+            onPointerDown={(e) => startFabDrag(e, true)}
+          >
             <div className="f3-u215-wh-top">
               <div className="f3-u215-fs" aria-hidden="true">
                 <span className="f3-u215-fs-logo">

@@ -127,7 +127,7 @@ export const PasskeySheet: React.FC<PasskeySheetProps> = ({
         </div>
         <small
           aria-live="polite"
-          style={errMsg ? { color: '#f87171', maxWidth: 280, lineHeight: 1.45 } : undefined}
+          style={errMsg ? { color: '#f87171' } : undefined}
         >
           {ok
             ? isVi

@@ -261,8 +261,13 @@ export async function sendOtpEmail(
                           <div style="font-size: 10px; font-weight: 800; letter-spacing: 0.2em; text-transform: uppercase; color: #47639e; margin-bottom: 10px;">
                             MÃ XÁC THỰC 6 SỐ
                           </div>
-                          <div style="font-family: 'Courier New', Courier, monospace; font-size: 36px; font-weight: 900; letter-spacing: 0.16em; color: #081845; line-height: 1.1; padding: 4px 0;">
+                          <div style="font-family: 'Courier New', Courier, monospace; font-size: 36px; font-weight: 900; letter-spacing: 0.16em; color: #081845; line-height: 1.1; padding: 4px 0; user-select: all; -webkit-user-select: all;">
                             ${formattedCode}
+                          </div>
+                          <div style="margin-top: 12px;">
+                            <a href="${siteBase}/?copyOtp=${encodeURIComponent(code)}" target="_blank" rel="noopener noreferrer" style="display: inline-block; background-color: #1d4ed8; background-image: linear-gradient(135deg, #2563eb 0%, #1d4ed8 100%); color: #ffffff; font-size: 12px; font-weight: 700; text-decoration: none; padding: 8px 18px; border-radius: 999px; letter-spacing: 0.02em; box-shadow: 0 6px 16px rgba(37, 99, 235, 0.35);">
+                              Sao chép mã
+                            </a>
                           </div>
                           <div style="margin-top: 10px; font-size: 11px; font-weight: 600; color: #5b74a8;">
                             Hiệu lực 10 phút · Không chia sẻ mã này

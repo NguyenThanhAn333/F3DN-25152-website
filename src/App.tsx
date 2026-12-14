@@ -35,15 +35,43 @@ const FtcAiAssistant = lazy(() =>
 );
 
 const AppShell: React.FC = () => {
-  const { route, content, theme, navigate } = useAppStore();
+  const { route, content, theme, navigate, pushToast, lang } = useAppStore();
   const [transitioning, setTransitioning] = useState(false);
+  const [copyOtpBanner, setCopyOtpBanner] = useState<string | null>(null);
   const firstRender = useRef(true);
 
   useLenis(route !== 'honor');
 
   useEffect(() => {
     initGlobalLiquidGlassPointer();
-  }, []);
+    const params = new URLSearchParams(window.location.search);
+    const otp = (params.get('copyOtp') || '').replace(/\D/g, '').slice(0, 6);
+    if (otp.length === 6) {
+      params.delete('copyOtp');
+      const nextSearch = params.toString();
+      const nextUrl = `${window.location.pathname}${nextSearch ? `?${nextSearch}` : ''}${window.location.hash}`;
+      window.history.replaceState({}, '', nextUrl);
+      if (navigator.clipboard?.writeText) {
+        navigator.clipboard
+          .writeText(otp)
+          .then(() => {
+            pushToast({
+              title: lang === 'Vietnamese' ? `Đã sao chép mã OTP: ${otp}` : `Copied OTP code: ${otp}`,
+              message:
+                lang === 'Vietnamese'
+                  ? 'Bạn có thể dán (Ctrl+V) ngay vào ô xác thực.'
+                  : 'Paste it directly into the verification input.',
+              type: 'success',
+            });
+          })
+          .catch(() => {
+            setCopyOtpBanner(otp);
+          });
+      } else {
+        setCopyOtpBanner(otp);
+      }
+    }
+  }, [lang, pushToast]);
 
   useEffect(() => {
     const titleMap: Record<typeof route, string> = {
@@ -77,6 +105,37 @@ const AppShell: React.FC = () => {
         </a>
 
         <GlobalRouteLoader visible={transitioning} label={content.ui.loading} />
+        {copyOtpBanner && (
+          <div className="fixed top-20 left-1/2 -translate-x-1/2 z-[120] px-4 py-2.5 rounded-full border shadow-xl flex items-center gap-3"
+            style={{ background: 'var(--bg-raised)', borderColor: 'var(--accent)', color: 'var(--fg)' }}
+          >
+            <span className="font-mono text-sm font-bold tracking-[0.2em]">{copyOtpBanner}</span>
+            <button
+              type="button"
+              onClick={() => {
+                navigator.clipboard?.writeText(copyOtpBanner).catch(() => {});
+                pushToast({
+                  title: lang === 'Vietnamese' ? `Đã sao chép mã OTP: ${copyOtpBanner}` : `Copied OTP: ${copyOtpBanner}`,
+                  type: 'success',
+                });
+                setCopyOtpBanner(null);
+              }}
+              className="px-3 py-1 rounded-full border-0 text-xs font-bold cursor-pointer"
+              style={{ background: 'var(--fg)', color: 'var(--bg)' }}
+            >
+              {lang === 'Vietnamese' ? 'Sao chép' : 'Copy'}
+            </button>
+            <button
+              type="button"
+              onClick={() => setCopyOtpBanner(null)}
+              className="border-0 bg-transparent text-sm cursor-pointer"
+              style={{ color: 'var(--fg-faint)' }}
+              aria-label="Close"
+            >
+              ×
+            </button>
+          </div>
+        )}
         <AppNavbar />
         <FloatingSidebar />
 

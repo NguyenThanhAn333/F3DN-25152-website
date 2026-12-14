@@ -10,14 +10,9 @@ import '../ui/auth-u062.css';
 type FieldKey = 'username' | 'email' | 'password' | 'terms';
 
 export const AuthModal: React.FC = () => {
-  const { authModalOpen, setAuthModalOpen, signIn, verify2faLogin, signInWithEmailOtp, signUp, lang, pushToast, navigate } = useAppStore();
+  const { authModalOpen, setAuthModalOpen, signIn, verify2faLogin, signUp, lang, pushToast, navigate } = useAppStore();
   const [mode, setMode] = useState<'signin' | 'signup'>('signin');
   const [resetMode, setResetMode] = useState(false);
-  const [emailOtpMode, setEmailOtpMode] = useState(false);
-  const [emailOtpSent, setEmailOtpSent] = useState(false);
-  const [emailOtpCode, setEmailOtpCode] = useState('');
-  const [emailOtpBusy, setEmailOtpBusy] = useState(false);
-  const [emailOtpErr, setEmailOtpErr] = useState('');
   const [pending2faToken, setPending2faToken] = useState<string | null>(null);
   const [tfaCode, setTfaCode] = useState('');
   const [tfaError, setTfaError] = useState('');
@@ -288,21 +283,17 @@ export const AuthModal: React.FC = () => {
                     ? isVi
                       ? 'Xác thực 2 bước (2FA)'
                       : 'Two-Factor Auth (2FA)'
-                    : emailOtpMode
+                    : resetMode
                       ? isVi
-                        ? 'Đăng nhập bằng Email OTP'
-                        : 'Sign in with Email OTP'
-                      : resetMode
+                        ? 'Đặt lại mật khẩu'
+                        : 'Reset password'
+                      : mode === 'signin'
                         ? isVi
-                          ? 'Đặt lại mật khẩu'
-                          : 'Reset password'
-                        : mode === 'signin'
-                          ? isVi
-                            ? 'Đăng nhập F3DN'
-                            : 'Sign in to F3DN'
-                          : isVi
-                            ? 'Tạo tài khoản mới'
-                            : 'Create F3DN Account'}
+                          ? 'Đăng nhập F3DN'
+                          : 'Sign in to F3DN'
+                        : isVi
+                          ? 'Tạo tài khoản mới'
+                          : 'Create F3DN Account'}
                 </h2>
               </div>
               <button
@@ -401,124 +392,6 @@ export const AuthModal: React.FC = () => {
                       : isVi
                         ? 'Xác nhận đăng nhập'
                         : 'Verify & Sign in'}
-                  </button>
-                </div>
-              </form>
-            ) : emailOtpMode ? (
-              <form
-                className="space-y-4"
-                onSubmit={async (e) => {
-                  e.preventDefault();
-                  const cleanEmail = email.trim().toLowerCase();
-                  if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(cleanEmail)) {
-                    setEmailOtpErr(isVi ? 'Vui lòng nhập email hợp lệ.' : 'Please enter a valid email.');
-                    return;
-                  }
-                  setEmailOtpErr('');
-                  setEmailOtpBusy(true);
-                  try {
-                    if (!emailOtpSent) {
-                      await apiClient.requestEmailOtp(cleanEmail, 'login');
-                      setEmailOtpSent(true);
-                      setEmailOtpCode('');
-                      pushToast({
-                        title: isVi ? 'Đã gửi mã OTP tới email!' : 'OTP sent to your email!',
-                        message: cleanEmail,
-                        type: 'success',
-                      });
-                    } else {
-                      const res = await signInWithEmailOtp(cleanEmail, emailOtpCode.replace(/\D/g, ''));
-                      if (!res.ok) {
-                        setEmailOtpErr(res.error || (isVi ? 'Mã OTP không chính xác.' : 'Invalid OTP code.'));
-                        return;
-                      }
-                      setEmailOtpMode(false);
-                      setEmailOtpSent(false);
-                      setEmailOtpCode('');
-                      pushToast({
-                        title: isVi ? 'Đăng nhập Email OTP thành công!' : 'Signed in via Email OTP!',
-                        type: 'success',
-                      });
-                    }
-                  } catch (err) {
-                    setEmailOtpErr(err instanceof Error ? err.message : isVi ? 'Không thể gửi mã OTP.' : 'Failed to send OTP.');
-                  } finally {
-                    setEmailOtpBusy(false);
-                  }
-                }}
-              >
-                <p className="text-xs leading-relaxed" style={{ color: 'var(--fg-muted)' }}>
-                  {emailOtpSent
-                    ? isVi
-                      ? `Nhập mã 6 chữ số vừa được gửi tới ${email.trim().toLowerCase()}.`
-                      : `Enter the 6-digit code sent to ${email.trim().toLowerCase()}.`
-                    : isVi
-                      ? 'Nhập email tài khoản F3DN của bạn để nhận mã đăng nhập 6 số (không cần mật khẩu).'
-                      : 'Enter your F3DN account email to receive a 6-digit login code.'}
-                </p>
-
-                <input
-                  type="email"
-                  value={email}
-                  disabled={emailOtpSent}
-                  onChange={(e) => setEmail(e.target.value)}
-                  placeholder="ten@fpt.edu.vn"
-                  className="w-full px-3.5 py-2.5 rounded-2xl border text-sm outline-none disabled:opacity-60"
-                  style={{ background: 'var(--bg-raised)', borderColor: 'var(--line-strong)', color: 'var(--fg)' }}
-                />
-
-                {emailOtpSent && (
-                  <input
-                    type="text"
-                    autoFocus
-                    inputMode="numeric"
-                    autoComplete="one-time-code"
-                    maxLength={6}
-                    value={emailOtpCode}
-                    onChange={(e) => setEmailOtpCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
-                    placeholder="000000"
-                    className="w-full px-4 py-3 rounded-2xl border text-center text-xl font-mono tracking-[0.32em] outline-none"
-                    style={{ background: 'var(--bg-raised)', borderColor: 'var(--line-strong)', color: 'var(--fg)' }}
-                  />
-                )}
-
-                {emailOtpErr && (
-                  <p className="text-xs font-medium text-center" style={{ color: '#f87171' }} role="alert">
-                    {emailOtpErr}
-                  </p>
-                )}
-
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setEmailOtpMode(false);
-                      setEmailOtpSent(false);
-                      setEmailOtpCode('');
-                      setEmailOtpErr('');
-                    }}
-                    className="px-4 py-2.5 rounded-2xl border text-xs font-semibold cursor-pointer"
-                    style={{ background: 'transparent', borderColor: 'var(--line-strong)', color: 'var(--fg-muted)' }}
-                  >
-                    {isVi ? 'Quay lại' : 'Back'}
-                  </button>
-                  <button
-                    type="submit"
-                    disabled={emailOtpBusy || (emailOtpSent && emailOtpCode.length !== 6)}
-                    className="flex-1 py-2.5 rounded-2xl border-0 text-xs font-bold cursor-pointer disabled:opacity-50"
-                    style={{ background: 'var(--fg)', color: 'var(--bg)' }}
-                  >
-                    {emailOtpBusy
-                      ? isVi
-                        ? 'Đang xử lý...'
-                        : 'Working...'
-                      : emailOtpSent
-                        ? isVi
-                          ? 'Xác nhận & Đăng nhập'
-                          : 'Verify & Sign in'
-                        : isVi
-                          ? 'Gửi mã OTP qua Email'
-                          : 'Send Email OTP'}
                   </button>
                 </div>
               </form>
@@ -852,22 +725,6 @@ export const AuthModal: React.FC = () => {
                 <div className="f3-u401-div" aria-hidden="true">
                   {isVi ? 'hoặc' : 'or'}
                 </div>
-
-                {mode === 'signin' && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setEmailOtpMode(true);
-                      setEmailOtpSent(false);
-                      setEmailOtpCode('');
-                      setEmailOtpErr('');
-                    }}
-                    className="w-full py-2.5 rounded-full border text-xs font-semibold cursor-pointer transition hover:brightness-110"
-                    style={{ background: 'transparent', borderColor: 'var(--line-strong)', color: 'var(--fg)' }}
-                  >
-                    {isVi ? 'Đăng nhập bằng mã OTP qua Email' : 'Sign in with Email OTP'}
-                  </button>
-                )}
 
                 <button
                   type="button"

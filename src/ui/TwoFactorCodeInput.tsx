@@ -7,6 +7,8 @@ interface TwoFactorCodeInputProps {
   onComplete?: (code: string) => void;
   status?: 'idle' | 'checking' | 'ok' | 'bad';
   statusText?: string;
+  title?: string;
+  subtitle?: React.ReactNode;
   disabled?: boolean;
   autoFocus?: boolean;
   showIcon?: boolean;
@@ -19,6 +21,8 @@ export const TwoFactorCodeInput: React.FC<TwoFactorCodeInputProps> = ({
   onComplete,
   status = 'idle',
   statusText,
+  title,
+  subtitle,
   disabled = false,
   autoFocus = false,
   showIcon = true,
@@ -67,11 +71,14 @@ export const TwoFactorCodeInput: React.FC<TwoFactorCodeInputProps> = ({
       {showIcon && (
         <div className="f3-u026-ico" aria-hidden="true">
           <svg viewBox="0 0 24 24">
-            <rect x="6" y="2.5" width="12" height="19" rx="2.5" />
+            <rect x="6" y="2.5" width="12" height="19" rx="3" />
             <path d="M10.5 18.5h3" />
           </svg>
         </div>
       )}
+
+      {title && <p className="f3-u026-t">{title}</p>}
+      {subtitle && <p className="f3-u026-sub">{subtitle}</p>}
 
       <div
         className="f3-u026-box"

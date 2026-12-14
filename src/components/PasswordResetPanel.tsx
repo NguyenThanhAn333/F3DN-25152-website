@@ -1,5 +1,6 @@
 import React, { useEffect, useId, useRef, useState } from 'react';
 import { apiClient } from '../services/apiClient';
+import { TwoFactorCodeInput } from '../ui/TwoFactorCodeInput';
 import './password-reset-u405.css';
 
 interface PasswordResetPanelProps {
@@ -272,20 +273,45 @@ export const PasswordResetPanel: React.FC<PasswordResetPanelProps> = ({
             </div>
           ) : (
             <form className="space-y-3" onSubmit={handleConfirmReset}>
-              <div className="space-y-1">
-                <label className="text-xs font-semibold block" style={{ color: 'var(--fg-muted)' }}>
-                  {isVi ? 'Mã OTP 6 chữ số (trong hộp thư email)' : '6-digit Email OTP'}
-                </label>
-                <input
-                  type="text"
-                  inputMode="numeric"
-                  autoComplete="one-time-code"
-                  maxLength={6}
+              <div className="pt-1 pb-1">
+                <TwoFactorCodeInput
                   value={otpInput}
-                  onChange={(e) => setOtpInput(e.target.value.replace(/\D/g, '').slice(0, 6))}
-                  placeholder="000000"
-                  className="w-full px-3 py-2.5 rounded-xl border text-center text-lg font-mono tracking-[0.32em] outline-none"
-                  style={{ background: 'var(--bg)', borderColor: 'var(--line-strong)', color: 'var(--fg)' }}
+                  onChange={(next) => {
+                    setOtpInput(next);
+                    if (resetErr) setResetErr('');
+                  }}
+                  title={isVi ? 'Nhập mã xác thực 6 số' : 'Enter the verification code'}
+                  subtitle={
+                    isVi ? (
+                      <>
+                        Mã 6 chữ số đã gửi tới <b>{email.trim()}</b>
+                      </>
+                    ) : (
+                      <>
+                        The 6-digit code sent to <b>{email.trim()}</b>
+                      </>
+                    )
+                  }
+                  status={done ? 'ok' : resetting ? 'checking' : resetErr ? 'bad' : 'idle'}
+                  statusText={
+                    resetting
+                      ? isVi
+                        ? 'Đang kiểm tra mã…'
+                        : 'Checking…'
+                      : resetErr
+                        ? resetErr
+                        : left > 0
+                          ? isVi
+                            ? `Gửi lại mã sau ${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`
+                            : `Resend code in ${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`
+                          : isVi
+                            ? 'Bạn có thể gửi lại mã ngay'
+                            : 'You can resend the code now'
+                  }
+                  disabled={resetting}
+                  autoFocus
+                  showIcon
+                  ariaLabel={isVi ? 'Mã OTP 6 chữ số' : '6-digit verification code'}
                 />
               </div>
 

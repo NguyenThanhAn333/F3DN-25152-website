@@ -16,6 +16,7 @@ import { HoldToDeleteModal } from '../ui/HoldToDeleteModal';
 import { PostContextMenu } from '../ui/PostContextMenu';
 import { QuotablePostBody } from '../ui/QuotablePostBody';
 import '../ui/threads-resizer.css';
+import '../ui/community-mobile-threads.css';
 import {
   PaperPlaneSendButton,
   PaperPlaneSky,
@@ -176,6 +177,7 @@ export const CommunityPage: React.FC = () => {
   );
 
   const [navView, setNavView] = useState<NavView>('for-you');
+  const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
   const [threadSection, setThreadSection] = useState<ThreadSectionFilter>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [activeTag, setActiveTag] = useState<string>('ALL');
@@ -1134,7 +1136,7 @@ export const CommunityPage: React.FC = () => {
   };
 
   return (
-    <section className="min-h-screen pt-24 pb-32">
+    <section className="f3-comm-page min-h-screen pt-24 pb-32">
       <div className="f3-container max-w-[1520px]">
         {/* 3-Column Threads Shell with Free-Drag Resizers */}
         <div
@@ -1199,28 +1201,49 @@ export const CommunityPage: React.FC = () => {
           />
 
           {/* CENTER COLUMN — Threads Main Stream */}
-          <div className="min-w-0 space-y-3">
-            {/* Mobile quick tabs */}
-            <div className="flex lg:hidden items-center gap-1.5 overflow-x-auto pb-1">
-              {(['for-you', 'messages', 'search', 'activity', 'profile', 'following', 'saved', 'liked'] as NavView[]).map((v) => (
-                <button
-                  key={v}
-                  type="button"
-                  onClick={() => setNavView(v)}
-                  className="px-3.5 py-1.5 rounded-full text-xs font-semibold border cursor-pointer shrink-0"
-                  style={{
-                    background: navView === v ? 'var(--fg)' : 'var(--bg-raised)',
-                    color: navView === v ? 'var(--bg)' : 'var(--fg-muted)',
-                    borderColor: 'var(--line-strong)',
-                  }}
-                >
-                  {feedTitleMap[v]}
-                </button>
-              ))}
+          <div className="min-w-0 space-y-2 lg:space-y-3">
+            {/* Native Threads Mobile Top App Bar (=  F3DN Threads  DM) */}
+            <div className="f3-mth-top lg:hidden">
+              <button
+                type="button"
+                className="f3-mth-icbtn"
+                onClick={() => setMobileDrawerOpen(true)}
+                aria-label={isVi ? 'Mở menu Bảng feed' : 'Open feeds menu'}
+              >
+                <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round">
+                  <path d="M4 9h16M4 15h11" />
+                </svg>
+              </button>
+
+              <button
+                type="button"
+                className="f3-mth-brand"
+                onClick={() => {
+                  setNavView('for-you');
+                  window.scrollTo({ top: 0, behavior: 'smooth' });
+                  triggerFeedRefresh();
+                }}
+              >
+                <img src={`${ASSET_BASE}/F3DN%20logo.jpg`} alt="F3DN" />
+                <span>{navView === 'for-you' ? 'F3DN Threads' : feedTitleMap[navView]}</span>
+              </button>
+
+              <button
+                type="button"
+                className="f3-mth-icbtn"
+                onClick={() => setNavView(navView === 'messages' ? 'for-you' : 'messages')}
+                aria-label={isVi ? 'Tin nhắn riêng' : 'Direct Messages'}
+                style={navView === 'messages' ? { color: 'var(--accent)' } : undefined}
+              >
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M22 2 11 13" />
+                  <path d="m22 2-7 20-4-9-9-4 20-7Z" />
+                </svg>
+              </button>
             </div>
 
-            {/* Top Centered Feed Title Bar */}
-            <div className="flex items-center justify-between px-2">
+            {/* Top Centered Feed Title Bar (Desktop) */}
+            <div className="hidden lg:flex items-center justify-between px-2">
               <div className="flex items-center gap-2">
                 <h1 className="text-base font-bold" style={{ color: 'var(--fg)' }}>
                   {feedTitleMap[navView]}
@@ -1277,7 +1300,7 @@ export const CommunityPage: React.FC = () => {
             </div>
 
             {/* Threads Rounded Column Container */}
-            <div className="f3-stage-panel !p-0 overflow-hidden">
+            <div className="f3-stage-panel f3-comm-stream-box !p-0 overflow-hidden">
               {navView === 'messages' ? (
                 /* INSTAGRAM-STYLE PRIVATE 1-ON-1 DIRECT MESSAGES */
                 <DirectMessagesView
@@ -3817,21 +3840,173 @@ export const CommunityPage: React.FC = () => {
         }}
       />
 
-      {/* Native-feel Mobile Bottom Tab Bar (Phones / Tablets < lg) */}
+      {/* Threads Mobile Slide-Out "Bảng feed" Drawer (< lg) */}
+      <div
+        className={`f3-mth-dim lg:hidden ${mobileDrawerOpen ? 'is-open' : ''}`}
+        aria-hidden={!mobileDrawerOpen}
+        onClick={() => setMobileDrawerOpen(false)}
+      />
+      <aside
+        className={`f3-mth-drawer lg:hidden ${mobileDrawerOpen ? 'is-open' : ''}`}
+        aria-hidden={!mobileDrawerOpen}
+        aria-label={isVi ? 'Bảng feed F3DN' : 'F3DN Feeds'}
+        data-lenis-prevent
+        onWheel={(e) => e.stopPropagation()}
+      >
+        <div className="f3-mth-drawer-hd">
+          <h2>{isVi ? 'Bảng feed' : 'Feeds'}</h2>
+          <button
+            type="button"
+            className="f3-mth-icbtn"
+            onClick={() => setMobileDrawerOpen(false)}
+            aria-label={isVi ? 'Đóng' : 'Close'}
+          >
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round">
+              <path d="M6 6l12 12M18 6 6 18" />
+            </svg>
+          </button>
+        </div>
+
+        {/* 2 Quick Icon Pills: Liked & Saved */}
+        <div className="f3-mth-quick-row">
+          <button
+            type="button"
+            className={`f3-mth-quick-btn ${navView === 'liked' ? 'is-active' : ''}`}
+            onClick={() => {
+              setNavView('liked');
+              setMobileDrawerOpen(false);
+            }}
+          >
+            <svg width="18" height="18" viewBox="0 0 24 24" fill={navView === 'liked' ? 'currentColor' : 'none'} stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M12 20.5s-7.5-4.8-9.5-9.2C1.2 8.2 3.2 5 6.5 5c2 0 3.5 1.1 5.5 3.1C14 6.1 15.5 5 17.5 5c3.3 0 5.3 3.2 4 6.3-2 4.4-9.5 9.2-9.5 9.2Z" />
+            </svg>
+            <span>{isVi ? 'Đã thích' : 'Liked'}</span>
+          </button>
+          <button
+            type="button"
+            className={`f3-mth-quick-btn ${navView === 'saved' ? 'is-active' : ''}`}
+            onClick={() => {
+              setNavView('saved');
+              setMobileDrawerOpen(false);
+            }}
+          >
+            <svg width="18" height="18" viewBox="0 0 24 24" fill={navView === 'saved' ? 'currentColor' : 'none'} stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M6 4.5A1.5 1.5 0 0 1 7.5 3h9A1.5 1.5 0 0 1 18 4.5V21l-6-3.8L6 21V4.5Z" />
+            </svg>
+            <span>{isVi ? 'Đã lưu' : 'Saved'}</span>
+          </button>
+        </div>
+
+        {/* Main Feed Switcher Card */}
+        <div className="f3-mth-group">
+          <button
+            type="button"
+            className={`f3-mth-item ${navView === 'for-you' && threadSection === 'all' ? 'is-active' : ''}`}
+            onClick={() => {
+              setNavView('for-you');
+              setThreadSection('all');
+              setMobileDrawerOpen(false);
+            }}
+          >
+            <span>{isVi ? 'Dành cho bạn' : 'For you'}</span>
+            <small>{posts.length}</small>
+          </button>
+          <button
+            type="button"
+            className={`f3-mth-item ${navView === 'following' ? 'is-active' : ''}`}
+            onClick={() => {
+              setNavView('following');
+              setMobileDrawerOpen(false);
+            }}
+          >
+            <span>{isVi ? 'Đang theo dõi' : 'Following'}</span>
+          </button>
+          <button
+            type="button"
+            className={`f3-mth-item ${navView === 'for-you' && threadSection === 'qa' ? 'is-active' : ''}`}
+            onClick={() => {
+              setNavView('for-you');
+              setThreadSection('qa');
+              setMobileDrawerOpen(false);
+            }}
+          >
+            <span>{isVi ? 'Hỏi đáp FTC' : 'FTC Q&A'}</span>
+          </button>
+          <button
+            type="button"
+            className={`f3-mth-item ${navView === 'for-you' && threadSection === 'general' ? 'is-active' : ''}`}
+            onClick={() => {
+              setNavView('for-you');
+              setThreadSection('general');
+              setMobileDrawerOpen(false);
+            }}
+          >
+            <span>{isVi ? 'Trò chuyện' : 'General'}</span>
+          </button>
+          <button
+            type="button"
+            className={`f3-mth-item ${navView === 'for-you' && threadSection === 'admin-share' ? 'is-active' : ''}`}
+            onClick={() => {
+              setNavView('for-you');
+              setThreadSection('admin-share');
+              setMobileDrawerOpen(false);
+            }}
+          >
+            <span>{isVi ? 'Admin F3DN' : 'F3DN Admin'}</span>
+          </button>
+        </div>
+
+        {/* Extra Tools Card */}
+        <div className="f3-mth-group">
+          <button
+            type="button"
+            className={`f3-mth-item ${navView === 'messages' ? 'is-active' : ''}`}
+            onClick={() => {
+              setNavView('messages');
+              setMobileDrawerOpen(false);
+            }}
+          >
+            <span>{isVi ? 'Tin nhắn riêng (DM)' : 'Direct Messages'}</span>
+          </button>
+          <button
+            type="button"
+            className={`f3-mth-item ${navView === 'insights' ? 'is-active' : ''}`}
+            onClick={() => {
+              setNavView('insights');
+              setMobileDrawerOpen(false);
+            }}
+          >
+            <span>{isVi ? 'Thông tin chi tiết' : 'Insights'}</span>
+          </button>
+          {isAdminUser && (
+            <button
+              type="button"
+              className={`f3-mth-item ${navView === 'admin-users' ? 'is-active' : ''}`}
+              onClick={() => {
+                setNavView('admin-users');
+                setMobileDrawerOpen(false);
+              }}
+            >
+              <span>{isVi ? 'Quản lý UID' : 'UID & Roles'}</span>
+            </button>
+          )}
+        </div>
+      </aside>
+
+      {/* Native Threads 5-Icon Mobile Bottom Tab Bar (Phones / Tablets < lg) */}
       <nav
         className="f3-mobile-comm-bar lg:hidden"
         aria-label={isVi ? 'Thanh điều hướng Cộng đồng di động' : 'Mobile Community navigation'}
       >
         <button
           type="button"
-          className={`f3-mobile-comm-btn ${navView === 'for-you' ? 'is-active' : ''}`}
+          className={`f3-mobile-comm-btn ${navView === 'for-you' || navView === 'following' ? 'is-active' : ''}`}
           onClick={() => setNavView('for-you')}
           aria-label={isVi ? 'Bảng tin' : 'Feed'}
         >
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-            <path d="M4 11l8-6.5 8 6.5V19a1 1 0 0 1-1 1h-4.5v-5h-5v5H5a1 1 0 0 1-1-1z" />
+          <svg width="24" height="24" viewBox="0 0 24 24" fill={navView === 'for-you' || navView === 'following' ? 'currentColor' : 'none'} stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M4 11l8-6.5 8 6.5V19a1.5 1.5 0 0 1-1.5 1.5H14.5v-5h-5v5H5.5A1.5 1.5 0 0 1 4 19Z" />
           </svg>
-          <span>{isVi ? 'Bảng tin' : 'Feed'}</span>
         </button>
 
         <button
@@ -3840,35 +4015,33 @@ export const CommunityPage: React.FC = () => {
           onClick={() => setNavView('search')}
           aria-label={isVi ? 'Tìm kiếm' : 'Search'}
         >
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+          <svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={navView === 'search' ? '2.4' : '1.9'} strokeLinecap="round" strokeLinejoin="round">
             <circle cx="11" cy="11" r="7" />
-            <path d="m20 20-3.5-3.5" />
+            <path d="m20 20-3.8-3.8" />
           </svg>
-          <span>{isVi ? 'Tìm' : 'Search'}</span>
         </button>
 
         <button
           type="button"
           className="f3-mobile-comm-btn is-create"
           onClick={handleOpenComposer}
-          aria-label={isVi ? 'Đăng bài mới' : 'New thread'}
+          aria-label={isVi ? 'Thread mới' : 'New thread'}
         >
-          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.3" strokeLinecap="round">
             <path d="M12 5v14M5 12h14" />
           </svg>
         </button>
 
         <button
           type="button"
-          className={`f3-mobile-comm-btn ${navView === 'messages' ? 'is-active' : ''}`}
-          onClick={() => setNavView('messages')}
-          aria-label={isVi ? 'Tin nhắn' : 'Messages'}
+          className={`f3-mobile-comm-btn ${navView === 'activity' ? 'is-active' : ''}`}
+          onClick={() => setNavView('activity')}
+          aria-label={isVi ? 'Hoạt động' : 'Activity'}
         >
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-            <path d="M22 2 11 13" />
-            <path d="m22 2-7 20-4-9-9-4 20-7Z" />
+          <svg width="23" height="23" viewBox="0 0 24 24" fill={navView === 'activity' ? 'currentColor' : 'none'} stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M12 20.5s-7.5-4.8-9.5-9.2C1.2 8.2 3.2 5 6.5 5c2 0 3.5 1.1 5.5 3.1C14 6.1 15.5 5 17.5 5c3.3 0 5.3 3.2 4 6.3-2 4.4-9.5 9.2-9.5 9.2Z" />
           </svg>
-          <span>{isVi ? 'Tin nhắn' : 'DM'}</span>
+          {navView !== 'activity' && <span className="f3-mobile-comm-dot" aria-hidden="true" />}
         </button>
 
         <button
@@ -3883,11 +4056,10 @@ export const CommunityPage: React.FC = () => {
           }}
           aria-label={isVi ? 'Hồ sơ' : 'Profile'}
         >
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+          <svg width="23" height="23" viewBox="0 0 24 24" fill={navView === 'profile' ? 'currentColor' : 'none'} stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
             <circle cx="12" cy="8" r="4" />
-            <path d="M4 20c1.2-4 4.2-6 8-6s6.8 2 8 6" />
+            <path d="M4.5 20c1.2-3.9 4.1-5.8 7.5-5.8s6.3 1.9 7.5 5.8" />
           </svg>
-          <span>{isVi ? 'Hồ sơ' : 'Profile'}</span>
         </button>
       </nav>
     </section>

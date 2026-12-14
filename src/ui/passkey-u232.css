@@ -36,6 +36,93 @@
   flex-shrink: 0;
 }
 
+/* Lucian #232 Returning User Welcome Back View */
+.f3-u232-wb {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  padding: 12px 4px 6px;
+}
+
+.f3-u232-wb-av {
+  width: 58px;
+  height: 58px;
+  border-radius: 18px;
+  background: var(--accent-soft);
+  border: 1.5px solid var(--line-strong);
+  display: grid;
+  place-items: center;
+  font-size: 20px;
+  font-weight: 800;
+  color: var(--fg);
+  overflow: hidden;
+  box-shadow: 0 10px 26px -12px rgba(0, 0, 0, 0.55);
+}
+
+.f3-u232-wb-av img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.f3-u232-wb h3 {
+  margin: 14px 0 0;
+  font-size: 20px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  color: var(--fg);
+}
+
+.f3-u232-wb p {
+  margin: 4px 0 18px;
+  font-size: 12px;
+  color: var(--fg-faint);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+
+.f3-u232-pk.is-primary {
+  height: 48px;
+  border: 0;
+  border-radius: 15px;
+  background: var(--fg);
+  color: var(--bg);
+  font-size: 14px;
+  font-weight: 800;
+  box-shadow: 0 12px 28px -12px rgba(2, 18, 47, 0.7);
+}
+
+.f3-u232-pk.is-primary:hover {
+  background: var(--fg);
+  opacity: 0.92;
+}
+
+.f3-u232-wb-links {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  margin-top: 14px;
+  flex-wrap: wrap;
+}
+
+.f3-u232-alt {
+  border: 0;
+  background: transparent;
+  padding: 4px 6px;
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--fg-muted);
+  cursor: pointer;
+  transition: color 0.16s ease;
+}
+
+.f3-u232-alt:hover {
+  color: var(--fg);
+  text-decoration: underline;
+}
+
 .f3-u232-dim {
   position: absolute;
   inset: 0;

@@ -9,6 +9,7 @@ import { renderSVG } from 'uqr';
 import { ApiError, apiClient } from '../services/apiClient';
 import { useAppStore } from '../store/appStore';
 import { PasswordResetPanel } from './PasswordResetPanel';
+import { TwoFactorCodeInput } from '../ui/TwoFactorCodeInput';
 import '../ui/qr-scanner-u478.css';
 import {
   compressAvatarFile,
@@ -996,16 +997,21 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                                   </span>
                                 </button>
                               </div>
-                              <div className="flex flex-wrap gap-2">
-                                <input
-                                  type="text"
-                                  inputMode="numeric"
-                                  maxLength={6}
+                              <div className="space-y-2.5 pt-1">
+                                <p className="text-[11px] font-semibold text-center" style={{ color: 'var(--fg-muted)' }}>
+                                  {isVi ? 'Nhập mã 6 số từ ứng dụng xác thực để bật 2FA' : 'Enter the 6-digit code from your authenticator app'}
+                                </p>
+                                <TwoFactorCodeInput
                                   value={tfaCode}
-                                  onChange={(e) => setTfaCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
-                                  placeholder={isVi ? 'Nhập mã 6 số để bật' : 'Enter 6-digit code'}
-                                  className="flex-1 min-w-[150px] px-3 py-2 rounded-lg border text-xs font-mono tracking-widest outline-none"
-                                  style={{ background: 'var(--bg)', borderColor: 'var(--line-strong)', color: 'var(--fg)' }}
+                                  onChange={(next) => {
+                                    setTfaCode(next);
+                                    if (tfaErr) setTfaErr('');
+                                  }}
+                                  status={tfaBusy ? 'checking' : tfaErr ? 'bad' : 'idle'}
+                                  statusText={tfaBusy ? (isVi ? 'Đang kiểm tra mã…' : 'Checking code…') : tfaErr || undefined}
+                                  disabled={tfaBusy}
+                                  showIcon={false}
+                                  ariaLabel={isVi ? 'Mã 2FA 6 số' : '6-digit 2FA code'}
                                 />
                                 <button
                                   type="button"
@@ -1026,10 +1032,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                                       setTfaBusy(false);
                                     }
                                   }}
-                                  className="px-4 py-2 rounded-lg border-0 text-xs font-bold cursor-pointer disabled:opacity-50"
+                                  className="w-full py-2.5 rounded-xl border-0 text-xs font-bold cursor-pointer disabled:opacity-50"
                                   style={{ background: 'var(--fg)', color: 'var(--bg)' }}
                                 >
-                                  {tfaBusy ? '...' : isVi ? 'Xác nhận bật' : 'Confirm'}
+                                  {tfaBusy ? '...' : isVi ? 'Xác nhận bật 2FA' : 'Confirm & Enable 2FA'}
                                 </button>
                               </div>
                             </div>

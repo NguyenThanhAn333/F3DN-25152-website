@@ -1,0 +1,217 @@
+/* Lucian #071 Swipe-to-Delete Notification Rows & Circular Undo Snackbar — F3DN Moonlight & Oxford */
+
+.f3-u071-slot {
+  display: grid;
+  grid-template-rows: 1fr;
+  transition:
+    grid-template-rows 0.34s cubic-bezier(0.2, 0.8, 0.2, 1),
+    margin 0.34s cubic-bezier(0.2, 0.8, 0.2, 1),
+    opacity 0.22s ease;
+}
+
+.f3-u071-slot > div {
+  overflow: hidden;
+  border-radius: 16px;
+}
+
+.f3-u071-slot.is-out {
+  grid-template-rows: 0fr;
+  opacity: 0;
+  margin-top: 0 !important;
+  margin-bottom: 0 !important;
+  pointer-events: none;
+}
+
+.f3-u071-item {
+  position: relative;
+  border-radius: 16px;
+  overflow: hidden;
+  background: #dc2626;
+}
+
+.f3-u071-bg {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  padding-right: 18px;
+  color: #ffffff;
+  pointer-events: none;
+}
+
+.f3-u071-bg svg {
+  width: 19px;
+  height: 19px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  transition: transform 0.22s cubic-bezier(0.34, 1.45, 0.64, 1);
+}
+
+.f3-u071-item.is-hot .f3-u071-bg svg {
+  transform: scale(1.22) rotate(-8deg);
+}
+
+.f3-u071-fg {
+  position: relative;
+  background: var(--bg-raised);
+  touch-action: pan-y;
+  transition: transform 0.3s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.f3-u071-fg.is-drag {
+  transition: none;
+}
+
+.f3-u071-del {
+  width: 30px;
+  height: 30px;
+  border-radius: 10px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--fg-faint);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  opacity: 0;
+  flex-shrink: 0;
+  transition:
+    opacity 0.18s ease,
+    background-color 0.18s ease,
+    color 0.18s ease,
+    border-color 0.18s ease;
+}
+
+.f3-u071-fg:hover .f3-u071-del,
+.f3-u071-fg:focus-within .f3-u071-del {
+  opacity: 1;
+}
+
+@media (hover: none) {
+  .f3-u071-del {
+    opacity: 0.72;
+  }
+}
+
+.f3-u071-del:hover {
+  background: rgba(239, 68, 68, 0.14);
+  border-color: rgba(239, 68, 68, 0.35);
+  color: #f87171;
+}
+
+.f3-u071-del svg {
+  width: 15px;
+  height: 15px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.9;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* Bottom Undo Snackbar with circular countdown ring */
+.f3-u071-sb-wrap {
+  position: sticky;
+  bottom: 14px;
+  z-index: 20;
+  display: flex;
+  justify-content: center;
+  pointer-events: none;
+  margin-top: 10px;
+}
+
+.f3-u071-sb {
+  pointer-events: auto;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 10px 9px 12px;
+  border-radius: 999px;
+  background: var(--fg);
+  color: var(--bg);
+  font-size: 12.5px;
+  font-weight: 700;
+  box-shadow: 0 18px 42px -12px rgba(2, 18, 47, 0.72);
+  transform: translateY(16px) scale(0.95);
+  opacity: 0;
+  transition:
+    transform 0.34s cubic-bezier(0.34, 1.45, 0.64, 1),
+    opacity 0.22s ease;
+}
+
+.f3-u071-sb.is-on {
+  transform: none;
+  opacity: 1;
+}
+
+.f3-u071-rg {
+  width: 22px;
+  height: 22px;
+  flex: none;
+  transform: rotate(-90deg);
+}
+
+.f3-u071-rg circle {
+  fill: none;
+  stroke-width: 2.5;
+}
+
+.f3-u071-rg .tr {
+  stroke: color-mix(in srgb, var(--bg) 22%, transparent);
+}
+
+.f3-u071-rg .fg {
+  stroke: var(--accent, #60a5fa);
+  stroke-linecap: round;
+  stroke-dasharray: 100;
+  stroke-dashoffset: 0;
+  animation: f3-u071-cd 5s linear forwards;
+}
+
+.f3-u071-sb:hover .f3-u071-rg .fg,
+.f3-u071-sb:focus-within .f3-u071-rg .fg {
+  animation-play-state: paused;
+}
+
+@keyframes f3-u071-cd {
+  from {
+    stroke-dashoffset: 0;
+  }
+  to {
+    stroke-dashoffset: 100;
+  }
+}
+
+.f3-u071-undo {
+  border: 0;
+  border-radius: 999px;
+  padding: 5px 12px;
+  background: color-mix(in srgb, var(--bg) 16%, transparent);
+  color: var(--bg);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 800;
+  cursor: pointer;
+  transition: background-color 0.16s ease, transform 0.15s ease;
+}
+
+.f3-u071-undo:hover {
+  background: color-mix(in srgb, var(--bg) 26%, transparent);
+}
+
+.f3-u071-undo:active {
+  transform: scale(0.96);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .f3-u071-slot,
+  .f3-u071-fg,
+  .f3-u071-sb,
+  .f3-u071-rg .fg {
+    animation: none;
+    transition: none;
+  }
+}

@@ -136,6 +136,24 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   });
 
+  // Remember returning user for Lucian #232 Welcome Back Passkey prompt even after sign-out
+  useEffect(() => {
+    if (!user || user.role === 'guest') return;
+    try {
+      window.localStorage.setItem(
+        'f3dn_last_user_v1',
+        JSON.stringify({
+          displayName: user.displayName,
+          username: user.username,
+          email: user.email,
+          avatarUrl: user.avatarUrl || '',
+        })
+      );
+    } catch {
+      // ignore
+    }
+  }, [user]);
+
   const initial = parseRouteFromHash();
   const [route, setRoute] = useState<AppRoute>(initial.route);
   const [activeSection, setActiveSection] = useState<HomeSectionId>(initial.section ?? 'home');

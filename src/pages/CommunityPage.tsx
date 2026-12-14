@@ -17,6 +17,7 @@ import { PostContextMenu } from '../ui/PostContextMenu';
 import { QuotablePostBody } from '../ui/QuotablePostBody';
 import '../ui/threads-resizer.css';
 import '../ui/community-mobile-threads.css';
+import '../ui/feed-stream-u384.css';
 import {
   PaperPlaneSendButton,
   PaperPlaneSky,
@@ -386,6 +387,35 @@ export const CommunityPage: React.FC = () => {
   );
 
   const searchInputRef = useRef<HTMLInputElement>(null);
+  const feedTopRef = useRef<HTMLDivElement>(null);
+  const [freshPostIds, setFreshPostIds] = useState<string[]>([]);
+  const [pendingNewPosts, setPendingNewPosts] = useState<CommunityPost[]>([]);
+  const knownPostIdsRef = useRef<Set<string>>(new Set(posts.map((p) => p.id)));
+
+  useEffect(() => {
+    posts.forEach((p) => knownPostIdsRef.current.add(p.id));
+  }, [posts]);
+
+  const markPostsFresh = (ids: string[]) => {
+    if (ids.length === 0) return;
+    setFreshPostIds((prev) => Array.from(new Set([...prev, ...ids])));
+    window.setTimeout(() => {
+      setFreshPostIds((prev) => prev.filter((id) => !ids.includes(id)));
+    }, 2200);
+  };
+
+  const revealPendingNewPosts = () => {
+    if (pendingNewPosts.length === 0) return;
+    const incomingIds = pendingNewPosts.map((p) => p.id);
+    setPosts((prev) => {
+      const existing = new Set(prev.map((p) => p.id));
+      const onlyNew = pendingNewPosts.filter((p) => !existing.has(p.id));
+      return [...onlyNew, ...prev];
+    });
+    setPendingNewPosts([]);
+    markPostsFresh(incomingIds);
+    feedTopRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
 
   const syncFromBackend = async () => {
     try {
@@ -395,7 +425,14 @@ export const CommunityPage: React.FC = () => {
         apiClient.getFollows().catch(() => null),
       ]);
       if (Array.isArray(postsRes.posts) && postsRes.posts.length > 0) {
+        const newlyAdded = postsRes.posts
+          .filter((p) => !knownPostIdsRef.current.has(p.id))
+          .map((p) => p.id);
         setPosts(postsRes.posts);
+        setPendingNewPosts([]);
+        if (newlyAdded.length > 0 && newlyAdded.length <= 6) {
+          markPostsFresh(newlyAdded);
+        }
         const rxMap: Record<string, Record<string, number>> = {};
         const rpMap: Record<string, boolean> = {};
         for (const p of postsRes.posts) {
@@ -432,7 +469,18 @@ export const CommunityPage: React.FC = () => {
           }
         })
         .catch(() => {});
-    }, 8000);
+      void apiClient
+        .getPosts()
+        .then((res) => {
+          if (Array.isArray(res.posts) && res.posts.length > 0) {
+            const unseen = res.posts.filter((p) => !knownPostIdsRef.current.has(p.id));
+            if (unseen.length > 0) {
+              setPendingNewPosts(unseen);
+            }
+          }
+        })
+        .catch(() => {});
+    }, 12000);
     return () => window.clearInterval(poll);
   }, [user?.id]);
 
@@ -1801,6 +1849,31 @@ export const CommunityPage: React.FC = () => {
                         );
                       })
                     )}
+
+                    {/* Lucian #384 Bottom Bouncing 3-Dot Loader / End-of-Feed Bar */}
+                    {feedLoading ? (
+                      <div className="f3-u384-ld" aria-label={isVi ? 'Đang tải thêm bài viết' : 'Loading posts'}>
+                        <i />
+                        <i />
+                        <i />
+                      </div>
+                    ) : visiblePosts.length > 0 ? (
+                      <div className="f3-u384-end">
+                        <span>
+                          {isVi
+                            ? `Đã hiển thị ${visiblePosts.length} bài viết`
+                            : `Showing all ${visiblePosts.length} threads`}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={triggerFeedRefresh}
+                          className="border-0 bg-transparent p-0 text-[11.5px] font-bold cursor-pointer hover:underline"
+                          style={{ color: 'var(--accent)' }}
+                        >
+                          {isVi ? 'Kiểm tra bài mới' : 'Check for new'}
+                        </button>
+                      </div>
+                    ) : null}
                   </div>
                 </div>
               ) : navView === 'insights' ? (
@@ -2355,7 +2428,27 @@ export const CommunityPage: React.FC = () => {
                     </div>
                   )}
 
-                  {/* Threads Stream with Lucian #439 Shimmer Crossfade */}
+                  {/* Lucian #384 Floating New Posts Pill */}
+                  <div ref={feedTopRef} className="f3-u384-pill-wrap">
+                    {pendingNewPosts.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={revealPendingNewPosts}
+                        className="f3-u384-new is-on"
+                      >
+                        <svg viewBox="0 0 24 24" aria-hidden="true">
+                          <path d="M12 19V5M5 12l7-7 7 7" />
+                        </svg>
+                        <span>
+                          {isVi
+                            ? `${pendingNewPosts.length} bài viết mới`
+                            : `${pendingNewPosts.length} new ${pendingNewPosts.length === 1 ? 'post' : 'posts'}`}
+                        </span>
+                      </button>
+                    )}
+                  </div>
+
+                  {/* Threads Stream with Lucian #439 Shimmer Crossfade + Lucian #384 Staggered Spring */}
                   <div className={`f3-u439 ${feedLoading ? 'is-loading' : ''}`}>
                     {visiblePosts.length === 0 ? (
                       <div className="p-12 text-center space-y-2">
@@ -2372,9 +2465,10 @@ export const CommunityPage: React.FC = () => {
                         </button>
                       </div>
                     ) : (
-                      visiblePosts.map((post) => {
+                      visiblePosts.map((post, postIdx) => {
                         const isReplyOpen = openReplyId === post.id;
                         const isReposted = !!repostedIds[post.id];
+                        const isFresh = freshPostIds.includes(post.id);
                         return (
                           <article
                             key={post.id}
@@ -2382,8 +2476,13 @@ export const CommunityPage: React.FC = () => {
                               e.preventDefault();
                               setCtxMenu({ post, x: e.clientX, y: e.clientY });
                             }}
-                            className="px-5 py-4 border-b last:border-b-0 transition-colors"
-                            style={{ borderColor: 'var(--line)' }}
+                            className={`px-5 py-4 border-b last:border-b-0 transition-colors f3-u384-in${
+                              isFresh ? ' f3-u384-fresh' : ''
+                            }`}
+                            style={{
+                              borderColor: 'var(--line)',
+                              '--i': Math.min(postIdx, 6),
+                            } as React.CSSProperties}
                           >
                             <div className="f3-u439-c">
                               {/* Shimmer skeleton */}
@@ -2804,6 +2903,31 @@ export const CommunityPage: React.FC = () => {
                         );
                       })
                     )}
+
+                    {/* Lucian #384 Bottom Bouncing 3-Dot Loader / End-of-Feed Bar */}
+                    {feedLoading ? (
+                      <div className="f3-u384-ld" aria-label={isVi ? 'Đang tải thêm bài viết' : 'Loading posts'}>
+                        <i />
+                        <i />
+                        <i />
+                      </div>
+                    ) : visiblePosts.length > 0 ? (
+                      <div className="f3-u384-end">
+                        <span>
+                          {isVi
+                            ? `Đã hiển thị ${visiblePosts.length} bài viết`
+                            : `Showing all ${visiblePosts.length} threads`}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={triggerFeedRefresh}
+                          className="border-0 bg-transparent p-0 text-[11.5px] font-bold cursor-pointer hover:underline"
+                          style={{ color: 'var(--accent)' }}
+                        >
+                          {isVi ? 'Kiểm tra bài mới' : 'Check for new'}
+                        </button>
+                      </div>
+                    ) : null}
                   </div>
                 </>
               )}

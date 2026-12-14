@@ -20,15 +20,19 @@
   }
 }
 
-/* Scrollable right sidebar on desktop so tall Profile Card + Trending always scroll smoothly */
+/* Scrollable right sidebar on desktop with hidden scrollbar */
 .f3-threads-right-aside {
   max-height: calc(100vh - 112px);
   overflow-y: auto;
   overscroll-behavior: contain;
-  scrollbar-width: thin;
-  scrollbar-color: var(--line-strong) transparent;
-  padding-right: 4px;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+  padding-right: 0;
   padding-bottom: 24px;
+}
+
+.f3-threads-right-aside::-webkit-scrollbar {
+  display: none;
 }
 
 .f3-threads-shell.is-dragging {

@@ -1,11 +1,39 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { apiClient } from '../services/apiClient';
 import { useAppStore } from '../store/appStore';
 import { TermsConsentChecklist } from '../ui/TermsConsentChecklist';
 import { PasskeySheet } from '../ui/PasskeySheet';
+import { TwoFactorCodeInput } from '../ui/TwoFactorCodeInput';
 import { PasswordResetPanel } from './PasswordResetPanel';
 import '../ui/auth-u062.css';
+
+interface LastSignedInUser {
+  displayName: string;
+  username: string;
+  email: string;
+  avatarUrl?: string;
+}
+
+const readLastUser = (): LastSignedInUser | null => {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = window.localStorage.getItem('f3dn_last_user_v1');
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<LastSignedInUser>;
+    if (parsed && typeof parsed.email === 'string' && parsed.email.includes('@')) {
+      return {
+        displayName: parsed.displayName || parsed.username || parsed.email.split('@')[0],
+        username: parsed.username || parsed.email.split('@')[0],
+        email: parsed.email,
+        avatarUrl: parsed.avatarUrl || '',
+      };
+    }
+  } catch {
+    // ignore
+  }
+  return null;
+};
 
 type FieldKey = 'username' | 'email' | 'password' | 'terms';
 
@@ -17,7 +45,21 @@ export const AuthModal: React.FC = () => {
   const [tfaCode, setTfaCode] = useState('');
   const [tfaError, setTfaError] = useState('');
   const [tfaBusy, setTfaBusy] = useState(false);
+  const [tfaOk, setTfaOk] = useState(false);
+  const [useBackupCode, setUseBackupCode] = useState(false);
   const [passkeyOpen, setPasskeyOpen] = useState(false);
+  const [lastUser, setLastUser] = useState<LastSignedInUser | null>(() => readLastUser());
+  const [useOtherOptions, setUseOtherOptions] = useState(false);
+
+  useEffect(() => {
+    if (authModalOpen) {
+      const stored = readLastUser();
+      setLastUser(stored);
+      setUseOtherOptions(false);
+      setUseBackupCode(false);
+      setTfaOk(false);
+    }
+  }, [authModalOpen]);
 
   // Shared fields
   const [username, setUsername] = useState('');
@@ -318,53 +360,136 @@ export const AuthModal: React.FC = () => {
                   const res = await verify2faLogin(pending2faToken, tfaCode.trim());
                   setTfaBusy(false);
                   if (!res.ok) {
+                    setTfaOk(false);
                     setTfaError(res.error || (isVi ? 'Mã xác thực không chính xác.' : 'Invalid verification code.'));
                     setCardShake(false);
                     window.requestAnimationFrame(() => setCardShake(true));
                     return;
                   }
-                  setPending2faToken(null);
-                  setTfaCode('');
-                  setPassword('');
-                  pushToast({
-                    title: isVi ? 'Đăng nhập 2FA thành công!' : '2FA sign-in successful!',
-                    message: res.usedBackupCode
-                      ? isVi
-                        ? 'Bạn vừa sử dụng 1 mã dự phòng một lần.'
-                        : 'One-time backup code was used.'
-                      : undefined,
-                    type: 'success',
-                  });
+                  setTfaOk(true);
+                  window.setTimeout(() => {
+                    setPending2faToken(null);
+                    setTfaCode('');
+                    setTfaOk(false);
+                    setUseBackupCode(false);
+                    setPassword('');
+                    pushToast({
+                      title: isVi ? 'Đăng nhập 2FA thành công!' : '2FA sign-in successful!',
+                      message: res.usedBackupCode
+                        ? isVi
+                          ? 'Bạn vừa sử dụng 1 mã dự phòng một lần.'
+                          : 'One-time backup code was used.'
+                        : undefined,
+                      type: 'success',
+                    });
+                  }, 420);
                 }}
               >
-                <p className="text-xs leading-relaxed" style={{ color: 'var(--fg-muted)' }}>
-                  {isVi
-                    ? 'Nhập mã 6 số từ ứng dụng Google Authenticator / Authy / Apple Passwords (hoặc nhập 1 mã dự phòng dạng XXXX-XXXX).'
-                    : 'Enter the 6-digit code from your Authenticator app (or a one-time backup code XXXX-XXXX).'}
+                <p className="text-xs leading-relaxed text-center" style={{ color: 'var(--fg-muted)' }}>
+                  {useBackupCode
+                    ? isVi
+                      ? 'Nhập 1 mã dự phòng một lần dạng XXXX-XXXX mà bạn đã lưu khi bật 2FA.'
+                      : 'Enter one of your one-time backup codes (XXXX-XXXX).'
+                    : isVi
+                      ? 'Nhập mã 6 số từ ứng dụng Google Authenticator / Authy / Apple Passwords.'
+                      : 'Enter the 6-digit code from your Authenticator app.'}
                 </p>
 
-                <input
-                  type="text"
-                  autoFocus
-                  autoComplete="one-time-code"
-                  inputMode="text"
-                  value={tfaCode}
-                  onChange={(e) => setTfaCode(e.target.value.toUpperCase())}
-                  placeholder="000000"
-                  maxLength={16}
-                  className="w-full px-4 py-3 rounded-2xl border text-center text-xl font-mono tracking-[0.28em] outline-none"
-                  style={{
-                    background: 'var(--bg-raised)',
-                    borderColor: tfaError ? '#ef4444' : 'var(--line-strong)',
-                    color: 'var(--fg)',
-                  }}
-                />
-
-                {tfaError && (
-                  <p className="text-xs font-medium text-center" style={{ color: '#f87171' }} role="alert">
-                    {tfaError}
-                  </p>
+                {useBackupCode ? (
+                  <>
+                    <input
+                      type="text"
+                      autoFocus
+                      autoComplete="one-time-code"
+                      inputMode="text"
+                      value={tfaCode}
+                      onChange={(e) => {
+                        setTfaCode(e.target.value.toUpperCase());
+                        if (tfaError) setTfaError('');
+                      }}
+                      placeholder="XXXX-XXXX"
+                      maxLength={16}
+                      className="w-full px-4 py-3 rounded-2xl border text-center text-xl font-mono tracking-[0.22em] outline-none"
+                      style={{
+                        background: 'var(--bg-raised)',
+                        borderColor: tfaError ? '#ef4444' : 'var(--line-strong)',
+                        color: 'var(--fg)',
+                      }}
+                    />
+                    {tfaError && (
+                      <p className="text-xs font-medium text-center" style={{ color: '#f87171' }} role="alert">
+                        {tfaError}
+                      </p>
+                    )}
+                  </>
+                ) : (
+                  <TwoFactorCodeInput
+                    value={tfaCode}
+                    onChange={(next) => {
+                      setTfaCode(next);
+                      if (tfaError) setTfaError('');
+                    }}
+                    onComplete={async (code) => {
+                      if (tfaBusy || !pending2faToken) return;
+                      setTfaBusy(true);
+                      setTfaError('');
+                      const res = await verify2faLogin(pending2faToken, code);
+                      setTfaBusy(false);
+                      if (!res.ok) {
+                        setTfaOk(false);
+                        setTfaError(res.error || (isVi ? 'Mã xác thực không chính xác.' : 'Invalid verification code.'));
+                        return;
+                      }
+                      setTfaOk(true);
+                      window.setTimeout(() => {
+                        setPending2faToken(null);
+                        setTfaCode('');
+                        setTfaOk(false);
+                        setPassword('');
+                        pushToast({
+                          title: isVi ? 'Đăng nhập 2FA thành công!' : '2FA sign-in successful!',
+                          type: 'success',
+                        });
+                      }, 420);
+                    }}
+                    status={tfaOk ? 'ok' : tfaBusy ? 'checking' : tfaError ? 'bad' : 'idle'}
+                    statusText={
+                      tfaOk
+                        ? isVi
+                          ? 'Đã xác thực — đang đăng nhập…'
+                          : 'Verified — signing you in…'
+                        : tfaBusy
+                          ? isVi
+                            ? 'Đang kiểm tra mã…'
+                            : 'Checking code…'
+                          : tfaError || undefined
+                    }
+                    disabled={tfaBusy || tfaOk}
+                    autoFocus
+                    showIcon
+                    ariaLabel={isVi ? 'Mã xác thực 2FA 6 số' : '6-digit 2FA verification code'}
+                  />
                 )}
+
+                <div className="text-center">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setUseBackupCode((v) => !v);
+                      setTfaCode('');
+                      setTfaError('');
+                    }}
+                    className="f3-u232-alt"
+                  >
+                    {useBackupCode
+                      ? isVi
+                        ? '← Dùng mã 6 số từ ứng dụng Authenticator'
+                        : '← Use 6-digit Authenticator code'
+                      : isVi
+                        ? 'Dùng mã dự phòng một lần (XXXX-XXXX)'
+                        : 'Use a one-time backup code (XXXX-XXXX)'}
+                  </button>
+                </div>
 
                 <div className="flex items-center gap-2">
                   <button
@@ -373,6 +498,8 @@ export const AuthModal: React.FC = () => {
                       setPending2faToken(null);
                       setTfaCode('');
                       setTfaError('');
+                      setTfaOk(false);
+                      setUseBackupCode(false);
                     }}
                     className="px-4 py-2.5 rounded-2xl border text-xs font-semibold cursor-pointer"
                     style={{ background: 'transparent', borderColor: 'var(--line-strong)', color: 'var(--fg-muted)' }}
@@ -381,7 +508,7 @@ export const AuthModal: React.FC = () => {
                   </button>
                   <button
                     type="submit"
-                    disabled={tfaBusy || !tfaCode.trim()}
+                    disabled={tfaBusy || tfaOk || (!useBackupCode && tfaCode.length !== 6) || !tfaCode.trim()}
                     className="flex-1 py-2.5 rounded-2xl border-0 text-xs font-bold cursor-pointer disabled:opacity-50"
                     style={{ background: 'var(--fg)', color: 'var(--bg)' }}
                   >
@@ -401,6 +528,70 @@ export const AuthModal: React.FC = () => {
                 initialEmail={email}
                 onBack={() => setResetMode(false)}
               />
+            ) : mode === 'signin' && lastUser && !useOtherOptions ? (
+              <div className="f3-u232-wb">
+                <div className="f3-u232-wb-av" aria-hidden="true">
+                  {lastUser.avatarUrl ? (
+                    <img src={lastUser.avatarUrl} alt={lastUser.displayName} referrerPolicy="no-referrer" />
+                  ) : (
+                    lastUser.displayName.slice(0, 1).toUpperCase()
+                  )}
+                </div>
+                <h3>
+                  {isVi ? `Chào mừng quay lại, ${lastUser.displayName}` : `Welcome back, ${lastUser.displayName}`}
+                </h3>
+                <p>
+                  @{lastUser.username} · {lastUser.email}
+                </p>
+                <button
+                  type="button"
+                  className="f3-u232-pk is-primary"
+                  onClick={() => setPasskeyOpen(true)}
+                >
+                  <svg viewBox="0 0 20 20" aria-hidden="true">
+                    <circle cx="7.5" cy="7" r="3.3" fill="none" stroke="currentColor" strokeWidth="1.7" />
+                    <path
+                      d="M2 16.5c.6-2.8 2.7-4.3 5.5-4.3 1.2 0 2.3.3 3.2.8"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="1.7"
+                      strokeLinecap="round"
+                    />
+                    <circle cx="15" cy="12.5" r="2.2" fill="none" stroke="currentColor" strokeWidth="1.6" />
+                    <path d="M15 14.7v3.3M15 16.4h1.6" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+                  </svg>
+                  <span>{isVi ? 'Đăng nhập nhanh bằng Passkey' : 'Sign in with a passkey'}</span>
+                </button>
+                <div className="f3-u232-wb-links">
+                  <button
+                    type="button"
+                    className="f3-u232-alt"
+                    onClick={() => {
+                      setEmail(lastUser.email);
+                      setUseOtherOptions(true);
+                    }}
+                  >
+                    {isVi ? 'Các tùy chọn đăng nhập khác' : 'Other sign-in options'}
+                  </button>
+                  <span style={{ color: 'var(--line-strong)' }} aria-hidden="true">·</span>
+                  <button
+                    type="button"
+                    className="f3-u232-alt"
+                    onClick={() => {
+                      try {
+                        window.localStorage.removeItem('f3dn_last_user_v1');
+                      } catch {
+                        // ignore
+                      }
+                      setLastUser(null);
+                      setEmail('');
+                      setUseOtherOptions(true);
+                    }}
+                  >
+                    {isVi ? 'Đổi tài khoản' : 'Switch account'}
+                  </button>
+                </div>
+              </div>
             ) : (
             <>
 
@@ -814,7 +1005,7 @@ export const AuthModal: React.FC = () => {
             <PasskeySheet
               open={passkeyOpen}
               isVi={isVi}
-              identifier={email}
+              identifier={email || lastUser?.email}
               onCancel={() => setPasskeyOpen(false)}
               onConfirmed={(loggedInUser) => {
                 setPasskeyOpen(false);

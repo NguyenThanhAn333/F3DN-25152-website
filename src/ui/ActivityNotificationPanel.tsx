@@ -1,5 +1,6 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import './community-micro-interactions.css';
+import './activity-swipe-u071.css';
 
 interface ActivityItem {
   id: string;
@@ -37,7 +38,57 @@ export const ActivityNotificationPanel: React.FC<ActivityNotificationPanelProps>
     return 'prompt';
   });
   const [previewToast, setPreviewToast] = useState(false);
+  const [deletedIds, setDeletedIds] = useState<string[]>([]);
+  const [pendingUndoIds, setPendingUndoIds] = useState<string[]>([]);
+  const [undoEpoch, setUndoEpoch] = useState(0);
+  const [undoPaused, setUndoPaused] = useState(false);
+  const [swipeState, setSwipeState] = useState<{ id: string; dx: number; hot: boolean } | null>(null);
+  const dragRef = useRef<{ id: string; startX: number; startY: number; active: boolean; moved: boolean } | null>(null);
+  const undoTimerRef = useRef<number | null>(null);
+  const undoRemRef = useRef(5000);
+  const undoStartRef = useRef(0);
   const timersRef = useRef<number[]>([]);
+
+  useEffect(() => {
+    if (pendingUndoIds.length === 0) return undefined;
+    if (undoPaused) {
+      if (undoTimerRef.current) {
+        window.clearTimeout(undoTimerRef.current);
+        undoTimerRef.current = null;
+      }
+      undoRemRef.current = Math.max(250, undoRemRef.current - (Date.now() - undoStartRef.current));
+      return undefined;
+    }
+    undoStartRef.current = Date.now();
+    undoTimerRef.current = window.setTimeout(() => {
+      setPendingUndoIds([]);
+      undoTimerRef.current = null;
+    }, undoRemRef.current);
+    return () => {
+      if (undoTimerRef.current) {
+        window.clearTimeout(undoTimerRef.current);
+        undoTimerRef.current = null;
+      }
+    };
+  }, [pendingUndoIds.length, undoEpoch, undoPaused]);
+
+  const removeNotification = (id: string) => {
+    setDeletedIds((prev) => (prev.includes(id) ? prev : [...prev, id]));
+    setPendingUndoIds((prev) => (prev.includes(id) ? prev : [...prev, id]));
+    undoRemRef.current = 5000;
+    setUndoPaused(false);
+    setUndoEpoch((n) => n + 1);
+  };
+
+  const undoRemove = () => {
+    if (undoTimerRef.current) {
+      window.clearTimeout(undoTimerRef.current);
+      undoTimerRef.current = null;
+    }
+    const toRestore = pendingUndoIds;
+    setDeletedIds((prev) => prev.filter((id) => !toRestore.includes(id)));
+    setPendingUndoIds([]);
+  };
 
   const handleTurnOnNotifications = async () => {
     try {
@@ -120,8 +171,10 @@ export const ActivityNotificationPanel: React.FC<ActivityNotificationPanelProps>
     [isVi, readIds]
   );
 
-  const unreadCount = items.filter((i) => !i.read).length;
+  const activeItems = items.filter((i) => !deletedIds.includes(i.id));
+  const unreadCount = activeItems.filter((i) => !i.read).length;
   const visible = filter === 'mentions' ? items.filter((i) => i.isMention) : items;
+  const activeVisibleCount = visible.filter((i) => !deletedIds.includes(i.id)).length;
 
   const triggerBellRing = () => {
     setRinging(false);
@@ -350,77 +403,208 @@ export const ActivityNotificationPanel: React.FC<ActivityNotificationPanelProps>
         </div>
       )}
 
-      {/* Notification List */}
-      <ul className="m-0 p-0 list-none space-y-1" aria-live="polite">
+      {/* Notification List (Lucian #071 Swipe-to-Delete + Undo) */}
+      <ul className="m-0 p-0 list-none space-y-1.5" aria-live="polite">
         {visible.map((act) => {
           const isFollowing = followed.includes(act.handle);
+          const isDeleted = deletedIds.includes(act.id);
+          const isSwiping = swipeState?.id === act.id;
+          const dx = isSwiping ? swipeState.dx : 0;
+          const isHot = isSwiping && swipeState.hot;
           return (
-            <li key={act.id}>
-              <div
-                role="button"
-                tabIndex={0}
-                onClick={() => markRead(act.id)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' || e.key === ' ') {
-                    e.preventDefault();
-                    markRead(act.id);
-                  }
-                }}
-                className={`f3-u074-row ${act.read ? 'is-read' : ''}`}
-              >
-                <span
-                  className="f3-u074-av"
-                  style={{ '--g': act.grad } as React.CSSProperties}
-                  aria-hidden="true"
-                >
-                  {act.handle.slice(0, 2).toUpperCase()}
-                  <em>{renderBadgeIcon(act.kind)}</em>
-                </span>
-
-                <div className="flex-1 min-w-0 space-y-1">
-                  <div className="text-xs sm:text-[13px] leading-relaxed" style={{ color: 'var(--fg-muted)' }}>
-                    <strong className="font-bold" style={{ color: 'var(--fg)' }}>
-                      {act.handle === 'f3dn.25152' ? 'F3DN' : act.handle}
-                    </strong>
-                    <span>{act.action}</span>
+            <li key={act.id} className={`f3-u071-slot${isDeleted ? ' is-out' : ''}`}>
+              <div>
+                <div className={`f3-u071-item${isHot ? ' is-hot' : ''}`}>
+                  <div className="f3-u071-bg" aria-hidden="true">
+                    <svg viewBox="0 0 24 24">
+                      <path d="M4 7h16M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2M7 7l1 12a2 2 0 0 0 2 2h4a2 2 0 0 0 2-2l1-12" />
+                    </svg>
                   </div>
-                  <div className="flex items-center justify-between gap-2">
-                    <small className="font-mono text-[11px]" style={{ color: 'var(--fg-faint)' }}>
-                      {act.time}
-                    </small>
-                    {act.followBack && (
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          onToggleFollow(act.handle);
-                          markRead(act.id);
-                        }}
-                        className="px-3 py-1 rounded-full text-[11px] font-semibold border cursor-pointer shrink-0 transition"
-                        style={{
-                          background: isFollowing ? 'transparent' : 'var(--fg)',
-                          color: isFollowing ? 'var(--fg-muted)' : 'var(--bg)',
-                          borderColor: 'var(--line-strong)',
-                        }}
-                      >
-                        {isFollowing
-                          ? isVi
-                            ? 'Đang theo dõi'
-                            : 'Following'
-                          : isVi
-                            ? 'Theo dõi lại'
-                            : 'Follow back'}
-                      </button>
-                    )}
+                  <div
+                    role="button"
+                    tabIndex={isDeleted ? -1 : 0}
+                    onPointerDown={(e) => {
+                      if ((e.target as HTMLElement).closest('button')) return;
+                      dragRef.current = {
+                        id: act.id,
+                        startX: e.clientX,
+                        startY: e.clientY,
+                        active: false,
+                        moved: false,
+                      };
+                    }}
+                    onPointerMove={(e) => {
+                      const d = dragRef.current;
+                      if (!d || d.id !== act.id) return;
+                      const diffX = e.clientX - d.startX;
+                      const diffY = e.clientY - d.startY;
+                      if (!d.active) {
+                        if (Math.abs(diffY) > 10 && Math.abs(diffY) > Math.abs(diffX)) {
+                          dragRef.current = null;
+                          return;
+                        }
+                        if (diffX < -10) {
+                          d.active = true;
+                          d.moved = true;
+                        } else {
+                          return;
+                        }
+                      }
+                      const clamped = Math.max(-132, Math.min(0, diffX));
+                      setSwipeState({ id: act.id, dx: clamped, hot: clamped <= -76 });
+                    }}
+                    onPointerUp={() => {
+                      const d = dragRef.current;
+                      dragRef.current = null;
+                      if (d && d.id === act.id && swipeState?.id === act.id) {
+                        if (swipeState.hot) {
+                          setSwipeState(null);
+                          removeNotification(act.id);
+                          return;
+                        }
+                        setSwipeState(null);
+                      }
+                    }}
+                    onPointerCancel={() => {
+                      dragRef.current = null;
+                      setSwipeState(null);
+                    }}
+                    onClick={() => {
+                      if (dragRef.current?.moved) return;
+                      markRead(act.id);
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        markRead(act.id);
+                      } else if (e.key === 'Delete' || e.key === 'Backspace') {
+                        e.preventDefault();
+                        removeNotification(act.id);
+                      }
+                    }}
+                    style={dx !== 0 ? { transform: `translateX(${dx}px)` } : undefined}
+                    className={`f3-u074-row f3-u071-fg ${act.read ? 'is-read' : ''}${isSwiping ? ' is-drag' : ''}`}
+                  >
+                    <span
+                      className="f3-u074-av"
+                      style={{ '--g': act.grad } as React.CSSProperties}
+                      aria-hidden="true"
+                    >
+                      {act.handle.slice(0, 2).toUpperCase()}
+                      <em>{renderBadgeIcon(act.kind)}</em>
+                    </span>
+
+                    <div className="flex-1 min-w-0 space-y-1">
+                      <div className="text-xs sm:text-[13px] leading-relaxed" style={{ color: 'var(--fg-muted)' }}>
+                        <strong className="font-bold" style={{ color: 'var(--fg)' }}>
+                          {act.handle === 'f3dn.25152' ? 'F3DN' : act.handle}
+                        </strong>
+                        <span>{act.action}</span>
+                      </div>
+                      <div className="flex items-center justify-between gap-2">
+                        <small className="font-mono text-[11px]" style={{ color: 'var(--fg-faint)' }}>
+                          {act.time}
+                        </small>
+                        {act.followBack && (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onToggleFollow(act.handle);
+                              markRead(act.id);
+                            }}
+                            className="px-3 py-1 rounded-full text-[11px] font-semibold border cursor-pointer shrink-0 transition"
+                            style={{
+                              background: isFollowing ? 'transparent' : 'var(--fg)',
+                              color: isFollowing ? 'var(--fg-muted)' : 'var(--bg)',
+                              borderColor: 'var(--line-strong)',
+                            }}
+                          >
+                            {isFollowing
+                              ? isVi
+                                ? 'Đang theo dõi'
+                                : 'Following'
+                              : isVi
+                                ? 'Theo dõi lại'
+                                : 'Follow back'}
+                          </button>
+                        )}
+                      </div>
+                    </div>
+
+                    <button
+                      type="button"
+                      className="f3-u071-del"
+                      aria-label={isVi ? 'Xóa thông báo' : 'Delete notification'}
+                      title={isVi ? 'Xóa thông báo (hoặc vuốt sang trái)' : 'Delete notification (or swipe left)'}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        removeNotification(act.id);
+                      }}
+                    >
+                      <svg viewBox="0 0 24 24" aria-hidden="true">
+                        <path d="M4 7h16M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2M7 7l1 12a2 2 0 0 0 2 2h4a2 2 0 0 0 2-2l1-12" />
+                      </svg>
+                    </button>
+
+                    <span className="f3-u074-dot" aria-hidden="true" />
                   </div>
                 </div>
-
-                <span className="f3-u074-dot" aria-hidden="true" />
               </div>
             </li>
           );
         })}
       </ul>
+
+      {activeVisibleCount === 0 && (
+        <div className="py-8 text-center space-y-2">
+          <p className="text-xs font-semibold" style={{ color: 'var(--fg-faint)' }}>
+            {isVi ? 'Không còn thông báo nào.' : 'No notifications left.'}
+          </p>
+          {deletedIds.length > 0 && (
+            <button
+              type="button"
+              onClick={() => {
+                setDeletedIds([]);
+                setPendingUndoIds([]);
+              }}
+              className="px-3.5 py-1.5 rounded-full border text-xs font-bold cursor-pointer"
+              style={{ borderColor: 'var(--line-strong)', background: 'transparent', color: 'var(--fg)' }}
+            >
+              {isVi ? 'Khôi phục thông báo' : 'Restore notifications'}
+            </button>
+          )}
+        </div>
+      )}
+
+      {pendingUndoIds.length > 0 && (
+        <div className="f3-u071-sb-wrap" role="status" aria-live="polite">
+          <div
+            className="f3-u071-sb is-on"
+            onMouseEnter={() => setUndoPaused(true)}
+            onMouseLeave={() => setUndoPaused(false)}
+            onFocus={() => setUndoPaused(true)}
+            onBlur={() => setUndoPaused(false)}
+          >
+            <svg className="f3-u071-rg" viewBox="0 0 24 24" aria-hidden="true">
+              <circle className="tr" cx="12" cy="12" r="9.5" />
+              <circle key={undoEpoch} className="fg" cx="12" cy="12" r="9.5" pathLength={100} />
+            </svg>
+            <span>
+              {pendingUndoIds.length === 1
+                ? isVi
+                  ? 'Đã xóa thông báo'
+                  : 'Notification removed'
+                : isVi
+                  ? `Đã xóa ${pendingUndoIds.length} thông báo`
+                  : `${pendingUndoIds.length} notifications removed`}
+            </span>
+            <button type="button" className="f3-u071-undo" onClick={undoRemove}>
+              {isVi ? 'Hoàn tác' : 'Undo'}
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

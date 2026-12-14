@@ -1,6 +1,5 @@
 import React, { useEffect, useId, useRef, useState } from 'react';
 import { apiClient } from '../services/apiClient';
-import { OtpCodeInput } from '../ui/OtpCodeInput';
 import './password-reset-u405.css';
 
 interface PasswordResetPanelProps {
@@ -9,7 +8,7 @@ interface PasswordResetPanelProps {
   onBack: () => void;
 }
 
-const COOL_SECONDS = 20;
+const COOL_SECONDS = 30;
 
 export const PasswordResetPanel: React.FC<PasswordResetPanelProps> = ({
   isVi,
@@ -25,12 +24,20 @@ export const PasswordResetPanel: React.FC<PasswordResetPanelProps> = ({
 
   const [email, setEmail] = useState(initialEmail);
   const [focused, setFocused] = useState(false);
-  const [err, setErr] = useState(false);
+  const [err, setErr] = useState('');
   const [shakeTick, setShakeTick] = useState(0);
+  const [sending, setSending] = useState(false);
   const [sent, setSent] = useState(false);
   const [left, setLeft] = useState(COOL_SECONDS);
-  const [otpCode, setOtpCode] = useState('251520');
-  const [verified, setVerified] = useState(false);
+
+  // Real OTP + New Password state
+  const [otpInput, setOtpInput] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [showPw, setShowPw] = useState(false);
+  const [resetting, setResetting] = useState(false);
+  const [resetErr, setResetErr] = useState('');
+  const [done, setDone] = useState(false);
 
   useEffect(() => {
     if (!sent || left <= 0) return undefined;
@@ -61,42 +68,85 @@ export const PasswordResetPanel: React.FC<PasswordResetPanelProps> = ({
     );
   };
 
-  const dispatchResetRequest = (targetEmail: string) => {
-    void apiClient
-      .submitContact({
-        name: 'Password Reset Request',
-        email: targetEmail,
-        message: `[F3DN Password Reset] Yêu cầu đặt lại mật khẩu cho email: ${targetEmail}`,
-      })
-      .catch(() => {});
-  };
-
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    const v = email.trim();
+    const v = email.trim().toLowerCase();
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(v)) {
-      setErr(true);
+      setErr(isVi ? 'Vui lòng nhập địa chỉ email hợp lệ.' : 'Please enter a valid email address.');
       setShakeTick((n) => n + 1);
       inputRef.current?.focus();
       return;
     }
-    setErr(false);
-    const nextCode = String(Math.floor(100000 + Math.random() * 900000));
-    setOtpCode(nextCode);
-    setVerified(false);
-    flyPlane(sendBtnRef.current);
-    dispatchResetRequest(v);
-    window.setTimeout(() => {
-      setSent(true);
-      setLeft(COOL_SECONDS);
-    }, 360);
+    setErr('');
+    setSending(true);
+    try {
+      await apiClient.requestEmailOtp(v, 'reset');
+      flyPlane(sendBtnRef.current);
+      setDone(false);
+      setResetErr('');
+      setOtpInput('');
+      window.setTimeout(() => {
+        setSent(true);
+        setLeft(COOL_SECONDS);
+      }, 320);
+    } catch (error) {
+      setErr(error instanceof Error ? error.message : isVi ? 'Không thể gửi mã OTP.' : 'Failed to send OTP.');
+      setShakeTick((n) => n + 1);
+    } finally {
+      setSending(false);
+    }
   };
 
-  const handleResend = () => {
-    if (left > 0) return;
-    flyPlane(resendBtnRef.current);
-    dispatchResetRequest(email.trim());
-    setLeft(COOL_SECONDS);
+  const handleResend = async () => {
+    if (left > 0 || sending) return;
+    setSending(true);
+    setResetErr('');
+    try {
+      await apiClient.requestEmailOtp(email.trim().toLowerCase(), 'reset');
+      flyPlane(resendBtnRef.current);
+      setLeft(COOL_SECONDS);
+    } catch (error) {
+      setResetErr(error instanceof Error ? error.message : isVi ? 'Không thể gửi lại mã OTP.' : 'Could not resend OTP.');
+    } finally {
+      setSending(false);
+    }
+  };
+
+  const handleConfirmReset = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleanOtp = otpInput.replace(/\D/g, '');
+    if (cleanOtp.length !== 6) {
+      setResetErr(isVi ? 'Vui lòng nhập đủ 6 chữ số OTP trong hộp thư.' : 'Please enter the 6-digit OTP from your inbox.');
+      return;
+    }
+    if (newPassword.length < 8 || !/\d/.test(newPassword) || !/[^A-Za-z0-9\s]/.test(newPassword)) {
+      setResetErr(
+        isVi
+          ? 'Mật khẩu mới cần ít nhất 8 ký tự, gồm 1 chữ số và 1 ký tự đặc biệt.'
+          : 'New password needs 8+ chars, 1 digit, and 1 special character.'
+      );
+      return;
+    }
+    if (newPassword !== confirmPassword) {
+      setResetErr(isVi ? 'Mật khẩu xác nhận không khớp.' : 'Passwords do not match.');
+      return;
+    }
+
+    setResetting(true);
+    setResetErr('');
+    try {
+      await apiClient.resetPasswordWithOtp(email.trim().toLowerCase(), cleanOtp, newPassword);
+      setDone(true);
+      setNewPassword('');
+      setConfirmPassword('');
+      setOtpInput('');
+    } catch (error) {
+      setResetErr(
+        error instanceof Error ? error.message : isVi ? 'Đặt lại mật khẩu thất bại.' : 'Password reset failed.'
+      );
+    } finally {
+      setResetting(false);
+    }
   };
 
   const dashOffset = left <= 0 ? 0 : Number((62.8 * (1 - left / COOL_SECONDS)).toFixed(1));
@@ -124,18 +174,24 @@ export const PasswordResetPanel: React.FC<PasswordResetPanelProps> = ({
                 onBlur={() => setFocused(false)}
                 onChange={(e) => {
                   setEmail(e.target.value);
-                  if (err) setErr(false);
+                  if (err) setErr('');
                 }}
               />
               <label htmlFor={inputId}>{isVi ? 'Email tài khoản' : 'Account email'}</label>
             </div>
             {err && (
               <p className="text-xs mt-1.5 font-medium" style={{ color: 'var(--danger, #ef4444)' }}>
-                {isVi ? 'Vui lòng nhập địa chỉ email hợp lệ.' : 'Please enter a valid email address.'}
+                {err}
               </p>
             )}
-            <button ref={sendBtnRef} type="submit" className="f3-u405-send">
-              {isVi ? 'Gửi yêu cầu đặt lại mật khẩu' : 'Send reset link'}
+            <button ref={sendBtnRef} type="submit" disabled={sending} className="f3-u405-send">
+              {sending
+                ? isVi
+                  ? 'Đang gửi mã OTP...'
+                  : 'Sending OTP...'
+                : isVi
+                  ? 'Gửi mã OTP qua Email'
+                  : 'Send Email OTP'}
             </button>
           </form>
 
@@ -149,7 +205,7 @@ export const PasswordResetPanel: React.FC<PasswordResetPanelProps> = ({
               <path className="fr" d="M6 22v28a6 6 0 0 0 6 6h48a6 6 0 0 0 6-6V22L38.6 40.6a4.5 4.5 0 0 1-5.2 0z" />
               <path className="fl" d="M8 17.5c-1.2-.9-.6-1.5.9-1.5h54.2c1.5 0 2.1.6.9 1.5L38.4 37a4 4 0 0 1-4.8 0z" />
             </svg>
-            <b>{isVi ? 'Đã gửi yêu cầu hỗ trợ' : 'Check your email'}</b>
+            <b>{isVi ? 'Đã gửi mã OTP tới email' : 'OTP sent to your email'}</b>
             <span className="f3-u405-to">
               <span>{email.trim()}</span>
               <button
@@ -157,6 +213,7 @@ export const PasswordResetPanel: React.FC<PasswordResetPanelProps> = ({
                 className="f3-u405-chg"
                 onClick={() => {
                   setSent(false);
+                  setDone(false);
                   window.setTimeout(() => inputRef.current?.focus(), 220);
                 }}
               >
@@ -167,8 +224,8 @@ export const PasswordResetPanel: React.FC<PasswordResetPanelProps> = ({
               ref={resendBtnRef}
               type="button"
               className={`f3-u405-re${left <= 0 ? ' is-ready' : ''}`}
-              disabled={left > 0}
-              onClick={handleResend}
+              disabled={left > 0 || sending}
+              onClick={() => void handleResend()}
             >
               <span className="f3-u405-ring" aria-hidden="true">
                 <svg viewBox="0 0 26 26">
@@ -191,32 +248,108 @@ export const PasswordResetPanel: React.FC<PasswordResetPanelProps> = ({
         </div>
       </div>
 
-      {/* Lucian #406 — 6-digit animated verification code */}
+      {/* Real 6-digit Email OTP + New Password Form */}
       {sent && (
         <div
-          className="rounded-2xl border p-3.5 text-center space-y-2"
+          className="rounded-2xl border p-4 space-y-3"
           style={{ background: 'var(--bg-raised)', borderColor: 'var(--line-strong)' }}
         >
-          {verified ? (
-            <div className="py-1 text-xs font-semibold" style={{ color: 'var(--green, #10b981)' }}>
-              {isVi
-                ? 'Đã xác thực mã thành công! Yêu cầu đặt lại mật khẩu đã được chuyển tới quản trị viên F3DN.'
-                : 'Code verified! Your password reset request has been prioritized for F3DN support.'}
+          {done ? (
+            <div className="space-y-2 text-center py-1">
+              <div className="text-xs font-bold" style={{ color: 'var(--green, #10b981)' }}>
+                {isVi
+                  ? 'Đặt lại mật khẩu thành công! Bạn có thể đăng nhập bằng mật khẩu mới ngay bây giờ.'
+                  : 'Password reset successful! You can now sign in with your new password.'}
+              </div>
+              <button
+                type="button"
+                onClick={onBack}
+                className="px-4 py-2 rounded-xl border-0 text-xs font-bold cursor-pointer"
+                style={{ background: 'var(--fg)', color: 'var(--bg)' }}
+              >
+                {isVi ? 'Đăng nhập ngay' : 'Sign in now'}
+              </button>
             </div>
           ) : (
-            <>
-              <p className="text-xs font-medium" style={{ color: 'var(--fg-muted)' }}>
-                {isVi ? 'Nhập mã xác nhận 6 chữ số' : 'Enter 6-digit verification code'}{' '}
-                <span className="font-mono font-bold" style={{ color: 'var(--fg)' }}>
-                  ({otpCode})
-                </span>
-              </p>
-              <OtpCodeInput
-                expectedCode={otpCode}
-                isVi={isVi}
-                onVerified={() => setVerified(true)}
-              />
-            </>
+            <form className="space-y-3" onSubmit={handleConfirmReset}>
+              <div className="space-y-1">
+                <label className="text-xs font-semibold block" style={{ color: 'var(--fg-muted)' }}>
+                  {isVi ? 'Mã OTP 6 chữ số (trong hộp thư email)' : '6-digit Email OTP'}
+                </label>
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  autoComplete="one-time-code"
+                  maxLength={6}
+                  value={otpInput}
+                  onChange={(e) => setOtpInput(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                  placeholder="000000"
+                  className="w-full px-3 py-2.5 rounded-xl border text-center text-lg font-mono tracking-[0.32em] outline-none"
+                  style={{ background: 'var(--bg)', borderColor: 'var(--line-strong)', color: 'var(--fg)' }}
+                />
+              </div>
+
+              <div className="space-y-1">
+                <div className="flex items-center justify-between">
+                  <label className="text-xs font-semibold" style={{ color: 'var(--fg-muted)' }}>
+                    {isVi ? 'Mật khẩu mới' : 'New password'}
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => setShowPw((v) => !v)}
+                    className="text-[11px] border-0 bg-transparent p-0 cursor-pointer underline"
+                    style={{ color: 'var(--accent)' }}
+                  >
+                    {showPw ? (isVi ? 'Ẩn' : 'Hide') : isVi ? 'Hiện' : 'Show'}
+                  </button>
+                </div>
+                <input
+                  type={showPw ? 'text' : 'password'}
+                  autoComplete="new-password"
+                  value={newPassword}
+                  onChange={(e) => setNewPassword(e.target.value)}
+                  placeholder={isVi ? '8+ ký tự, 1 số, 1 ký tự đặc biệt' : '8+ chars, 1 number, 1 symbol'}
+                  className="w-full px-3 py-2 rounded-xl border text-xs outline-none"
+                  style={{ background: 'var(--bg)', borderColor: 'var(--line-strong)', color: 'var(--fg)' }}
+                />
+              </div>
+
+              <div className="space-y-1">
+                <label className="text-xs font-semibold block" style={{ color: 'var(--fg-muted)' }}>
+                  {isVi ? 'Xác nhận mật khẩu mới' : 'Confirm new password'}
+                </label>
+                <input
+                  type={showPw ? 'text' : 'password'}
+                  autoComplete="new-password"
+                  value={confirmPassword}
+                  onChange={(e) => setConfirmPassword(e.target.value)}
+                  placeholder="••••••••"
+                  className="w-full px-3 py-2 rounded-xl border text-xs outline-none"
+                  style={{ background: 'var(--bg)', borderColor: 'var(--line-strong)', color: 'var(--fg)' }}
+                />
+              </div>
+
+              {resetErr && (
+                <p className="text-xs font-medium m-0" style={{ color: '#f87171' }} role="alert">
+                  {resetErr}
+                </p>
+              )}
+
+              <button
+                type="submit"
+                disabled={resetting || otpInput.length !== 6}
+                className="w-full py-2.5 rounded-xl border-0 text-xs font-bold cursor-pointer disabled:opacity-50"
+                style={{ background: 'var(--fg)', color: 'var(--bg)' }}
+              >
+                {resetting
+                  ? isVi
+                    ? 'Đang đặt lại mật khẩu...'
+                    : 'Resetting password...'
+                  : isVi
+                    ? 'Xác nhận OTP & Đặt mật khẩu mới'
+                    : 'Verify OTP & Reset Password'}
+              </button>
+            </form>
           )}
         </div>
       )}

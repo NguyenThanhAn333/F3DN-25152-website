@@ -93,7 +93,14 @@ export const apiClient = {
       body: JSON.stringify(payload),
     }),
   login: (payload: { email?: string; username?: string; password: string }) =>
-    requestJson<{ user: CommunityUser; followedHandles: string[] }>('/api/auth/login', {
+    requestJson<{
+      user?: CommunityUser;
+      followedHandles?: string[];
+      requires2fa?: boolean;
+      pendingToken?: string;
+      username?: string;
+      displayName?: string;
+    }>('/api/auth/login', {
       method: 'POST',
       body: JSON.stringify(payload),
     }),
@@ -439,6 +446,50 @@ export const apiClient = {
     requestJson<{ ok: boolean; user: CommunityUser }>('/api/auth/passkey/login/verify', {
       method: 'POST',
       body: JSON.stringify({ response }),
+    }),
+
+  // Two-Factor Authentication (2FA · TOTP Authenticator)
+  setup2fa: () =>
+    requestJson<{ secret: string; otpauthUri: string }>('/api/auth/2fa/setup', {
+      method: 'POST',
+      body: JSON.stringify({}),
+    }),
+  enable2fa: (code: string) =>
+    requestJson<{ ok: boolean; user: CommunityUser; backupCodes: string[] }>('/api/auth/2fa/enable', {
+      method: 'POST',
+      body: JSON.stringify({ code }),
+    }),
+  disable2fa: (code: string) =>
+    requestJson<{ ok: boolean; user: CommunityUser }>('/api/auth/2fa/disable', {
+      method: 'POST',
+      body: JSON.stringify({ code }),
+    }),
+  verify2faLogin: (pendingToken: string, code: string) =>
+    requestJson<{
+      ok: boolean;
+      user: CommunityUser;
+      followedHandles?: string[];
+      usedBackupCode?: boolean;
+    }>('/api/auth/2fa/verify-login', {
+      method: 'POST',
+      body: JSON.stringify({ pendingToken, code }),
+    }),
+
+  // Email OTP (Password Reset & Passwordless Email Login)
+  requestEmailOtp: (email: string, purpose: 'reset' | 'login') =>
+    requestJson<{ ok: boolean; sent: boolean; provider?: string; expiresInSec?: number }>('/api/auth/otp/request', {
+      method: 'POST',
+      body: JSON.stringify({ email, purpose }),
+    }),
+  resetPasswordWithOtp: (email: string, code: string, newPassword: string) =>
+    requestJson<{ ok: boolean }>('/api/auth/otp/reset-password', {
+      method: 'POST',
+      body: JSON.stringify({ email, code, newPassword }),
+    }),
+  loginWithEmailOtp: (email: string, code: string) =>
+    requestJson<{ ok: boolean; user: CommunityUser; followedHandles?: string[] }>('/api/auth/otp/login', {
+      method: 'POST',
+      body: JSON.stringify({ email, code }),
     }),
 };
 

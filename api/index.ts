@@ -14,13 +14,23 @@ import {
   buildClearWebAuthnChallengeCookie,
   buildSessionCookieHeader,
   buildWebAuthnChallengeCookie,
+  createPending2faToken,
   createSessionToken,
   getSessionFromRequest,
   hashPassword,
   readWebAuthnChallenge,
   toPublicUser,
   verifyPassword,
+  verifyPending2faToken,
 } from './_lib/auth.js';
+import {
+  buildOtpAuthUri,
+  generateBackupCodes,
+  generateTotpSecret,
+  hashBackupCode,
+  verifyTotpCode,
+} from './_lib/totp.js';
+import { isMailConfigured, sendOtpEmail } from './_lib/mailer.js';
 import {
   checkRateLimit,
   getClientIp,
@@ -455,6 +465,17 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
       });
     }
 
+    // If 2FA is enabled on this account, require 6-digit TOTP / backup code before issuing session
+    if (matched.totpEnabled && matched.totpSecret) {
+      const pendingToken = createPending2faToken(matched.id);
+      return sendJson(res, 200, {
+        requires2fa: true,
+        pendingToken,
+        username: matched.username,
+        displayName: matched.displayName,
+      });
+    }
+
     const publicUser = toPublicUser(matched);
     const token = createSessionToken(publicUser);
     return sendJson(
@@ -734,12 +755,367 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
     );
   }
 
-  // Google OAuth 2.0
+  // ---------------------------------------------------------------------------
+  // 2a-bis. Two-Factor Authentication (2FA · RFC 6238 TOTP Authenticator App)
+  // ---------------------------------------------------------------------------
+  if (path === '/api/auth/2fa/setup' && method === 'POST') {
+    if (!session) {
+      return sendJson(res, 401, { error: 'Vui lòng đăng nhập để thiết lập 2FA.' });
+    }
+    const result = await mutateDb<{ secret?: string; otpauthUri?: string; error?: string }>((db) => {
+      const user = db.users.find((u) => u.id === session.id || u.username === session.username);
+      if (!user) return { error: 'Không tìm thấy tài khoản.' };
+      const secret = generateTotpSecret();
+      user.totpPendingSecret = secret;
+      user.updatedAt = new Date().toISOString();
+      const label = user.email || user.username;
+      return { secret, otpauthUri: buildOtpAuthUri(label, secret, 'F3DN #25152') };
+    });
+    if (result.error || !result.secret || !result.otpauthUri) {
+      return sendJson(res, 404, { error: result.error || 'Không thể khởi tạo 2FA.' });
+    }
+    return sendJson(res, 200, {
+      secret: result.secret,
+      otpauthUri: result.otpauthUri,
+    });
+  }
+
+  if (path === '/api/auth/2fa/enable' && method === 'POST') {
+    if (!session) {
+      return sendJson(res, 401, { error: 'Vui lòng đăng nhập để bật 2FA.' });
+    }
+    const rl = checkRateLimit(`2fa_enable:${ip}`, 15, 10 * 60 * 1000);
+    if (!rl.allowed) {
+      return sendJson(res, 429, { error: 'Thử sai quá nhiều lần. Vui lòng đợi vài phút.' });
+    }
+    const body = await parseBodyOrError(req, res);
+    if (!body) return;
+    const code = sanitizeString(body.code, 16);
+
+    const outcome = await mutateDb<{ user?: DbUser; backupCodes?: string[]; status?: number; error?: string }>((db) => {
+      const user = db.users.find((u) => u.id === session.id || u.username === session.username);
+      if (!user) return { status: 404, error: 'Không tìm thấy tài khoản.' };
+      if (!user.totpPendingSecret) {
+        return { status: 400, error: 'Phiên thiết lập 2FA đã hết hạn. Vui lòng bấm Bật 2FA lại.' };
+      }
+      if (!verifyTotpCode(user.totpPendingSecret, code, 1)) {
+        return { status: 400, error: 'Mã 6 số không chính xác. Vui lòng kiểm tra lại ứng dụng Authenticator.' };
+      }
+      const { plain, hashes } = generateBackupCodes(8);
+      user.totpSecret = user.totpPendingSecret;
+      delete user.totpPendingSecret;
+      user.totpEnabled = true;
+      user.totpEnabledAt = new Date().toISOString();
+      user.totpBackupCodeHashes = hashes;
+      user.updatedAt = user.totpEnabledAt;
+      pushActivity(db, user.id, 'security', 'Đã bật xác thực 2 bước (2FA Authenticator)');
+      return { user, backupCodes: plain };
+    });
+
+    if (outcome.error || !outcome.user) {
+      return sendJson(res, outcome.status || 400, { error: outcome.error || 'Không thể bật 2FA.' });
+    }
+    return sendJson(res, 200, {
+      ok: true,
+      user: toPublicUser(outcome.user),
+      backupCodes: outcome.backupCodes || [],
+    });
+  }
+
+  if (path === '/api/auth/2fa/disable' && method === 'POST') {
+    if (!session) {
+      return sendJson(res, 401, { error: 'Vui lòng đăng nhập để tắt 2FA.' });
+    }
+    const body = await parseBodyOrError(req, res);
+    if (!body) return;
+    const code = sanitizeString(body.code, 24);
+    if (!code) {
+      return sendJson(res, 400, { error: 'Vui lòng nhập mã 6 số từ ứng dụng Authenticator (hoặc mã dự phòng) để tắt 2FA.' });
+    }
+
+    const outcome = await mutateDb<{ user?: DbUser; status?: number; error?: string }>((db) => {
+      const user = db.users.find((u) => u.id === session.id || u.username === session.username);
+      if (!user) return { status: 404, error: 'Không tìm thấy tài khoản.' };
+      if (!user.totpEnabled || !user.totpSecret) {
+        return { status: 400, error: 'Tài khoản này chưa bật 2FA.' };
+      }
+      const totpOk = verifyTotpCode(user.totpSecret, code, 1);
+      const hashed = hashBackupCode(code);
+      const backupIdx = (user.totpBackupCodeHashes || []).indexOf(hashed);
+      if (!totpOk && backupIdx === -1) {
+        return { status: 401, error: 'Mã 2FA hoặc mã dự phòng không chính xác.' };
+      }
+      user.totpEnabled = false;
+      delete user.totpSecret;
+      delete user.totpPendingSecret;
+      delete user.totpBackupCodeHashes;
+      delete user.totpEnabledAt;
+      user.updatedAt = new Date().toISOString();
+      pushActivity(db, user.id, 'security', 'Đã tắt xác thực 2 bước (2FA)');
+      return { user };
+    });
+
+    if (outcome.error || !outcome.user) {
+      return sendJson(res, outcome.status || 400, { error: outcome.error || 'Không thể tắt 2FA.' });
+    }
+    return sendJson(res, 200, { ok: true, user: toPublicUser(outcome.user) });
+  }
+
+  if (path === '/api/auth/2fa/verify-login' && method === 'POST') {
+    const rl = checkRateLimit(`2fa_login:${ip}`, 15, 10 * 60 * 1000);
+    if (!rl.allowed) {
+      return sendJson(res, 429, { error: 'Thử mã 2FA sai quá nhiều lần. Vui lòng đợi vài phút.' });
+    }
+    const body = await parseBodyOrError(req, res);
+    if (!body) return;
+    const pendingToken = sanitizeString(body.pendingToken, 500);
+    const code = sanitizeString(body.code, 24);
+    const userId = verifyPending2faToken(pendingToken);
+    if (!userId) {
+      return sendJson(res, 401, { error: 'Phiên xác thực 2FA đã hết hạn. Vui lòng đăng nhập lại.' });
+    }
+    if (!code) {
+      return sendJson(res, 400, { error: 'Vui lòng nhập mã 6 số từ ứng dụng Authenticator.' });
+    }
+
+    const outcome = await mutateDb<{ user?: DbUser; usedBackupCode?: boolean; error?: string }>((db) => {
+      const user = db.users.find((u) => u.id === userId);
+      if (!user || !user.totpEnabled || !user.totpSecret) {
+        return { error: 'Tài khoản không hợp lệ hoặc chưa bật 2FA.' };
+      }
+      if (verifyTotpCode(user.totpSecret, code, 1)) {
+        return { user, usedBackupCode: false };
+      }
+      const hashed = hashBackupCode(code);
+      const idx = (user.totpBackupCodeHashes || []).indexOf(hashed);
+      if (idx >= 0) {
+        user.totpBackupCodeHashes!.splice(idx, 1);
+        user.updatedAt = new Date().toISOString();
+        return { user, usedBackupCode: true };
+      }
+      return { error: 'Mã 6 số hoặc mã dự phòng không chính xác.' };
+    });
+
+    if (outcome.error || !outcome.user) {
+      return sendJson(res, 401, { error: outcome.error || 'Xác thực 2FA thất bại.' });
+    }
+
+    const publicUser = toPublicUser(outcome.user);
+    const sessionToken = createSessionToken(publicUser);
+    return sendJson(
+      res,
+      200,
+      {
+        ok: true,
+        user: publicUser,
+        followedHandles: outcome.user.followedHandles,
+        usedBackupCode: Boolean(outcome.usedBackupCode),
+      },
+      { 'Set-Cookie': buildSessionCookieHeader(sessionToken) }
+    );
+  }
+
+  // ---------------------------------------------------------------------------
+  // 2a-ter. Email OTP (Password Reset & Passwordless Email Login)
+  // ---------------------------------------------------------------------------
+  if (path === '/api/auth/otp/request' && method === 'POST') {
+    const rl = checkRateLimit(`email_otp_req:${ip}`, 6, 10 * 60 * 1000);
+    if (!rl.allowed) {
+      return sendJson(res, 429, { error: 'Bạn đã yêu cầu gửi mã OTP quá nhiều lần. Vui lòng đợi vài phút.' });
+    }
+    const body = await parseBodyOrError(req, res);
+    if (!body) return;
+
+    const email = sanitizeString(body.email, 120).toLowerCase();
+    const purpose = body.purpose === 'login' ? 'login' : 'reset';
+    if (!EMAIL_RE.test(email)) {
+      return sendJson(res, 400, { field: 'email', error: 'Địa chỉ email không hợp lệ.' });
+    }
+
+    const db = await readDb();
+    const matched = db.users.find((u) => u.email.toLowerCase() === email);
+    if (!matched) {
+      return sendJson(res, 404, {
+        field: 'email',
+        error: 'Email này chưa được đăng ký tài khoản trên F3DN.',
+      });
+    }
+
+    const now = Date.now();
+    const existingOtp = (db.emailOtps || []).find(
+      (o) => o.email === email && o.purpose === purpose && o.expiresAt > now
+    );
+    if (existingOtp && now - existingOtp.createdAt < 25_000) {
+      const waitSec = Math.ceil((25_000 - (now - existingOtp.createdAt)) / 1000);
+      return sendJson(res, 429, { error: `Vui lòng đợi ${waitSec} giây trước khi gửi lại mã OTP.` });
+    }
+
+    const code = String(crypto.randomInt(100000, 1000000));
+    const codeHash = crypto.createHash('sha256').update(`${email}:${purpose}:${code}`).digest('hex');
+
+    const mailRes = await sendOtpEmail(email, code, purpose);
+    if (!mailRes.sent) {
+      return sendJson(res, mailRes.provider === 'none' ? 503 : 502, {
+        error:
+          mailRes.provider === 'none'
+            ? 'Máy chủ chưa cấu hình gửi email (cần thêm SMTP_USER/SMTP_PASS hoặc RESEND_API_KEY vào biến môi trường).'
+            : `Không thể gửi email OTP (${mailRes.error || 'lỗi máy chủ mail'}).`,
+        mailConfigured: mailRes.provider !== 'none',
+      });
+    }
+
+    await mutateDb((mut) => {
+      const list = (mut.emailOtps || []).filter(
+        (o) => o.expiresAt > now && !(o.email === email && o.purpose === purpose)
+      );
+      list.push({
+        email,
+        purpose,
+        codeHash,
+        expiresAt: now + 10 * 60 * 1000, // 10 minutes
+        attempts: 0,
+        createdAt: now,
+      });
+      mut.emailOtps = list.slice(-200);
+    });
+
+    return sendJson(res, 200, {
+      ok: true,
+      sent: true,
+      provider: mailRes.provider,
+      expiresInSec: 600,
+    });
+  }
+
+  if (path === '/api/auth/otp/reset-password' && method === 'POST') {
+    const rl = checkRateLimit(`email_otp_reset:${ip}`, 12, 10 * 60 * 1000);
+    if (!rl.allowed) {
+      return sendJson(res, 429, { error: 'Thử quá nhiều lần. Vui lòng đợi vài phút.' });
+    }
+    const body = await parseBodyOrError(req, res);
+    if (!body) return;
+
+    const email = sanitizeString(body.email, 120).toLowerCase();
+    const code = sanitizeString(body.code, 12).replace(/\D/g, '');
+    const newPassword = typeof body.newPassword === 'string' ? body.newPassword : '';
+
+    if (!EMAIL_RE.test(email)) {
+      return sendJson(res, 400, { field: 'email', error: 'Email không hợp lệ.' });
+    }
+    if (!/^\d{6}$/.test(code)) {
+      return sendJson(res, 400, { field: 'code', error: 'Vui lòng nhập đủ 6 chữ số mã OTP.' });
+    }
+    if (newPassword.length < 8 || !/\d/.test(newPassword) || !/[^A-Za-z0-9\s]/.test(newPassword)) {
+      return sendJson(res, 400, {
+        field: 'newPassword',
+        error: 'Mật khẩu mới cần ít nhất 8 ký tự, gồm 1 chữ số và 1 ký tự đặc biệt.',
+      });
+    }
+
+    const expectedHash = crypto.createHash('sha256').update(`${email}:reset:${code}`).digest('hex');
+    const now = Date.now();
+
+    const outcome = await mutateDb<{ ok?: boolean; status?: number; error?: string }>((db) => {
+      const list = db.emailOtps || [];
+      const idx = list.findIndex((o) => o.email === email && o.purpose === 'reset');
+      if (idx === -1 || list[idx].expiresAt <= now) {
+        if (idx >= 0) list.splice(idx, 1);
+        return { status: 400, error: 'Mã OTP đã hết hạn hoặc không tồn tại. Vui lòng gửi lại mã mới.' };
+      }
+      const rec = list[idx];
+      if (rec.attempts >= 5) {
+        list.splice(idx, 1);
+        return { status: 429, error: 'Nhập sai mã OTP quá 5 lần. Vui lòng yêu cầu mã mới.' };
+      }
+      const a = Buffer.from(rec.codeHash, 'hex');
+      const b = Buffer.from(expectedHash, 'hex');
+      if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
+        rec.attempts += 1;
+        return { status: 401, error: 'Mã OTP không chính xác. Vui lòng kiểm tra lại hộp thư.' };
+      }
+
+      const user = db.users.find((u) => u.email.toLowerCase() === email);
+      if (!user) {
+        return { status: 404, error: 'Không tìm thấy tài khoản.' };
+      }
+      const { hash, salt } = hashPassword(newPassword);
+      user.passwordHash = hash;
+      user.passwordSalt = salt;
+      user.updatedAt = new Date().toISOString();
+      list.splice(idx, 1);
+      pushActivity(db, user.id, 'security', 'Đã đặt lại mật khẩu qua Email OTP');
+      return { ok: true };
+    });
+
+    if (outcome.error) {
+      return sendJson(res, outcome.status || 400, { error: outcome.error });
+    }
+    return sendJson(res, 200, { ok: true });
+  }
+
+  if (path === '/api/auth/otp/login' && method === 'POST') {
+    const rl = checkRateLimit(`email_otp_login:${ip}`, 12, 10 * 60 * 1000);
+    if (!rl.allowed) {
+      return sendJson(res, 429, { error: 'Thử quá nhiều lần. Vui lòng đợi vài phút.' });
+    }
+    const body = await parseBodyOrError(req, res);
+    if (!body) return;
+
+    const email = sanitizeString(body.email, 120).toLowerCase();
+    const code = sanitizeString(body.code, 12).replace(/\D/g, '');
+    if (!EMAIL_RE.test(email) || !/^\d{6}$/.test(code)) {
+      return sendJson(res, 400, { error: 'Vui lòng nhập email hợp lệ và đủ 6 chữ số OTP.' });
+    }
+
+    const expectedHash = crypto.createHash('sha256').update(`${email}:login:${code}`).digest('hex');
+    const now = Date.now();
+
+    const outcome = await mutateDb<{ user?: DbUser; status?: number; error?: string }>((db) => {
+      const list = db.emailOtps || [];
+      const idx = list.findIndex((o) => o.email === email && o.purpose === 'login');
+      if (idx === -1 || list[idx].expiresAt <= now) {
+        if (idx >= 0) list.splice(idx, 1);
+        return { status: 400, error: 'Mã OTP đã hết hạn hoặc không tồn tại. Vui lòng gửi lại mã mới.' };
+      }
+      const rec = list[idx];
+      if (rec.attempts >= 5) {
+        list.splice(idx, 1);
+        return { status: 429, error: 'Nhập sai mã OTP quá 5 lần. Vui lòng yêu cầu mã mới.' };
+      }
+      const a = Buffer.from(rec.codeHash, 'hex');
+      const b = Buffer.from(expectedHash, 'hex');
+      if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
+        rec.attempts += 1;
+        return { status: 401, error: 'Mã OTP không chính xác.' };
+      }
+      const user = db.users.find((u) => u.email.toLowerCase() === email);
+      if (!user) {
+        return { status: 404, error: 'Không tìm thấy tài khoản.' };
+      }
+      list.splice(idx, 1);
+      return { user };
+    });
+
+    if (outcome.error || !outcome.user) {
+      return sendJson(res, outcome.status || 401, { error: outcome.error || 'Đăng nhập OTP thất bại.' });
+    }
+
+    const publicUser = toPublicUser(outcome.user);
+    const token = createSessionToken(publicUser);
+    return sendJson(
+      res,
+      200,
+      { ok: true, user: publicUser, followedHandles: outcome.user.followedHandles },
+      { 'Set-Cookie': buildSessionCookieHeader(token) }
+    );
+  }
+
+  // Google OAuth 2.0 + Passkey + Email OTP provider status
   if (path === '/api/auth/providers' && method === 'GET') {
     const googleEnabled = Boolean(
       process.env.GOOGLE_CLIENT_ID?.trim() && process.env.GOOGLE_CLIENT_SECRET?.trim()
     );
-    return sendJson(res, 200, { google: googleEnabled, passkey: true });
+    return sendJson(res, 200, { google: googleEnabled, passkey: true, emailOtp: isMailConfigured() });
   }
 
   // ---------------------------------------------------------------------------

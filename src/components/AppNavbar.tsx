@@ -5,6 +5,7 @@ import {
   startRegistration,
   type PublicKeyCredentialCreationOptionsJSON,
 } from '@simplewebauthn/browser';
+import { renderSVG } from 'uqr';
 import { ASSET_BASE } from '../data/content';
 import { ApiError, apiClient } from '../services/apiClient';
 import { useAppStore } from '../store/appStore';
@@ -30,6 +31,7 @@ export const AppNavbar: React.FC = () => {
     user,
     setAuthModalOpen,
     updateUserProfile,
+    refreshUser,
     signOut,
     pushToast,
   } = useAppStore();
@@ -46,6 +48,15 @@ export const AppNavbar: React.FC = () => {
   const [pwSaving, setPwSaving] = useState(false);
   const [passkeys, setPasskeys] = useState<Array<{ id: string; deviceName: string; createdAt: string }>>([]);
   const [passkeyBusy, setPasskeyBusy] = useState(false);
+
+  // Two-Factor Authentication (2FA · TOTP Authenticator) state
+  const [tfaSetup, setTfaSetup] = useState<{ secret: string; otpauthUri: string; qrSvg: string } | null>(null);
+  const [tfaCode, setTfaCode] = useState('');
+  const [tfaDisableOpen, setTfaDisableOpen] = useState(false);
+  const [tfaDisableCode, setTfaDisableCode] = useState('');
+  const [tfaBackupCodes, setTfaBackupCodes] = useState<string[] | null>(null);
+  const [tfaBusy, setTfaBusy] = useState(false);
+  const [tfaErr, setTfaErr] = useState('');
   const [openHelpIdx, setOpenHelpIdx] = useState<number | null>(0);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsName, setSettingsName] = useState('');
@@ -996,6 +1007,273 @@ export const AppNavbar: React.FC = () => {
                             </div>
                           ))}
                         </div>
+                      )}
+                    </div>
+
+                    {/* Two-Factor Authentication (2FA · TOTP Authenticator App) */}
+                    <div
+                      className="rounded-2xl border p-3.5 space-y-3"
+                      style={{ background: 'var(--bg)', borderColor: 'var(--line-strong)' }}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <div>
+                          <div className="flex items-center gap-2">
+                            <span className="text-xs font-bold" style={{ color: 'var(--fg)' }}>
+                              {isVi ? 'Xác thực 2 bước (2FA · Authenticator)' : 'Two-Factor Auth (2FA · TOTP)'}
+                            </span>
+                            <span
+                              className="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold uppercase"
+                              style={
+                                user.totpEnabled
+                                  ? { background: 'rgba(34,197,94,0.18)', color: '#4ade80' }
+                                  : { background: 'var(--bg-raised)', color: 'var(--fg-faint)' }
+                              }
+                            >
+                              {user.totpEnabled ? (isVi ? 'Đang bật' : 'Active') : isVi ? 'Chưa bật' : 'Off'}
+                            </span>
+                          </div>
+                          <div className="text-[11px] mt-0.5" style={{ color: 'var(--fg-faint)' }}>
+                            {user.totpEnabled
+                              ? isVi
+                                ? `Bảo vệ tài khoản bằng Google Authenticator / Authy · Còn ${user.totpBackupCodesLeft ?? 0} mã dự phòng.`
+                                : `Protected via Authenticator app · ${user.totpBackupCodesLeft ?? 0} backup codes left.`
+                              : isVi
+                                ? 'Quét mã QR bằng Google Authenticator, Authy hoặc Apple Passwords.'
+                                : 'Scan QR with Google Authenticator, Authy, or Apple Passwords.'}
+                          </div>
+                        </div>
+
+                        {!user.totpEnabled && !tfaSetup && (
+                          <button
+                            type="button"
+                            disabled={tfaBusy}
+                            onClick={async () => {
+                              setTfaBusy(true);
+                              setTfaErr('');
+                              try {
+                                const res = await apiClient.setup2fa();
+                                const qrSvg = renderSVG(res.otpauthUri, { border: 2, ecc: 'M' });
+                                setTfaSetup({ ...res, qrSvg });
+                                setTfaCode('');
+                              } catch (err) {
+                                setTfaErr(err instanceof Error ? err.message : 'Không thể khởi tạo 2FA.');
+                              } finally {
+                                setTfaBusy(false);
+                              }
+                            }}
+                            className="px-3 py-1.5 rounded-xl border-0 text-xs font-bold cursor-pointer shrink-0 disabled:opacity-50"
+                            style={{ background: 'var(--fg)', color: 'var(--bg)' }}
+                          >
+                            {tfaBusy ? '...' : isVi ? 'Bật 2FA' : 'Enable 2FA'}
+                          </button>
+                        )}
+
+                        {user.totpEnabled && !tfaDisableOpen && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setTfaDisableOpen(true);
+                              setTfaDisableCode('');
+                              setTfaErr('');
+                            }}
+                            className="px-3 py-1.5 rounded-xl border text-xs font-semibold cursor-pointer shrink-0"
+                            style={{ borderColor: 'rgba(239,68,68,0.45)', color: '#f87171', background: 'transparent' }}
+                          >
+                            {isVi ? 'Tắt 2FA' : 'Disable'}
+                          </button>
+                        )}
+                      </div>
+
+                      {/* 2FA Setup QR & Verification Step */}
+                      {tfaSetup && !user.totpEnabled && (
+                        <div className="space-y-3 pt-2 border-t" style={{ borderColor: 'var(--line)' }}>
+                          <div className="flex flex-col sm:flex-row items-center gap-3.5">
+                            <div
+                              className="w-36 h-36 rounded-2xl p-2 bg-white shrink-0 border overflow-hidden [&_svg]:w-full [&_svg]:h-full"
+                              dangerouslySetInnerHTML={{ __html: tfaSetup.qrSvg }}
+                            />
+                            <div className="space-y-2 text-xs min-w-0 flex-1">
+                              <p className="m-0 leading-relaxed" style={{ color: 'var(--fg-muted)' }}>
+                                {isVi
+                                  ? '1. Mở ứng dụng Authenticator và quét mã QR (hoặc nhập khóa thủ công bên dưới).'
+                                  : '1. Scan this QR code in your Authenticator app (or enter the key manually).'}
+                              </p>
+                              <div className="flex items-center gap-1.5">
+                                <code
+                                  className="px-2 py-1 rounded-lg border text-[11px] font-mono break-all flex-1"
+                                  style={{ background: 'var(--bg-raised)', borderColor: 'var(--line)', color: 'var(--fg)' }}
+                                >
+                                  {tfaSetup.secret}
+                                </code>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    navigator.clipboard?.writeText(tfaSetup.secret).catch(() => {});
+                                    pushToast({ title: isVi ? 'Đã sao chép khóa 2FA' : 'Copied 2FA key', type: 'info' });
+                                  }}
+                                  className="px-2.5 py-1 rounded-lg border text-[11px] font-semibold cursor-pointer shrink-0"
+                                  style={{ background: 'transparent', borderColor: 'var(--line-strong)', color: 'var(--fg)' }}
+                                >
+                                  {isVi ? 'Chép' : 'Copy'}
+                                </button>
+                              </div>
+                            </div>
+                          </div>
+
+                          <div className="flex flex-wrap items-center gap-2">
+                            <input
+                              type="text"
+                              inputMode="numeric"
+                              maxLength={6}
+                              value={tfaCode}
+                              onChange={(e) => setTfaCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                              placeholder={isVi ? 'Nhập mã 6 số để xác nhận' : 'Enter 6-digit code'}
+                              className="flex-1 min-w-[160px] px-3 py-2 rounded-xl border text-xs font-mono tracking-widest outline-none"
+                              style={{ background: 'var(--bg-raised)', borderColor: 'var(--line-strong)', color: 'var(--fg)' }}
+                            />
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setTfaSetup(null);
+                                setTfaErr('');
+                              }}
+                              className="px-3 py-2 rounded-xl border text-xs font-semibold cursor-pointer"
+                              style={{ background: 'transparent', borderColor: 'var(--line-strong)', color: 'var(--fg-muted)' }}
+                            >
+                              {isVi ? 'Huỷ' : 'Cancel'}
+                            </button>
+                            <button
+                              type="button"
+                              disabled={tfaBusy || tfaCode.length !== 6}
+                              onClick={async () => {
+                                setTfaBusy(true);
+                                setTfaErr('');
+                                try {
+                                  const res = await apiClient.enable2fa(tfaCode);
+                                  setTfaSetup(null);
+                                  setTfaCode('');
+                                  setTfaBackupCodes(res.backupCodes);
+                                  await refreshUser();
+                                  pushToast({
+                                    title: isVi ? 'Đã bật xác thực 2 bước (2FA)!' : '2FA enabled!',
+                                    message: isVi ? 'Hãy lưu lại 8 mã dự phòng bên dưới.' : 'Save your 8 backup codes below.',
+                                    type: 'success',
+                                  });
+                                } catch (err) {
+                                  setTfaErr(err instanceof Error ? err.message : 'Mã xác nhận không đúng.');
+                                } finally {
+                                  setTfaBusy(false);
+                                }
+                              }}
+                              className="px-3.5 py-2 rounded-xl border-0 text-xs font-bold cursor-pointer disabled:opacity-50"
+                              style={{ background: 'var(--fg)', color: 'var(--bg)' }}
+                            >
+                              {tfaBusy ? '...' : isVi ? 'Xác nhận bật' : 'Confirm'}
+                            </button>
+                          </div>
+                        </div>
+                      )}
+
+                      {/* Backup Codes Display (shown once after enabling) */}
+                      {tfaBackupCodes && tfaBackupCodes.length > 0 && (
+                        <div
+                          className="rounded-xl border p-3 space-y-2"
+                          style={{ background: 'var(--bg-raised)', borderColor: 'var(--accent)' }}
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-xs font-bold" style={{ color: 'var(--fg)' }}>
+                              {isVi ? '8 Mã dự phòng một lần (Hãy lưu lại ngay!)' : '8 One-time Backup Codes (Save now!)'}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                navigator.clipboard?.writeText(tfaBackupCodes.join('\n')).catch(() => {});
+                                pushToast({ title: isVi ? 'Đã sao chép 8 mã dự phòng' : 'Copied backup codes', type: 'success' });
+                              }}
+                              className="px-2.5 py-1 rounded-lg border text-[11px] font-semibold cursor-pointer"
+                              style={{ background: 'var(--fg)', color: 'var(--bg)', borderColor: 'var(--fg)' }}
+                            >
+                              {isVi ? 'Chép tất cả' : 'Copy all'}
+                            </button>
+                          </div>
+                          <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 font-mono text-xs">
+                            {tfaBackupCodes.map((c) => (
+                              <div
+                                key={c}
+                                className="px-2 py-1 rounded-lg border text-center"
+                                style={{ background: 'var(--bg)', borderColor: 'var(--line)', color: 'var(--fg)' }}
+                              >
+                                {c}
+                              </div>
+                            ))}
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => setTfaBackupCodes(null)}
+                            className="text-[11px] border-0 bg-transparent p-0 cursor-pointer underline"
+                            style={{ color: 'var(--fg-faint)' }}
+                          >
+                            {isVi ? 'Tôi đã lưu xong, ẩn mã này' : 'I saved them, hide codes'}
+                          </button>
+                        </div>
+                      )}
+
+                      {/* Disable 2FA confirmation */}
+                      {tfaDisableOpen && user.totpEnabled && (
+                        <div className="flex flex-wrap items-center gap-2 pt-2 border-t" style={{ borderColor: 'var(--line)' }}>
+                          <input
+                            type="text"
+                            maxLength={16}
+                            value={tfaDisableCode}
+                            onChange={(e) => setTfaDisableCode(e.target.value.toUpperCase())}
+                            placeholder={isVi ? 'Nhập mã 6 số hoặc mã dự phòng' : 'Enter 6-digit or backup code'}
+                            className="flex-1 min-w-[160px] px-3 py-2 rounded-xl border text-xs font-mono outline-none"
+                            style={{ background: 'var(--bg-raised)', borderColor: 'var(--line-strong)', color: 'var(--fg)' }}
+                          />
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setTfaDisableOpen(false);
+                              setTfaErr('');
+                            }}
+                            className="px-3 py-2 rounded-xl border text-xs font-semibold cursor-pointer"
+                            style={{ background: 'transparent', borderColor: 'var(--line-strong)', color: 'var(--fg-muted)' }}
+                          >
+                            {isVi ? 'Huỷ' : 'Cancel'}
+                          </button>
+                          <button
+                            type="button"
+                            disabled={tfaBusy || !tfaDisableCode.trim()}
+                            onClick={async () => {
+                              setTfaBusy(true);
+                              setTfaErr('');
+                              try {
+                                await apiClient.disable2fa(tfaDisableCode.trim());
+                                setTfaDisableOpen(false);
+                                setTfaDisableCode('');
+                                await refreshUser();
+                                pushToast({
+                                  title: isVi ? 'Đã tắt xác thực 2 bước (2FA)' : '2FA disabled',
+                                  type: 'info',
+                                });
+                              } catch (err) {
+                                setTfaErr(err instanceof Error ? err.message : 'Mã không chính xác.');
+                              } finally {
+                                setTfaBusy(false);
+                              }
+                            }}
+                            className="px-3.5 py-2 rounded-xl border text-xs font-bold cursor-pointer disabled:opacity-50"
+                            style={{ borderColor: 'rgba(239,68,68,0.55)', background: 'rgba(239,68,68,0.16)', color: '#f87171' }}
+                          >
+                            {tfaBusy ? '...' : isVi ? 'Xác nhận tắt' : 'Confirm disable'}
+                          </button>
+                        </div>
+                      )}
+
+                      {tfaErr && (
+                        <p className="text-xs font-medium m-0" style={{ color: '#f87171' }} role="alert">
+                          {tfaErr}
+                        </p>
                       )}
                     </div>
                   </>

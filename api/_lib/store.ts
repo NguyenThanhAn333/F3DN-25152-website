@@ -247,6 +247,7 @@ function normalizeState(raw: Partial<DatabaseState> | null | undefined): Databas
       raw.aiHistoryByActor && typeof raw.aiHistoryByActor === 'object' ? raw.aiHistoryByActor : {},
     activityLog: Array.isArray(raw.activityLog) ? raw.activityLog : [],
     siteConfig: normalizeSiteConfig(raw.siteConfig),
+    emailOtps: Array.isArray(raw.emailOtps) ? raw.emailOtps.filter((o) => o && o.expiresAt > Date.now()) : [],
   };
   ensureRootAdminAccount(state);
   // Backfill immutable UIDs for any existing users who don't have one yet

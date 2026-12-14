@@ -66,7 +66,20 @@ interface AppContextValue {
   user: CommunityUser | null;
   authModalOpen: boolean;
   setAuthModalOpen: React.Dispatch<React.SetStateAction<boolean>>;
-  signIn: (emailOrUser: string, password: string, displayName?: string) => Promise<{ ok: boolean; error?: string; field?: string }>;
+  signIn: (
+    emailOrUser: string,
+    password: string,
+    displayName?: string
+  ) => Promise<{ ok: boolean; error?: string; field?: string; requires2fa?: boolean; pendingToken?: string }>;
+  verify2faLogin: (
+    pendingToken: string,
+    code: string
+  ) => Promise<{ ok: boolean; error?: string; usedBackupCode?: boolean }>;
+  signInWithEmailOtp: (
+    email: string,
+    code: string
+  ) => Promise<{ ok: boolean; error?: string }>;
+  refreshUser: () => Promise<void>;
   signUp: (username: string, email: string, password: string) => Promise<{ ok: boolean; error?: string; field?: string }>;
   updateUserProfile: (payload: {
     displayName?: string;
@@ -319,7 +332,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       emailOrUser: string,
       password: string,
       displayName?: string
-    ): Promise<{ ok: boolean; error?: string; field?: string }> => {
+    ): Promise<{ ok: boolean; error?: string; field?: string; requires2fa?: boolean; pendingToken?: string }> => {
       const trimmed = emailOrUser.trim();
       const isEmail = trimmed.includes('@');
       const handleBase = (isEmail ? trimmed.split('@')[0] : trimmed)
@@ -332,10 +345,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           username: isEmail ? undefined : handleBase,
           password,
         });
-        setUser(res.user);
-        window.localStorage.setItem(STORAGE_USER, JSON.stringify(res.user));
-        setAuthModalOpen(false);
-        return { ok: true };
+        if (res.requires2fa && res.pendingToken) {
+          return { ok: false, requires2fa: true, pendingToken: res.pendingToken };
+        }
+        if (res.user) {
+          setUser(res.user);
+          window.localStorage.setItem(STORAGE_USER, JSON.stringify(res.user));
+          setAuthModalOpen(false);
+          return { ok: true };
+        }
+        return { ok: false, error: 'Đăng nhập thất bại.' };
       } catch (err) {
         // Only fall back to local session if the backend API is unreachable (static hosting / offline)
         if (err instanceof ApiError && !err.networkError && err.status !== 404 && err.status !== 502 && err.status !== 503) {
@@ -356,6 +375,57 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     },
     []
   );
+
+  const verify2faLogin = useCallback(
+    async (
+      pendingToken: string,
+      code: string
+    ): Promise<{ ok: boolean; error?: string; usedBackupCode?: boolean }> => {
+      try {
+        const res = await apiClient.verify2faLogin(pendingToken, code);
+        setUser(res.user);
+        window.localStorage.setItem(STORAGE_USER, JSON.stringify(res.user));
+        setAuthModalOpen(false);
+        return { ok: true, usedBackupCode: res.usedBackupCode };
+      } catch (err) {
+        return {
+          ok: false,
+          error: err instanceof Error ? err.message : 'Mã xác thực 2FA không hợp lệ.',
+        };
+      }
+    },
+    []
+  );
+
+  const signInWithEmailOtp = useCallback(
+    async (email: string, code: string): Promise<{ ok: boolean; error?: string }> => {
+      try {
+        const res = await apiClient.loginWithEmailOtp(email, code);
+        setUser(res.user);
+        window.localStorage.setItem(STORAGE_USER, JSON.stringify(res.user));
+        setAuthModalOpen(false);
+        return { ok: true };
+      } catch (err) {
+        return {
+          ok: false,
+          error: err instanceof Error ? err.message : 'Mã OTP không chính xác hoặc đã hết hạn.',
+        };
+      }
+    },
+    []
+  );
+
+  const refreshUser = useCallback(async () => {
+    try {
+      const data = await apiClient.getMe();
+      if (data?.user) {
+        setUser(data.user);
+        window.localStorage.setItem(STORAGE_USER, JSON.stringify(data.user));
+      }
+    } catch {
+      // ignore
+    }
+  }, []);
 
   const signUp = useCallback(
     async (
@@ -595,6 +665,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       authModalOpen,
       setAuthModalOpen,
       signIn,
+      verify2faLogin,
+      signInWithEmailOtp,
+      refreshUser,
       signUp,
       updateUserProfile,
       continueAsGuest,
@@ -623,6 +696,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       user,
       authModalOpen,
       signIn,
+      verify2faLogin,
+      signInWithEmailOtp,
+      refreshUser,
       signUp,
       updateUserProfile,
       continueAsGuest,

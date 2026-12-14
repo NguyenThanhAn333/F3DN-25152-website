@@ -149,5 +149,39 @@ export function toPublicUser(user: DbUser): PublicUser {
     websiteUrl: user.websiteUrl,
     showRecentViews: user.showRecentViews,
     isPrivateProfile: user.isPrivateProfile,
+    totpEnabled: Boolean(user.totpEnabled && user.totpSecret),
+    totpEnabledAt: user.totpEnabledAt,
+    totpBackupCodesLeft: Array.isArray(user.totpBackupCodeHashes) ? user.totpBackupCodeHashes.length : 0,
   };
+}
+
+export function createPending2faToken(userId: string): string {
+  const payload = Buffer.from(
+    JSON.stringify({ uid: userId, purpose: '2fa_login', exp: Date.now() + 5 * 60 * 1000 })
+  ).toString('base64url');
+  return `${payload}.${signPayload(payload)}`;
+}
+
+export function verifyPending2faToken(token: string | undefined): string | null {
+  if (!token || !token.includes('.')) return null;
+  const dotIdx = token.indexOf('.');
+  const payload = token.slice(0, dotIdx);
+  const sig = token.slice(dotIdx + 1);
+  if (!payload || !sig) return null;
+  const expected = signPayload(payload);
+  if (sig.length !== expected.length) return null;
+  if (!crypto.timingSafeEqual(Buffer.from(sig), Buffer.from(expected))) return null;
+  try {
+    const parsed = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8')) as {
+      uid?: string;
+      purpose?: string;
+      exp?: number;
+    };
+    if (parsed.purpose !== '2fa_login' || !parsed.uid || !parsed.exp || Date.now() > parsed.exp) {
+      return null;
+    }
+    return parsed.uid;
+  } catch {
+    return null;
+  }
 }

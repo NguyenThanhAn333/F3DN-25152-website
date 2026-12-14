@@ -27,6 +27,11 @@ export interface DbUser {
   websiteUrl?: string;
   showRecentViews?: boolean;
   isPrivateProfile?: boolean;
+  totpEnabled?: boolean;
+  totpSecret?: string;
+  totpPendingSecret?: string;
+  totpBackupCodeHashes?: string[];
+  totpEnabledAt?: string;
   preferences?: {
     lang?: 'Vietnamese' | 'English';
     theme?: 'dark' | 'light';
@@ -52,6 +57,9 @@ export interface PublicUser {
   websiteUrl?: string;
   showRecentViews?: boolean;
   isPrivateProfile?: boolean;
+  totpEnabled?: boolean;
+  totpEnabledAt?: string;
+  totpBackupCodesLeft?: number;
 }
 
 export interface CommunityComment {
@@ -178,7 +186,7 @@ export interface StoredAiMessage {
 export interface ActivityEvent {
   id: string;
   actorId: string;
-  type: 'like' | 'unlike' | 'bookmark' | 'unbookmark' | 'repost' | 'unrepost' | 'reaction' | 'comment' | 'post' | 'follow' | 'unfollow' | 'chat' | 'owner';
+  type: 'like' | 'unlike' | 'bookmark' | 'unbookmark' | 'repost' | 'unrepost' | 'reaction' | 'comment' | 'post' | 'follow' | 'unfollow' | 'chat' | 'owner' | 'security';
   targetId?: string;
   summary: string;
   createdAt: string;
@@ -243,6 +251,15 @@ export interface SiteConfig {
   updatedAt?: string;
 }
 
+export interface EmailOtpRecord {
+  email: string;
+  purpose: 'reset' | 'login';
+  codeHash: string;
+  expiresAt: number;
+  attempts: number;
+  createdAt: number;
+}
+
 export interface DatabaseState {
   visitors: number;
   nextUidSeq?: number;
@@ -256,4 +273,5 @@ export interface DatabaseState {
   aiHistoryByActor: Record<string, StoredAiMessage[]>;
   activityLog: ActivityEvent[];
   siteConfig?: SiteConfig;
+  emailOtps?: EmailOtpRecord[];
 }

@@ -20,6 +20,9 @@ export interface CommunityUser {
   websiteUrl?: string;
   showRecentViews?: boolean;
   isPrivateProfile?: boolean;
+  totpEnabled?: boolean;
+  totpEnabledAt?: string;
+  totpBackupCodesLeft?: number;
 }
 
 export interface CommunityComment {

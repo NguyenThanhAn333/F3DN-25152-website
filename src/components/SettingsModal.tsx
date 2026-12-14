@@ -232,12 +232,18 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       role="dialog"
       aria-modal="true"
       aria-label={isVi ? 'Cài đặt tài khoản' : 'User Settings'}
+      data-lenis-prevent
+      data-lenis-prevent-wheel
+      data-lenis-prevent-touch
       onClick={onClose}
-      className="fixed inset-0 z-[120] grid place-items-center p-2 sm:p-5"
+      className="fixed inset-0 z-[120] grid place-items-center p-2 sm:p-5 overscroll-contain"
       style={{ background: 'rgba(2, 8, 18, 0.8)', backdropFilter: 'blur(12px)' }}
     >
       <div
         onClick={(e) => e.stopPropagation()}
+        data-lenis-prevent
+        data-lenis-prevent-wheel
+        data-lenis-prevent-touch
         className="w-full max-w-[960px] h-[min(88dvh,720px)] rounded-2xl border overflow-hidden flex flex-col md:flex-row shadow-2xl"
         style={{
           background: 'var(--bg)',
@@ -247,7 +253,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       >
         {/* LEFT SIDEBAR (Discord-style) */}
         <aside
-          className="md:w-[252px] shrink-0 border-b md:border-b-0 md:border-r flex flex-col"
+          className="md:w-[252px] shrink-0 border-b md:border-b-0 md:border-r flex flex-col min-h-0"
           style={{ background: 'var(--bg-raised)', borderColor: 'var(--line)' }}
         >
           {/* User Profile Mini-Card */}
@@ -326,7 +332,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           </div>
 
           {/* Sidebar Nav Items */}
-          <nav className="px-2.5 pb-2.5 flex md:flex-col gap-1 overflow-x-auto md:overflow-y-auto md:flex-1">
+          <nav
+            data-lenis-prevent
+            onWheel={(e) => e.stopPropagation()}
+            className="px-2.5 pb-2.5 flex md:flex-col gap-1 overflow-x-auto md:overflow-y-auto md:flex-1 min-h-0 overscroll-contain"
+          >
             {navGroups.account && (
               <div className="shrink-0 md:shrink space-y-0.5">
                 <button
@@ -487,7 +497,14 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           </div>
 
           {/* Scrollable Body */}
-          <div className="flex-1 overflow-y-auto px-5 sm:px-8 py-6 space-y-8">
+          <div
+            data-lenis-prevent
+            data-lenis-prevent-wheel
+            data-lenis-prevent-touch
+            onWheel={(e) => e.stopPropagation()}
+            className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-5 sm:px-8 py-6 space-y-8"
+            style={{ WebkitOverflowScrolling: 'touch' }}
+          >
             {/* ==================== TAB 1: ACCOUNT ==================== */}
             {tab === 'account' && (
               <>
@@ -1551,58 +1568,300 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
             {/* ==================== TAB 5: HELP ==================== */}
             {tab === 'help' && (
-              <div className="space-y-3 max-w-xl">
-                {(isVi
-                  ? [
-                      {
-                        q: 'Quên mật khẩu thì làm sao?',
-                        a: 'Tại màn hình Đăng nhập, bấm "Quên mật khẩu?" → nhập email tài khoản → hệ thống sẽ gửi mã OTP 6 số trực tiếp về hộp thư để bạn đặt lại mật khẩu mới ngay lập tức.',
-                      },
-                      {
-                        q: 'Xác thực 2 bước (2FA) hoạt động như thế nào?',
-                        a: 'Vào mục Tài Khoản → Mật Khẩu & Bảo Mật → Xác Thực Đa Nhân Tố → quét mã QR bằng Google Authenticator / Authy. Hệ thống cũng cấp 8 mã dự phòng dùng một lần phòng khi đổi điện thoại.',
-                      },
-                      {
-                        q: 'Tại sao không đổi được Username / Tên hiển thị ngay?',
-                        a: 'Để tránh giả mạo trong cộng đồng F3DN, Tên hiển thị được đổi tối đa 7 ngày/lần, Username đổi tối đa 3 tháng/lần (90 ngày), còn UID được khóa cứng vĩnh viễn.',
-                      },
-                    ]
-                  : [
-                      {
-                        q: 'How do I reset a forgotten password?',
-                        a: 'Click "Forgot password?" on the Sign In modal, enter your account email, and enter the 6-digit OTP sent to your inbox to set a new password immediately.',
-                      },
-                      {
-                        q: 'How does 2FA work?',
-                        a: 'Go to My Account → Password & Security → Multi-Factor Authentication and scan the QR code with Google Authenticator or Authy. Save your 8 one-time backup codes safely.',
-                      },
-                      {
-                        q: 'Why are Username & Display Name changes rate-limited?',
-                        a: 'Display Name can be changed once every 7 days, Username once every 90 days, and your UID is permanently locked.',
-                      },
-                    ]
-                ).map((item, idx) => (
+              <div className="space-y-7 max-w-2xl pb-4">
+                {/* Section 1: Quick Guides */}
+                <section className="space-y-3">
+                  <div>
+                    <h3 className="text-base font-bold m-0" style={{ color: 'var(--fg)' }}>
+                      {isVi ? 'Hướng dẫn nhanh F3DN #25152' : 'Quick Start Guide'}
+                    </h3>
+                    <p className="text-xs m-0 mt-1" style={{ color: 'var(--fg-faint)' }}>
+                      {isVi
+                        ? 'Tổng quan các tính năng chính trên cổng thông tin đội Robotics FPT 3 Da Nang.'
+                        : 'Overview of key features on the FPT 3 Da Nang Robotics portal.'}
+                    </p>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    {(isVi
+                      ? [
+                          {
+                            badge: '01',
+                            title: 'Cộng đồng & Thảo luận',
+                            desc: 'Đăng bài chia sẻ kinh nghiệm FTC, thả tim, bình luận và theo dõi hồ sơ thành viên khác.',
+                          },
+                          {
+                            badge: '02',
+                            title: 'Mô phỏng 3D & Robot',
+                            desc: 'Khám phá mô hình 3D trực quan, cơ cấu cơ khí và tài liệu kỹ thuật của đội #25152.',
+                          },
+                          {
+                            badge: '03',
+                            title: 'Trợ lý AI FTC',
+                            desc: 'Hỏi đáp luật thi đấu FTC, gợi ý lập trình Java/Blocks và chiến thuật trận đấu 24/7.',
+                          },
+                          {
+                            badge: '04',
+                            title: 'Bảo mật đa lớp',
+                            desc: 'Hỗ trợ đăng nhập Google, Passkey sinh trắc học, xác thực 2FA TOTP và khôi phục Email OTP.',
+                          },
+                        ]
+                      : [
+                          {
+                            badge: '01',
+                            title: 'Community & Posts',
+                            desc: 'Share FTC insights, like, comment, and explore member profiles across the team.',
+                          },
+                          {
+                            badge: '02',
+                            title: '3D Simulation & Robot',
+                            desc: 'Inspect interactive 3D robot views, mechanical systems, and #25152 engineering docs.',
+                          },
+                          {
+                            badge: '03',
+                            title: 'FTC AI Assistant',
+                            desc: 'Ask about FTC game rules, Java/Blocks programming, and match strategy 24/7.',
+                          },
+                          {
+                            badge: '04',
+                            title: 'Multi-Layer Security',
+                            desc: 'Supports Google Sign-In, biometric Passkeys, TOTP 2FA, and Email OTP recovery.',
+                          },
+                        ]
+                    ).map((card) => (
+                      <div
+                        key={card.badge}
+                        className="rounded-xl border p-3.5 space-y-1.5"
+                        style={{ background: 'var(--bg-raised)', borderColor: 'var(--line)' }}
+                      >
+                        <div className="flex items-center gap-2">
+                          <span
+                            className="px-1.5 py-0.5 rounded font-mono text-[10px] font-bold"
+                            style={{ background: 'var(--accent-soft)', color: 'var(--accent)' }}
+                          >
+                            {card.badge}
+                          </span>
+                          <span className="text-xs font-bold" style={{ color: 'var(--fg)' }}>
+                            {card.title}
+                          </span>
+                        </div>
+                        <p className="text-xs leading-relaxed m-0" style={{ color: 'var(--fg-muted)' }}>
+                          {card.desc}
+                        </p>
+                      </div>
+                    ))}
+                  </div>
+                </section>
+
+                <hr className="border-0 border-t m-0" style={{ borderColor: 'var(--line)' }} />
+
+                {/* Section 2: Detailed FAQ Accordion */}
+                <section className="space-y-3">
+                  <h3 className="text-base font-bold m-0" style={{ color: 'var(--fg)' }}>
+                    {isVi ? 'Câu hỏi thường gặp (FAQ)' : 'Frequently Asked Questions'}
+                  </h3>
+
+                  <div className="space-y-2">
+                    {(isVi
+                      ? [
+                          {
+                            q: 'Quên mật khẩu thì khôi phục như thế nào?',
+                            a: 'Tại màn hình Đăng nhập, bấm "Quên mật khẩu?" → nhập địa chỉ email đã đăng ký → hệ thống sẽ gửi mã OTP 6 số trực tiếp về hộp thư Gmail/Email của bạn (hiệu lực 10 phút) để đặt lại mật khẩu mới ngay lập tức.',
+                          },
+                          {
+                            q: 'Xác thực 2 bước (2FA) hoạt động ra sao và nếu mất điện thoại thì sao?',
+                            a: 'Vào Tài Khoản → Mật Khẩu & Bảo Mật → Xác Thực Đa Nhân Tố → quét mã QR bằng Google Authenticator, Authy hoặc Microsoft Authenticator. Sau khi bật, hệ thống cấp 8 mã dự phòng dùng một lần — hãy lưu giữ cẩn thận để đăng nhập nếu bạn đổi hoặc mất điện thoại.',
+                          },
+                          {
+                            q: 'Passkey là gì và làm sao để đăng nhập bằng vân tay / Face ID?',
+                            a: 'Passkey cho phép bạn đăng nhập không cần gõ mật khẩu bằng Windows Hello, Touch ID, Face ID hoặc khóa bảo mật thiết bị. Vào Tài Khoản → Thiết Bị Passkey Đã Liên Kết → bấm "+ Thêm Passkey" để liên kết thiết bị hiện tại.',
+                          },
+                          {
+                            q: 'Tại sao Username và Tên hiển thị bị giới hạn thời gian đổi?',
+                            a: 'Để tránh giả mạo danh tính trong cộng đồng F3DN: Tên hiển thị có thể đổi tối đa 7 ngày/lần, Username (@handle) đổi tối đa 3 tháng/lần (90 ngày). Riêng mã UID được cấp duy nhất và khóa cứng vĩnh viễn.',
+                          },
+                          {
+                            q: 'Mã UID dùng để làm gì và hệ thống phân quyền ra sao?',
+                            a: 'Mỗi tài khoản có một UID cố định (ví dụ: 251520001) để Admin xác minh nhanh khi hỗ trợ hoặc cấp quyền. Có 3 cấp độ: Thành viên (đăng bài, bình luận), Admin Cộng Đồng (kiểm duyệt nội dung), và Owner Toàn Trang (quản trị nội dung, hình ảnh và mô phỏng).',
+                          },
+                          {
+                            q: 'Đăng nhập bằng Google có tự đồng bộ ảnh đại diện không?',
+                            a: 'Có. Khi bạn đăng nhập bằng Google lần đầu, hệ thống tự động lấy ảnh đại diện từ tài khoản Google của bạn. Bạn luôn có thể tải ảnh đại diện mới hoặc xóa ảnh trong mục Hồ Sơ bất cứ lúc nào.',
+                          },
+                          {
+                            q: 'Vô hiệu hóa tài khoản khác gì so với Xóa tài khoản?',
+                            a: 'Vô hiệu hóa tạm thời sẽ khóa đăng nhập và ẩn tài khoản cho đến khi bạn liên hệ Admin mở lại. Xóa tài khoản sẽ gỡ vĩnh viễn tài khoản, phiên đăng nhập và thông tin hồ sơ khỏi hệ thống — thao tác này không thể hoàn tác.',
+                          },
+                          {
+                            q: 'Làm sao để tải xuống bản sao dữ liệu cá nhân của tôi?',
+                            a: 'Vào mục Dữ Liệu & Bảo Mật ở cột bên trái → bấm "Xuất JSON" để tải toàn bộ thông tin hồ sơ, UID, vai trò và cài đặt bảo mật về máy của bạn.',
+                          },
+                        ]
+                      : [
+                          {
+                            q: 'How do I reset a forgotten password?',
+                            a: 'Click "Forgot password?" on the Sign In modal, enter your registered email, and enter the 6-digit OTP sent to your inbox (valid for 10 minutes) to set a new password immediately.',
+                          },
+                          {
+                            q: 'How does 2FA work, and what if I lose my phone?',
+                            a: 'Go to My Account → Password & Security → Multi-Factor Authentication and scan the QR code with Google Authenticator or Authy. Save your 8 one-time backup codes safely in case you lose access to your device.',
+                          },
+                          {
+                            q: 'What is a Passkey and how do I use biometrics?',
+                            a: 'Passkeys let you sign in without a password using Windows Hello, Touch ID, or Face ID. Open My Account → Linked Passkey Devices → click "+ Add Passkey" on your current device.',
+                          },
+                          {
+                            q: 'Why are Username & Display Name changes rate-limited?',
+                            a: 'To prevent impersonation, Display Name can be changed once every 7 days, Username once every 90 days, and your UID is permanently locked.',
+                          },
+                          {
+                            q: 'What is UID used for and how do roles work?',
+                            a: 'Each account has a permanent UID (e.g. 251520001) for verification and support. Roles include Member, Community Admin, and Website Owner.',
+                          },
+                          {
+                            q: 'Does Google Sign-In sync my avatar automatically?',
+                            a: 'Yes, your Google profile photo is imported automatically on first sign-in, and you can upload a custom avatar anytime in the Profiles tab.',
+                          },
+                          {
+                            q: 'What is the difference between Disable and Delete Account?',
+                            a: 'Disabling temporarily suspends login until an Admin restores it. Deleting permanently removes your account and cannot be undone.',
+                          },
+                          {
+                            q: 'How do I export a copy of my personal data?',
+                            a: 'Open Data & Privacy in the left sidebar and click "Export JSON" to download your profile and security metadata.',
+                          },
+                        ]
+                    ).map((item, idx) => (
+                      <div
+                        key={item.q}
+                        className="rounded-xl border overflow-hidden"
+                        style={{ background: 'var(--bg-raised)', borderColor: 'var(--line)' }}
+                      >
+                        <button
+                          type="button"
+                          onClick={() => setOpenFaqIdx(openFaqIdx === idx ? null : idx)}
+                          className="w-full px-4 py-3 text-left flex items-center justify-between gap-3 text-xs sm:text-sm font-semibold border-0 bg-transparent cursor-pointer"
+                          style={{ color: 'var(--fg)' }}
+                        >
+                          <span>{item.q}</span>
+                          <span className="shrink-0 font-mono text-base leading-none" style={{ color: 'var(--fg-faint)' }}>
+                            {openFaqIdx === idx ? '−' : '+'}
+                          </span>
+                        </button>
+                        {openFaqIdx === idx && (
+                          <div className="px-4 pb-3.5 text-xs leading-relaxed" style={{ color: 'var(--fg-muted)' }}>
+                            {item.a}
+                          </div>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                </section>
+
+                <hr className="border-0 border-t m-0" style={{ borderColor: 'var(--line)' }} />
+
+                {/* Section 3: Keyboard Shortcuts */}
+                <section className="space-y-3">
+                  <h3 className="text-base font-bold m-0" style={{ color: 'var(--fg)' }}>
+                    {isVi ? 'Phím tắt hữu ích' : 'Keyboard Shortcuts'}
+                  </h3>
                   <div
-                    key={item.q}
-                    className="rounded-xl border overflow-hidden"
+                    className="rounded-xl border divide-y"
                     style={{ background: 'var(--bg-raised)', borderColor: 'var(--line)' }}
                   >
-                    <button
-                      type="button"
-                      onClick={() => setOpenFaqIdx(openFaqIdx === idx ? null : idx)}
-                      className="w-full px-4 py-3 text-left flex items-center justify-between gap-2 text-sm font-semibold border-0 bg-transparent cursor-pointer"
-                      style={{ color: 'var(--fg)' }}
-                    >
-                      <span>{item.q}</span>
-                      <span style={{ color: 'var(--fg-faint)' }}>{openFaqIdx === idx ? '−' : '+'}</span>
-                    </button>
-                    {openFaqIdx === idx && (
-                      <div className="px-4 pb-3.5 text-xs leading-relaxed" style={{ color: 'var(--fg-muted)' }}>
-                        {item.a}
+                    {(isVi
+                      ? [
+                          { keys: ['Ctrl', 'K'], label: 'Mở thanh tìm kiếm nhanh toàn trang' },
+                          { keys: ['ESC'], label: 'Đóng cửa sổ Cài đặt hoặc hộp thoại hiện tại' },
+                          { keys: ['↑', '↓'], label: 'Di chuyển nhanh trong menu tài khoản' },
+                        ]
+                      : [
+                          { keys: ['Ctrl', 'K'], label: 'Open global quick search' },
+                          { keys: ['ESC'], label: 'Close Settings or active dialog' },
+                          { keys: ['↑', '↓'], label: 'Navigate account dropdown menu' },
+                        ]
+                    ).map((sc) => (
+                      <div
+                        key={sc.label}
+                        className="px-4 py-2.5 flex items-center justify-between gap-3"
+                        style={{ borderColor: 'var(--line)' }}
+                      >
+                        <span className="text-xs" style={{ color: 'var(--fg-muted)' }}>
+                          {sc.label}
+                        </span>
+                        <div className="flex items-center gap-1 shrink-0">
+                          {sc.keys.map((k) => (
+                            <kbd
+                              key={k}
+                              className="px-2 py-0.5 rounded border font-mono text-[11px] font-semibold"
+                              style={{ background: 'var(--bg)', borderColor: 'var(--line-strong)', color: 'var(--fg)' }}
+                            >
+                              {k}
+                            </kbd>
+                          ))}
+                        </div>
                       </div>
-                    )}
+                    ))}
                   </div>
-                ))}
+                </section>
+
+                <hr className="border-0 border-t m-0" style={{ borderColor: 'var(--line)' }} />
+
+                {/* Section 4: Contact & System Info */}
+                <section className="space-y-3">
+                  <h3 className="text-base font-bold m-0" style={{ color: 'var(--fg)' }}>
+                    {isVi ? 'Liên hệ hỗ trợ & Thông tin hệ thống' : 'Support & System Info'}
+                  </h3>
+                  <div
+                    className="rounded-xl border p-4 space-y-3.5"
+                    style={{ background: 'var(--bg-raised)', borderColor: 'var(--line)' }}
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                      <span style={{ color: 'var(--fg-muted)' }}>
+                        {isVi ? 'Đội Robotics FPT 3 Da Nang · FTC #25152' : 'FPT 3 Da Nang Robotics · FTC #25152'}
+                      </span>
+                      <span
+                        className="px-2 py-0.5 rounded-full font-mono text-[10px] font-bold"
+                        style={{ background: 'rgba(34,197,94,0.14)', color: '#4ade80' }}
+                      >
+                        v2.0 · Online
+                      </span>
+                    </div>
+                    <p className="text-xs leading-relaxed m-0" style={{ color: 'var(--fg-faint)' }}>
+                      {isVi
+                        ? 'Cần mở khóa tài khoản, báo lỗi kỹ thuật hoặc đóng góp ý tưởng cho website 25152.vn? Hãy gửi email kèm mã UID của bạn để Admin xử lý nhanh nhất.'
+                        : 'Need account recovery, bug reporting, or want to suggest features for 25152.vn? Email our Admin team with your UID.'}
+                    </p>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <a
+                        href={`mailto:f3dn43.25152@gmail.com?subject=${encodeURIComponent(`[F3DN Support] UID ${user.uid || user.username}`)}`}
+                        className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-bold no-underline transition hover:brightness-110"
+                        style={{ background: 'var(--fg)', color: 'var(--bg)' }}
+                      >
+                        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                          <rect x="2" y="4" width="20" height="16" rx="2" />
+                          <path d="m22 7-10 6L2 7" />
+                        </svg>
+                        <span>{isVi ? 'Gửi Email cho Admin' : 'Email F3DN Admin'}</span>
+                      </a>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const info = `UID: ${user.uid || 'N/A'} | @${user.username} | ${user.email || ''}`;
+                          navigator.clipboard?.writeText(info).catch(() => {});
+                          pushToast({
+                            title: isVi ? 'Đã chép thông tin hỗ trợ (UID & @username)' : 'Copied support info',
+                            type: 'success',
+                          });
+                        }}
+                        className="px-3.5 py-2 rounded-lg border text-xs font-semibold cursor-pointer"
+                        style={{ background: 'var(--bg)', borderColor: 'var(--line-strong)', color: 'var(--fg)' }}
+                      >
+                        {isVi ? 'Chép UID để gửi hỗ trợ' : 'Copy Support UID'}
+                      </button>
+                    </div>
+                  </div>
+                </section>
               </div>
             )}
           </div>

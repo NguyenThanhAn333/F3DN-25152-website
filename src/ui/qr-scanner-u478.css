@@ -1,0 +1,268 @@
+/* Lucian #478 Animated QR Code Card with Corner Scanner Brackets, Laser Scan & Morphing Copy Button — F3DN */
+
+.f3-u478-c {
+  position: relative;
+  width: min(260px, 100%);
+  margin: 0 auto;
+  padding: 18px 16px 16px;
+  border-radius: 22px;
+  background: var(--bg);
+  box-shadow:
+    0 0 0 1px var(--line-strong),
+    0 18px 40px -22px rgba(0, 0, 0, 0.55);
+}
+
+.f3-u478-q {
+  position: relative;
+  width: 156px;
+  height: 156px;
+  margin: 6px auto 0;
+  padding: 8px;
+  border-radius: 16px;
+  background: #ffffff;
+  box-shadow:
+    0 0 0 1px rgba(2, 18, 47, 0.1),
+    0 10px 22px -12px rgba(0, 0, 0, 0.45);
+}
+
+.f3-u478-q-svg {
+  width: 100%;
+  height: 100%;
+  border-radius: 10px;
+  overflow: hidden;
+}
+
+.f3-u478-q-svg svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.f3-u478-br {
+  position: absolute;
+  inset: -7px;
+  pointer-events: none;
+  animation: f3-u478-br-in 0.55s cubic-bezier(0.34, 1.6, 0.5, 1) both;
+}
+
+@keyframes f3-u478-br-in {
+  from {
+    opacity: 0;
+    transform: scale(1.14);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.f3-u478-br i {
+  position: absolute;
+  width: 18px;
+  height: 18px;
+  border: 2.5px solid var(--accent, #60a5fa);
+  border-radius: 7px;
+}
+
+.f3-u478-br i:nth-child(1) {
+  left: 0;
+  top: 0;
+  border-right: 0;
+  border-bottom: 0;
+  border-radius: 9px 0 0 0;
+}
+
+.f3-u478-br i:nth-child(2) {
+  right: 0;
+  top: 0;
+  border-left: 0;
+  border-bottom: 0;
+  border-radius: 0 9px 0 0;
+}
+
+.f3-u478-br i:nth-child(3) {
+  left: 0;
+  bottom: 0;
+  border-right: 0;
+  border-top: 0;
+  border-radius: 0 0 0 9px;
+}
+
+.f3-u478-br i:nth-child(4) {
+  right: 0;
+  bottom: 0;
+  border-left: 0;
+  border-top: 0;
+  border-radius: 0 0 9px 0;
+}
+
+.f3-u478-sc {
+  position: absolute;
+  inset: 0;
+  border-radius: 16px;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.f3-u478-sc i {
+  position: absolute;
+  left: -10%;
+  right: -10%;
+  top: 0;
+  height: 46px;
+  margin-top: -46px;
+  background: linear-gradient(
+    180deg,
+    transparent,
+    rgba(96, 165, 250, 0.16) 70%,
+    rgba(96, 165, 250, 0.5) 96%,
+    transparent
+  );
+  animation: f3-u478-scan 4.2s cubic-bezier(0.45, 0.05, 0.35, 1) 0.4s infinite;
+}
+
+.f3-u478-sc i::after {
+  content: '';
+  position: absolute;
+  left: 8%;
+  right: 8%;
+  bottom: 1px;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--accent, #60a5fa);
+  box-shadow: 0 0 10px 2px rgba(96, 165, 250, 0.65);
+}
+
+@keyframes f3-u478-scan {
+  0% {
+    opacity: 0;
+    transform: translateY(0);
+  }
+  6% {
+    opacity: 1;
+  }
+  38% {
+    opacity: 1;
+    transform: translateY(204px);
+  }
+  44%,
+  100% {
+    opacity: 0;
+    transform: translateY(204px);
+  }
+}
+
+.f3-u478-u {
+  margin: 14px 0 10px;
+  padding: 5px 8px;
+  border-radius: 8px;
+  background: var(--bg-raised);
+  border: 1px solid var(--line);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 650;
+  color: var(--fg-muted);
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.f3-u478-cp {
+  position: relative;
+  display: grid;
+  width: 100%;
+  height: 40px;
+  padding: 0;
+  border: 0;
+  border-radius: 12px;
+  background: var(--fg);
+  color: var(--bg);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  overflow: hidden;
+  transition:
+    transform 0.45s cubic-bezier(0.34, 1.7, 0.5, 1),
+    background-color 0.35s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.f3-u478-cp:hover {
+  transform: translateY(-1px);
+}
+
+.f3-u478-cp:active {
+  transform: scale(0.96);
+  transition-duration: 0.1s;
+}
+
+.f3-u478-cp > span {
+  grid-area: 1 / 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  transition:
+    opacity 0.2s,
+    transform 0.45s cubic-bezier(0.34, 1.6, 0.5, 1),
+    filter 0.2s;
+}
+
+.f3-u478-cp > span + span {
+  opacity: 0;
+  transform: translateY(12px);
+  filter: blur(3px);
+}
+
+.f3-u478-cp svg {
+  width: 15px;
+  height: 15px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.f3-u478-cp .ck path {
+  stroke-dasharray: 20;
+  stroke-dashoffset: 20;
+  transition: stroke-dashoffset 0.35s cubic-bezier(0.2, 0.8, 0.2, 1) 0.18s;
+}
+
+.f3-u478-cp.is-ok {
+  background: var(--green, #10b981);
+  color: #02122f;
+  animation: f3-u478-ok 0.5s cubic-bezier(0.34, 1.7, 0.5, 1);
+}
+
+@keyframes f3-u478-ok {
+  35% {
+    transform: scale(1.04);
+  }
+}
+
+.f3-u478-cp.is-ok > span:first-child {
+  opacity: 0;
+  transform: translateY(-12px);
+  filter: blur(3px);
+}
+
+.f3-u478-cp.is-ok > span + span {
+  opacity: 1;
+  transform: none;
+  filter: none;
+}
+
+.f3-u478-cp.is-ok .ck path {
+  stroke-dashoffset: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .f3-u478-sc i,
+  .f3-u478-br,
+  .f3-u478-cp.is-ok {
+    animation: none;
+  }
+}

@@ -8,6 +8,8 @@ import {
 import { renderSVG } from 'uqr';
 import { ApiError, apiClient } from '../services/apiClient';
 import { useAppStore } from '../store/appStore';
+import { PasswordResetPanel } from './PasswordResetPanel';
+import '../ui/qr-scanner-u478.css';
 import {
   compressAvatarFile,
   DISPLAY_NAME_COOLDOWN_DAYS,
@@ -74,6 +76,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [tfaBackupCodes, setTfaBackupCodes] = useState<string[] | null>(null);
   const [tfaBusy, setTfaBusy] = useState(false);
   const [tfaErr, setTfaErr] = useState('');
+  const [tfaCopied, setTfaCopied] = useState(false);
+  const [showPwReset, setShowPwReset] = useState(false);
 
   // Passkeys
   const [passkeyPanelOpen, setPasskeyPanelOpen] = useState(false);
@@ -754,7 +758,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         </button>
                       </div>
 
-                      {editingField === 'password' && (
+                      {editingField === 'password' && !showPwReset && (
                         <form
                           className="rounded-xl border p-4 space-y-3"
                           style={{ background: 'var(--bg-raised)', borderColor: 'var(--line-strong)' }}
@@ -830,7 +834,15 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                             style={{ background: 'var(--bg)', borderColor: 'var(--line-strong)', color: 'var(--fg)' }}
                           />
                           {inlineErr && <p className="text-xs m-0" style={{ color: '#f87171' }}>{inlineErr}</p>}
-                          <div className="flex justify-end">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <button
+                              type="button"
+                              onClick={() => setShowPwReset(true)}
+                              className="text-xs font-semibold border-0 bg-transparent p-0 cursor-pointer hover:underline"
+                              style={{ color: 'var(--accent)' }}
+                            >
+                              {isVi ? 'Quên mật khẩu hiện tại?' : 'Forgot current password?'}
+                            </button>
                             <button
                               type="submit"
                               disabled={inlineBusy}
@@ -841,6 +853,18 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                             </button>
                           </div>
                         </form>
+                      )}
+                      {editingField === 'password' && showPwReset && (
+                        <div
+                          className="rounded-xl border p-4"
+                          style={{ background: 'var(--bg-raised)', borderColor: 'var(--line-strong)' }}
+                        >
+                          <PasswordResetPanel
+                            isVi={isVi}
+                            initialEmail={user.email || ''}
+                            onBack={() => setShowPwReset(false)}
+                          />
+                        </div>
                       )}
                     </div>
 
@@ -926,36 +950,51 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                           </div>
 
                           {tfaSetup && !user.totpEnabled && (
-                            <div className="space-y-3 pt-2 border-t" style={{ borderColor: 'var(--line)' }}>
-                              <div className="flex flex-col sm:flex-row items-center gap-4">
-                                <div
-                                  className="w-36 h-36 rounded-xl p-2 bg-white shrink-0 border overflow-hidden [&_svg]:w-full [&_svg]:h-full"
-                                  dangerouslySetInnerHTML={{ __html: tfaSetup.qrSvg }}
-                                />
-                                <div className="space-y-2 text-xs flex-1 min-w-0">
-                                  <p className="m-0" style={{ color: 'var(--fg-muted)' }}>
-                                    {isVi ? 'Quét mã QR hoặc nhập khóa thủ công:' : 'Scan QR or enter manual key:'}
-                                  </p>
-                                  <div className="flex items-center gap-1.5">
-                                    <code
-                                      className="px-2 py-1 rounded border text-[11px] font-mono break-all flex-1"
-                                      style={{ background: 'var(--bg)', borderColor: 'var(--line)', color: 'var(--fg)' }}
-                                    >
-                                      {tfaSetup.secret}
-                                    </code>
-                                    <button
-                                      type="button"
-                                      onClick={() => {
-                                        navigator.clipboard?.writeText(tfaSetup.secret).catch(() => {});
-                                        pushToast({ title: isVi ? 'Đã sao chép khóa 2FA' : 'Copied 2FA key', type: 'info' });
-                                      }}
-                                      className="px-2.5 py-1 rounded border text-[11px] font-semibold cursor-pointer"
-                                      style={{ background: 'transparent', borderColor: 'var(--line-strong)', color: 'var(--fg)' }}
-                                    >
-                                      {isVi ? 'Chép' : 'Copy'}
-                                    </button>
-                                  </div>
+                            <div className="space-y-4 pt-3 border-t" style={{ borderColor: 'var(--line)' }}>
+                              {/* Lucian #478 Animated QR Scanner Card */}
+                              <div className="f3-u478-c">
+                                <div className="f3-u478-q">
+                                  <div
+                                    className="f3-u478-q-svg"
+                                    dangerouslySetInnerHTML={{ __html: tfaSetup.qrSvg }}
+                                  />
+                                  <span className="f3-u478-br" aria-hidden="true">
+                                    <i />
+                                    <i />
+                                    <i />
+                                    <i />
+                                  </span>
+                                  <span className="f3-u478-sc" aria-hidden="true">
+                                    <i />
+                                  </span>
                                 </div>
+                                <p className="f3-u478-u" title={tfaSetup.secret}>
+                                  {tfaSetup.secret}
+                                </p>
+                                <button
+                                  type="button"
+                                  className={`f3-u478-cp${tfaCopied ? ' is-ok' : ''}`}
+                                  onClick={() => {
+                                    navigator.clipboard?.writeText(tfaSetup.secret).catch(() => {});
+                                    setTfaCopied(true);
+                                    pushToast({ title: isVi ? 'Đã sao chép khóa 2FA' : 'Copied 2FA key', type: 'success' });
+                                    window.setTimeout(() => setTfaCopied(false), 2200);
+                                  }}
+                                >
+                                  <span>
+                                    <svg viewBox="0 0 24 24" aria-hidden="true">
+                                      <path d="M10 14a4.2 4.2 0 0 0 6 0l3-3a4.2 4.2 0 0 0-6-6l-1 1" />
+                                      <path d="M14 10a4.2 4.2 0 0 0-6 0l-3 3a4.2 4.2 0 0 0 6 6l1-1" />
+                                    </svg>
+                                    {isVi ? 'Chép khóa 2FA' : 'Copy 2FA key'}
+                                  </span>
+                                  <span aria-hidden="true">
+                                    <svg className="ck" viewBox="0 0 24 24">
+                                      <path d="m5 12.5 4.5 4.5L19 7.5" />
+                                    </svg>
+                                    {isVi ? 'Đã sao chép' : 'Copied'}
+                                  </span>
+                                </button>
                               </div>
                               <div className="flex flex-wrap gap-2">
                                 <input

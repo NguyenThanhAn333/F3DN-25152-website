@@ -335,7 +335,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           <nav
             data-lenis-prevent
             onWheel={(e) => e.stopPropagation()}
-            className="px-2.5 pb-2.5 flex md:flex-col gap-1 overflow-x-auto md:overflow-y-auto md:flex-1 min-h-0 overscroll-contain"
+            className="px-2.5 pb-2.5 flex md:flex-col gap-1 overflow-x-auto md:overflow-y-auto md:flex-1 min-h-0 overscroll-contain [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden"
           >
             {navGroups.account && (
               <div className="shrink-0 md:shrink space-y-0.5">
@@ -502,7 +502,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             data-lenis-prevent-wheel
             data-lenis-prevent-touch
             onWheel={(e) => e.stopPropagation()}
-            className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-5 sm:px-8 py-6 space-y-8"
+            className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-5 sm:px-8 py-6 space-y-8 [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden"
             style={{ WebkitOverflowScrolling: 'touch' }}
           >
             {/* ==================== TAB 1: ACCOUNT ==================== */}

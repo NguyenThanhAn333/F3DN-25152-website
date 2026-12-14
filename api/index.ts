@@ -755,6 +755,50 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
     );
   }
 
+  if (path === '/api/auth/deactivate' && method === 'POST') {
+    if (!session) return sendJson(res, 401, { error: 'Vui lòng đăng nhập.' });
+    const outcome = await mutateDb<{ ok?: boolean; status?: number; error?: string }>((db) => {
+      const user = db.users.find((u) => u.id === session.id || u.username === session.username);
+      if (!user) return { status: 404, error: 'Không tìm thấy tài khoản.' };
+      if (isOwnerIdentity(user.email) || user.email.toLowerCase() === F3DN_ROOT_ADMIN_EMAIL) {
+        return { status: 403, error: 'Không thể vô hiệu hóa tài khoản Owner/Admin gốc của hệ thống.' };
+      }
+      user.isPrivateProfile = true;
+      user.updatedAt = new Date().toISOString();
+      pushActivity(db, user.id, 'security', `Tài khoản @${user.username} đã tạm vô hiệu hóa`);
+      return { ok: true };
+    });
+    if (outcome.error) return sendJson(res, outcome.status || 400, { error: outcome.error });
+    return sendJson(
+      res,
+      200,
+      { ok: true },
+      { 'Set-Cookie': buildClearSessionCookieHeader() }
+    );
+  }
+
+  if (path === '/api/auth/account' && method === 'DELETE') {
+    if (!session) return sendJson(res, 401, { error: 'Vui lòng đăng nhập.' });
+    const outcome = await mutateDb<{ ok?: boolean; status?: number; error?: string }>((db) => {
+      const idx = db.users.findIndex((u) => u.id === session.id || u.username === session.username);
+      if (idx === -1) return { status: 404, error: 'Không tìm thấy tài khoản.' };
+      const target = db.users[idx];
+      if (isOwnerIdentity(target.email) || target.email.toLowerCase() === F3DN_ROOT_ADMIN_EMAIL) {
+        return { status: 403, error: 'Không thể xóa tài khoản Owner/Admin gốc của hệ thống.' };
+      }
+      db.users.splice(idx, 1);
+      pushActivity(db, target.id, 'security', `Tài khoản @${target.username} đã tự xóa vĩnh viễn`);
+      return { ok: true };
+    });
+    if (outcome.error) return sendJson(res, outcome.status || 400, { error: outcome.error });
+    return sendJson(
+      res,
+      200,
+      { ok: true },
+      { 'Set-Cookie': buildClearSessionCookieHeader() }
+    );
+  }
+
   // ---------------------------------------------------------------------------
   // 2a-bis. Two-Factor Authentication (2FA · RFC 6238 TOTP Authenticator App)
   // ---------------------------------------------------------------------------

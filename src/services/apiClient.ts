@@ -124,6 +124,8 @@ export const apiClient = {
       body: JSON.stringify(payload),
     }),
   logout: () => requestJson<{ ok: boolean }>('/api/auth/logout', { method: 'POST' }),
+  deactivateAccount: () => requestJson<{ ok: boolean }>('/api/auth/deactivate', { method: 'POST' }),
+  deleteOwnAccount: () => requestJson<{ ok: boolean }>('/api/auth/account', { method: 'DELETE' }),
 
   // Community Posts
   getPosts: (section?: ThreadSection | 'all') =>

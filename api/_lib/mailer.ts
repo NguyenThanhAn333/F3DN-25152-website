@@ -174,12 +174,12 @@ export async function sendOtpEmail(
   const headlineTop = isReset ? 'Mã OTP Mới Trong' : 'Mã Đăng Nhập Trong';
   const headlineBottom = 'Hộp Thư Của Bạn!';
   const subtitleLine1 = isReset
-    ? 'Mã xác thực đặt lại mật khẩu F3DN vừa được gửi tới.'
-    : 'Mã xác thực đăng nhập tài khoản F3DN vừa được gửi tới.';
-  const subtitleLine2 = 'Mở, nhập mã bên dưới và hoàn tất trong 10 phút.';
+    ? 'Mã đặt lại mật khẩu F3DN vừa được gửi tới.'
+    : 'Mã đăng nhập tài khoản F3DN vừa được gửi tới.';
+  const subtitleLine2 = 'Nhập mã bên dưới và hoàn tất trong 10 phút.';
   const formattedCode = code.length === 6 ? `${code.slice(0, 3)}&nbsp;${code.slice(3)}` : code;
-  const siteBase = (process.env.PUBLIC_SITE_URL || 'https://25152.vn').replace(/\/+$/, '');
-  const logoUrl = `${siteBase}/Images/F3DN%20logo.jpg`;
+  const siteBase = (process.env.PUBLIC_SITE_URL || 'https://f3dn-25152-website.vercel.app').replace(/\/+$/, '');
+  const logoUrl = `${siteBase}/Images/Web%20images/F3DN%20logo.jpg`;
 
   const text = `${headlineTop} ${headlineBottom}\n\n${subtitleLine1} ${subtitleLine2}\n\nMã OTP của bạn là: ${code}\nMã có hiệu lực trong 10 phút. Không chia sẻ mã này cho bất kỳ ai.\n\n— Đội tuyển FTC FPT 3 Da Nang (F3DN #25152) · ${siteBase}`;
 
@@ -202,10 +202,10 @@ export async function sendOtpEmail(
               <table role="presentation" cellspacing="0" cellpadding="0" border="0">
                 <tr>
                   <td style="vertical-align: middle; padding-right: 10px;">
-                    <img src="${logoUrl}" alt="F3DN" width="30" height="30" style="display: block; width: 30px; height: 30px; border-radius: 50%; border: 2px solid #5b9dff; object-fit: cover;" />
+                    <img src="${logoUrl}" alt="F3DN #25152" width="36" height="36" style="display: block; width: 36px; height: 36px; border-radius: 50%; background-color: #ffffff; border: 2px solid #5b9dff; object-fit: cover;" />
                   </td>
-                  <td style="vertical-align: middle; font-size: 19px; font-weight: 700; letter-spacing: 0.02em; color: #f4f8ff;">
-                    F3DN <span style="font-weight: 500; color: #93c5fd; font-size: 14px;">#25152</span>
+                  <td style="vertical-align: middle; font-size: 20px; font-weight: 800; letter-spacing: 0.02em; color: #f4f8ff;">
+                    F3DN <span style="font-weight: 600; color: #93c5fd; font-size: 14px;">#25152</span>
                   </td>
                 </tr>
               </table>
@@ -223,12 +223,13 @@ export async function sendOtpEmail(
 
           <!-- Layered Ice-Blue Message Card -->
           <tr>
-            <td align="center" style="padding: 0 28px;">
-              <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="max-width: 400px;">
+            <td align="center" style="padding: 0 20px;">
+              <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="max-width: 456px;">
                 <tr>
-                  <td align="center" style="background-color: #dce8ff; border-radius: 20px; padding: 20px 24px; box-shadow: 0 14px 32px rgba(4, 14, 48, 0.35);">
-                    <p style="margin: 0; font-size: 15px; line-height: 1.55; font-weight: 600; color: #142a66;">
-                      ${subtitleLine1}<br />${subtitleLine2}
+                  <td align="center" style="background-color: #dce8ff; border-radius: 20px; padding: 18px 20px; box-shadow: 0 14px 32px rgba(4, 14, 48, 0.35);">
+                    <p style="margin: 0; font-size: 14px; line-height: 1.65; font-weight: 600; color: #142a66;">
+                      <span style="display: inline-block; white-space: nowrap;">${subtitleLine1}</span><br />
+                      <span style="display: inline-block; white-space: nowrap;">${subtitleLine2}</span>
                     </p>
                   </td>
                 </tr>
@@ -289,14 +290,23 @@ export async function sendOtpEmail(
                   <td align="center" style="background-color: #ffffff; border-radius: 30px 30px 0 0; padding: 20px 24px 24px;">
                     <table role="presentation" cellspacing="0" cellpadding="0" border="0" style="margin: 0 auto 12px;">
                       <tr>
-                        <td align="center" style="background-color: #dce8ff; border-radius: 999px; padding: 10px 26px;">
-                          <a href="${siteBase}" style="font-size: 13px; font-weight: 700; color: #142a66; text-decoration: none; letter-spacing: 0.01em;">
-                            25152.vn
-                          </a>
-                          <span style="color: #6b88c9; padding: 0 8px;">·</span>
-                          <a href="${siteBase}/#/community" style="font-size: 13px; font-weight: 700; color: #142a66; text-decoration: none; letter-spacing: 0.01em;">
-                            @f3dn.25152
-                          </a>
+                        <td align="center" style="background-color: #dce8ff; border-radius: 999px; padding: 8px 20px;">
+                          <table role="presentation" cellspacing="0" cellpadding="0" border="0">
+                            <tr>
+                              <td style="vertical-align: middle; padding-right: 8px;">
+                                <img src="${logoUrl}" alt="F3DN" width="20" height="20" style="display: block; width: 20px; height: 20px; border-radius: 50%; background-color: #ffffff; border: 1px solid #93c5fd; object-fit: cover;" />
+                              </td>
+                              <td style="vertical-align: middle;">
+                                <a href="${siteBase}" style="font-size: 13px; font-weight: 700; color: #142a66; text-decoration: none; letter-spacing: 0.01em;">
+                                  25152.vn
+                                </a>
+                                <span style="color: #6b88c9; padding: 0 7px;">·</span>
+                                <a href="${siteBase}/#/community" style="font-size: 13px; font-weight: 700; color: #142a66; text-decoration: none; letter-spacing: 0.01em;">
+                                  @f3dn.25152
+                                </a>
+                              </td>
+                            </tr>
+                          </table>
                         </td>
                       </tr>
                     </table>

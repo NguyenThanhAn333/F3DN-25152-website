@@ -1,5 +1,4 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { startAuthentication } from '@simplewebauthn/browser';
 import { apiClient, ApiError } from '../../services/apiClient';
 import {
   getDepartmentLabel,
@@ -16,6 +15,7 @@ import {
   loadFaceModels,
 } from './faceEngine';
 import { IdentityRecognitionCard } from './IdentityRecognitionCard';
+import { AttendancePasskeySheet, type AttendancePasskeyResult } from './AttendancePasskeySheet';
 
 interface KioskModeViewProps {
   kioskToken: string;
@@ -46,7 +46,8 @@ export const KioskModeView: React.FC<KioskModeViewProps> = ({
     distance: number;
     matchPercent: number;
   } | null>(null);
-  const [quickPasskeyBusy, setQuickPasskeyBusy] = useState(false);
+  const [passkeySheetMode, setPasskeySheetMode] = useState<'kiosk-discoverable' | 'kiosk-user' | null>(null);
+  const quickPasskeyBusy = passkeySheetMode === 'kiosk-discoverable';
 
   // Identified member (either by 1:N Face AI, 1-touch Passkey, or Fallback)
   const [selectedMember, setSelectedMember] = useState<KioskMemberItem | null>(null);
@@ -124,12 +125,12 @@ export const KioskModeView: React.FC<KioskModeViewProps> = ({
     thresholdRef.current = threshold;
   }, [threshold]);
   useEffect(() => {
-    pausedRef.current = Boolean(selectedMember) || fallbackOpen || exitModalOpen;
+    pausedRef.current = Boolean(selectedMember) || fallbackOpen || exitModalOpen || passkeySheetMode !== null;
     if (pausedRef.current && canvasRef.current) {
       const ctx = canvasRef.current.getContext('2d');
       ctx?.clearRect(0, 0, canvasRef.current.width, canvasRef.current.height);
     }
-  }, [selectedMember, fallbackOpen, exitModalOpen]);
+  }, [selectedMember, fallbackOpen, exitModalOpen, passkeySheetMode]);
 
   useEffect(() => {
     runningRef.current = true;
@@ -292,23 +293,25 @@ export const KioskModeView: React.FC<KioskModeViewProps> = ({
       .slice(0, 20);
   }, [members, searchQuery]);
 
-  const handleQuickDiscoverablePasskey = async () => {
-    if (!window.PublicKeyCredential) {
-      onToast({
-        title: isVi ? 'Thiết bị không hỗ trợ Passkey / Vân tay' : 'Passkey not supported on this device',
-        type: 'warning',
-      });
-      return;
-    }
-    setQuickPasskeyBusy(true);
-    try {
-      const { options } = await apiClient.getAttendancePasskeyOptions({ discoverable: true }, kioskToken);
-      const authResp = await startAuthentication({
-        optionsJSON: options as Parameters<typeof startAuthentication>[0]['optionsJSON'],
-      });
-      const verified = await apiClient.verifyAttendancePasskey(authResp, { autoSignIn: false });
-      const vu = verified.verifiedUser;
-      const fromRoster = membersRef.current.find((m) => m.userId === vu.id);
+  const handleQuickDiscoverablePasskey = () => {
+    setPasskeySheetMode('kiosk-discoverable');
+  };
+
+  const handleFallbackPasskey = () => {
+    if (!fallbackMember) return;
+    setPasskeySheetMode('kiosk-user');
+  };
+
+  const handlePasskeySheetComplete = useCallback(
+    (result: AttendancePasskeyResult) => {
+      setPasskeySheetMode(null);
+      if (result.kind !== 'auth') return;
+
+      const vu = result.verifiedUser;
+      const fromRoster =
+        membersRef.current.find((m) => m.userId === vu.id) ||
+        (result.mode === 'kiosk-user' && fallbackMember?.userId === vu.id ? fallbackMember : undefined);
+
       const resolvedMember: KioskMemberItem = {
         userId: vu.id,
         username: vu.username,
@@ -325,70 +328,27 @@ export const KioskModeView: React.FC<KioskModeViewProps> = ({
         hasPersonalPin: fromRoster?.hasPersonalPin ?? false,
         activeRecord: vu.activeShift ?? null,
       };
+
       setSelectedMember(resolvedMember);
       setVerifiedProof({
         mode: 'passkey',
-        biometricToken: verified.biometricToken,
+        biometricToken: result.biometricToken,
         deviceName: vu.deviceName,
         recognizedAt: new Date().toISOString(),
       });
       setGoal('');
       setWorklog('');
       setFallbackOpen(false);
+      setFallbackMember(null);
+      setFallbackPin('');
       onToast({
         title: isVi ? `Đã nhận diện: ${resolvedMember.displayName}` : `Identified: ${resolvedMember.displayName}`,
         message: `${getDepartmentLabel(resolvedMember.department, isVi)} · ${getSubteamLabel(resolvedMember.department, resolvedMember.subteam, isVi)}`,
         type: 'success',
       });
-    } catch (err) {
-      onToast({
-        title: isVi ? 'Quét Vân tay / Passkey chưa thành công' : 'Passkey scan failed',
-        message: err instanceof Error ? err.message : undefined,
-        type: 'error',
-      });
-    } finally {
-      setQuickPasskeyBusy(false);
-    }
-  };
-
-  const handleFallbackPasskey = async () => {
-    if (!fallbackMember) return;
-    setFallbackBusy(true);
-    try {
-      const { options } = await apiClient.getAttendancePasskeyOptions({ userId: fallbackMember.userId }, kioskToken);
-      const authResp = await startAuthentication({ optionsJSON: options as Parameters<typeof startAuthentication>[0]['optionsJSON'] });
-      const verified = await apiClient.verifyAttendancePasskey(authResp, { autoSignIn: false });
-      const vu = verified.verifiedUser;
-      setSelectedMember({
-        ...fallbackMember,
-        displayName: vu.displayName,
-        avatarUrl: vu.avatarUrl ?? fallbackMember.avatarUrl,
-        department: vu.department,
-        subteam: vu.subteam,
-        className: vu.className || fallbackMember.className,
-        studentCode: vu.studentCode || fallbackMember.studentCode,
-        memberRole: vu.memberRole ?? fallbackMember.memberRole,
-        activeRecord: vu.activeShift ?? null,
-      });
-      setVerifiedProof({
-        mode: 'passkey',
-        biometricToken: verified.biometricToken,
-        deviceName: verified.verifiedUser.deviceName,
-        recognizedAt: new Date().toISOString(),
-      });
-      setFallbackOpen(false);
-      setFallbackMember(null);
-      setFallbackPin('');
-    } catch (err) {
-      onToast({
-        title: isVi ? 'Xác thực Passkey thất bại' : 'Passkey verification failed',
-        message: err instanceof Error ? err.message : undefined,
-        type: 'error',
-      });
-    } finally {
-      setFallbackBusy(false);
-    }
-  };
+    },
+    [fallbackMember, isVi, onToast]
+  );
 
   const availableSessions = useMemo(() => {
     if (!selectedMember) return sessions;
@@ -954,12 +914,12 @@ export const KioskModeView: React.FC<KioskModeViewProps> = ({
                 {fallbackMember.hasPasskey && (
                   <button
                     type="button"
-                    disabled={fallbackBusy}
+                    disabled={fallbackBusy || passkeySheetMode !== null}
                     onClick={handleFallbackPasskey}
-                    className="w-full py-2.5 rounded-xl text-xs font-bold border-0 cursor-pointer"
+                    className="w-full py-2.5 rounded-xl text-xs font-bold border-0 cursor-pointer disabled:opacity-50"
                     style={{ background: 'var(--accent-fill)', color: 'var(--on-accent)' }}
                   >
-                    {fallbackBusy
+                    {passkeySheetMode === 'kiosk-user'
                       ? isVi
                         ? 'Đang quét Passkey...'
                         : 'Scanning Passkey...'
@@ -1060,6 +1020,29 @@ export const KioskModeView: React.FC<KioskModeViewProps> = ({
           </form>
         </div>
       )}
+      {/* Lucian #232 Passkey Fingerprint Sheet (Kiosk 1-Touch / Fallback User) */}
+      <AttendancePasskeySheet
+        open={passkeySheetMode !== null}
+        mode={passkeySheetMode || 'kiosk-discoverable'}
+        isVi={isVi}
+        kioskToken={kioskToken}
+        targetUserId={passkeySheetMode === 'kiosk-user' ? fallbackMember?.userId : undefined}
+        memberPreview={
+          passkeySheetMode === 'kiosk-user' && fallbackMember
+            ? {
+                displayName: fallbackMember.displayName,
+                username: fallbackMember.username,
+                avatarUrl: fallbackMember.avatarUrl,
+                className: fallbackMember.className,
+                studentCode: fallbackMember.studentCode,
+                department: fallbackMember.department,
+                subteam: fallbackMember.subteam,
+              }
+            : null
+        }
+        onClose={() => setPasskeySheetMode(null)}
+        onComplete={handlePasskeySheetComplete}
+      />
     </div>
   );
 };

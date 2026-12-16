@@ -1,5 +1,4 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { startAuthentication, startRegistration } from '@simplewebauthn/browser';
 import { useAppStore } from '../store/appStore';
 import { apiClient, ApiError } from '../services/apiClient';
 import {
@@ -16,6 +15,11 @@ import { FaceScannerModal, type FaceScanResult } from '../features/attendance/Fa
 import { KioskModeView } from '../features/attendance/KioskModeView';
 import { AdminAttendancePanel } from '../features/attendance/AdminAttendancePanel';
 import { IdentityRecognitionCard } from '../features/attendance/IdentityRecognitionCard';
+import {
+  AttendancePasskeySheet,
+  type AttendancePasskeyMode,
+  type AttendancePasskeyResult,
+} from '../features/attendance/AttendancePasskeySheet';
 import { distanceToMatchPercent } from '../features/attendance/faceEngine';
 
 type AttendanceTab = 'checkin' | 'biometrics' | 'kiosk' | 'admin';
@@ -57,10 +61,11 @@ export const AttendancePage: React.FC = () => {
   const [profileSaving, setProfileSaving] = useState(false);
   const [rosterPickerOpen, setRosterPickerOpen] = useState(false);
 
-  // Passkey list & registration
+  // Passkey list & Lucian #232 sheet state
   const [passkeys, setPasskeys] = useState<Array<{ id: string; deviceName: string; createdAt: string }>>([]);
   const [passkeyDeviceLabel, setPasskeyDeviceLabel] = useState('');
-  const [passkeyBusy, setPasskeyBusy] = useState(false);
+  const [passkeySheetMode, setPasskeySheetMode] = useState<AttendancePasskeyMode | null>(null);
+  const passkeyBusy = passkeySheetMode !== null;
 
   // BYOD dual-biometric & live recognition result state
   const [biometricToken, setBiometricToken] = useState<string | null>(null);
@@ -271,48 +276,8 @@ export const AttendancePage: React.FC = () => {
     }
   };
 
-  const handleRegisterPasskey = async () => {
-    if (!window.PublicKeyCredential) {
-      pushToast({
-        title: isVi ? 'Thiết bị không hỗ trợ Passkey / Vân tay' : 'Passkey not supported on this device',
-        type: 'warning',
-      });
-      return;
-    }
-    setPasskeyBusy(true);
-    try {
-      const { options } = await apiClient.getPasskeyRegisterOptions();
-      const regResp = await startRegistration({
-        optionsJSON: options as Parameters<typeof startRegistration>[0]['optionsJSON'],
-      });
-      const defaultDeviceName = navigator.userAgent.includes('Windows')
-        ? 'Windows Hello'
-        : navigator.userAgent.includes('Mac')
-          ? 'Touch ID / Mac'
-          : navigator.userAgent.includes('Android')
-            ? 'Android Fingerprint'
-            : navigator.userAgent.includes('iPhone') || navigator.userAgent.includes('iPad')
-              ? 'Face ID / Touch ID'
-              : 'F3DN Device Passkey';
-      const deviceName = passkeyDeviceLabel.trim() || defaultDeviceName;
-      await apiClient.verifyPasskeyRegister(regResp, deviceName);
-      setPasskeyDeviceLabel('');
-      pushToast({
-        title: isVi ? 'Đã đăng ký Vân tay / Passkey thành công!' : 'Passkey registered successfully!',
-        message: `${me?.displayName || user?.displayName || ''} · ${deviceName}`,
-        type: 'success',
-      });
-      await refreshUser();
-      await loadBootstrap();
-    } catch (err) {
-      pushToast({
-        title: isVi ? 'Chưa hoàn tất đăng ký Passkey' : 'Passkey registration cancelled',
-        message: err instanceof Error ? err.message : undefined,
-        type: 'warning',
-      });
-    } finally {
-      setPasskeyBusy(false);
-    }
+  const handleRegisterPasskey = () => {
+    setPasskeySheetMode('register');
   };
 
   const handleDeletePasskey = async (id: string) => {
@@ -325,74 +290,32 @@ export const AttendancePage: React.FC = () => {
     }
   };
 
-  const handleOneTouchPasskeyIdentify = async () => {
-    if (!window.PublicKeyCredential) {
-      pushToast({
-        title: isVi ? 'Trình duyệt không hỗ trợ WebAuthn Passkey' : 'WebAuthn Passkey not supported',
-        type: 'warning',
-      });
-      return;
-    }
-    setPasskeyBusy(true);
-    try {
-      const { options } = await apiClient.getAttendancePasskeyOptions({ discoverable: true });
-      const authResp = await startAuthentication({
-        optionsJSON: options as Parameters<typeof startAuthentication>[0]['optionsJSON'],
-      });
-      const res = await apiClient.verifyAttendancePasskey(authResp, { autoSignIn: true });
-      const vu = res.verifiedUser;
-      setBiometricToken(res.biometricToken);
-      setRecognizedIdentity({
-        userId: vu.id,
-        username: vu.username,
-        displayName: vu.displayName,
-        avatarUrl: vu.avatarUrl,
-        department: vu.department,
-        subteam: vu.subteam,
-        className: vu.className,
-        studentCode: vu.studentCode,
-        memberRole: vu.memberRole,
-        method: 'passkey',
-        deviceName: vu.deviceName,
-        hasActiveShift: vu.hasActiveShift,
-        activeShiftGoal: vu.activeShift?.goal,
-        recognizedAt: new Date().toISOString(),
-      });
-      pushToast({
-        title: isVi ? `Xin chào, ${vu.displayName}!` : `Welcome, ${vu.displayName}!`,
-        message: `${getDepartmentLabel(vu.department, isVi)} · ${getSubteamLabel(vu.department, vu.subteam, isVi)} · Passkey ✓`,
-        type: 'success',
-      });
-      await refreshUser();
-      await loadBootstrap();
-    } catch (err) {
-      pushToast({
-        title: isVi ? 'Quét Vân tay / Passkey chưa thành công' : 'Passkey identification failed',
-        message: err instanceof Error ? err.message : undefined,
-        type: 'error',
-      });
-    } finally {
-      setPasskeyBusy(false);
-    }
+  const handleOneTouchPasskeyIdentify = () => {
+    setPasskeySheetMode('identify');
   };
 
-  const handleVerifyPasskeyStep1 = async () => {
-    if (!window.PublicKeyCredential) {
-      pushToast({
-        title: isVi ? 'Trình duyệt không hỗ trợ WebAuthn Passkey' : 'WebAuthn Passkey not supported',
-        type: 'warning',
-      });
-      return;
-    }
-    setPasskeyBusy(true);
-    try {
-      const { options } = await apiClient.getAttendancePasskeyOptions();
-      const authResp = await startAuthentication({
-        optionsJSON: options as Parameters<typeof startAuthentication>[0]['optionsJSON'],
-      });
-      const res = await apiClient.verifyAttendancePasskey(authResp);
-      const vu = res.verifiedUser;
-      setBiometricToken(res.biometricToken);
+  const handleVerifyPasskeyStep1 = () => {
+    setPasskeySheetMode('verify');
+  };
+
+  const handlePasskeySheetComplete = useCallback(
+    async (result: AttendancePasskeyResult) => {
+      setPasskeySheetMode(null);
+
+      if (result.kind === 'register') {
+        setPasskeyDeviceLabel('');
+        pushToast({
+          title: isVi ? 'Đã đăng ký Vân tay / Passkey thành công!' : 'Passkey registered successfully!',
+          message: `${me?.displayName || user?.displayName || ''} · ${result.deviceName}`,
+          type: 'success',
+        });
+        await refreshUser();
+        await loadBootstrap();
+        return;
+      }
+
+      const vu = result.verifiedUser;
+      setBiometricToken(result.biometricToken);
       setRecognizedIdentity({
         userId: vu.id,
         username: vu.username,
@@ -410,20 +333,24 @@ export const AttendancePage: React.FC = () => {
         recognizedAt: new Date().toISOString(),
       });
       pushToast({
-        title: isVi ? `Đã nhận diện: ${vu.displayName} (Passkey ✓)` : `Verified: ${vu.displayName} (Passkey ✓)`,
-        message: `${getDepartmentLabel(vu.department, isVi)} · ${getSubteamLabel(vu.department, vu.subteam, isVi)}`,
+        title:
+          result.mode === 'identify'
+            ? isVi
+              ? `Xin chào, ${vu.displayName}!`
+              : `Welcome, ${vu.displayName}!`
+            : isVi
+              ? `Đã nhận diện: ${vu.displayName} (Passkey ✓)`
+              : `Verified: ${vu.displayName} (Passkey ✓)`,
+        message: `${getDepartmentLabel(vu.department, isVi)} · ${getSubteamLabel(vu.department, vu.subteam, isVi)} · Passkey ✓`,
         type: 'success',
       });
-    } catch (err) {
-      pushToast({
-        title: isVi ? 'Xác thực Vân tay / Passkey chưa thành công' : 'Passkey verification failed',
-        message: err instanceof Error ? err.message : undefined,
-        type: 'error',
-      });
-    } finally {
-      setPasskeyBusy(false);
-    }
-  };
+      if (result.mode === 'identify') {
+        await refreshUser();
+        await loadBootstrap();
+      }
+    },
+    [isVi, pushToast, me?.displayName, user?.displayName, refreshUser, loadBootstrap, activeRecord]
+  );
 
   const handleFaceScannerSuccess = useCallback(
     async (result: FaceScanResult) => {
@@ -2147,6 +2074,39 @@ export const AttendancePage: React.FC = () => {
         threshold={data?.config.faceMatchThreshold ?? 0.52}
         onSuccess={handleFaceScannerSuccess}
         onClose={() => setScannerMode(null)}
+      />
+
+      {/* Lucian #232 Passkey Fingerprint Sheet (1-Touch Identify / BYOD Verify / Enroll) */}
+      <AttendancePasskeySheet
+        open={passkeySheetMode !== null}
+        mode={passkeySheetMode || 'verify'}
+        isVi={isVi}
+        deviceLabel={passkeyDeviceLabel}
+        memberPreview={
+          me
+            ? {
+                displayName: me.displayName,
+                username: me.username,
+                avatarUrl: me.avatarUrl,
+                className: me.profile?.className || me.suggestedProfile?.className,
+                studentCode: me.profile?.studentCode || me.suggestedProfile?.studentCode,
+                department: me.profile?.department || dept,
+                subteam: me.profile?.subteam || subteam,
+              }
+            : user
+              ? {
+                  displayName: user.displayName,
+                  username: user.username,
+                  avatarUrl: user.avatarUrl,
+                  department: dept,
+                  subteam,
+                }
+              : null
+        }
+        onClose={() => setPasskeySheetMode(null)}
+        onComplete={(result) => {
+          void handlePasskeySheetComplete(result);
+        }}
       />
     </div>
   );

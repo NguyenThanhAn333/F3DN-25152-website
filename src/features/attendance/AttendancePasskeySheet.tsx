@@ -506,7 +506,10 @@ export const AttendancePasskeySheet: React.FC<AttendancePasskeySheetProps> = ({
 
   return createPortal(
     <div
-      className={`f3-att-u232-overlay${open ? ' is-open' : ''}`}
+      data-lenis-prevent
+      data-lenis-prevent-wheel
+      data-lenis-prevent-touch
+      className={`f3-att-u232-overlay overscroll-contain${open ? ' is-open' : ''}`}
       aria-hidden={!open}
     >
       <div

@@ -468,7 +468,10 @@ export const KioskModeView: React.FC<KioskModeViewProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-[100] flex flex-col overflow-y-auto"
+      data-lenis-prevent
+      data-lenis-prevent-wheel
+      data-lenis-prevent-touch
+      className="fixed inset-0 z-[100] flex flex-col overflow-y-auto overscroll-contain touch-pan-y"
       style={{ background: 'var(--bg)', color: 'var(--fg)' }}
     >
       {/* Top Kiosk Header */}
@@ -805,7 +808,13 @@ export const KioskModeView: React.FC<KioskModeViewProps> = ({
                   {isVi ? 'Đang có mặt tại Lab / Online' : 'Currently Active'} (
                   {members.filter((m) => m.activeRecord).length})
                 </div>
-                <div className="max-h-72 overflow-y-auto space-y-2 pr-1">
+                <div
+                  data-lenis-prevent
+                  data-lenis-prevent-wheel
+                  data-lenis-prevent-touch
+                  onWheel={(e) => e.stopPropagation()}
+                  className="max-h-72 overflow-y-auto overscroll-contain touch-pan-y space-y-2 pr-1"
+                >
                   {members
                     .filter((m) => m.activeRecord)
                     .map((m) => (
@@ -877,7 +886,13 @@ export const KioskModeView: React.FC<KioskModeViewProps> = ({
                   className="w-full rounded-xl border px-3 py-2 text-sm outline-none"
                   style={{ background: 'var(--bg-sunken)', borderColor: 'var(--line-strong)', color: 'var(--fg)' }}
                 />
-                <div className="max-h-64 overflow-y-auto space-y-1.5">
+                <div
+                  data-lenis-prevent
+                  data-lenis-prevent-wheel
+                  data-lenis-prevent-touch
+                  onWheel={(e) => e.stopPropagation()}
+                  className="max-h-64 overflow-y-auto overscroll-contain touch-pan-y space-y-1.5"
+                >
                   {filteredMembers.map((m) => (
                     <button
                       key={m.userId}

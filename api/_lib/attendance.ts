@@ -177,10 +177,10 @@ function findOfficialMemberByEmail(email?: string): OfficialFtcMemberRecord | un
   return OFFICIAL_FTC_ROSTER.find((m) => m.email.toLowerCase() === clean);
 }
 
-function sanitizeClassName(raw: unknown): string {
-  return sanitizeString(raw, 16)
-    .toUpperCase()
-    .replace(/[^0-9A-Z\-_./]/g, '');
+function findOfficialMemberByStudentCode(studentCode?: string): OfficialFtcMemberRecord | undefined {
+  const clean = sanitizeStudentCode(studentCode);
+  if (!clean) return undefined;
+  return OFFICIAL_FTC_ROSTER.find((m) => m.studentCode.toUpperCase() === clean);
 }
 
 function sanitizeStudentCode(raw: unknown): string {
@@ -480,7 +480,7 @@ export async function handleAttendanceRoutes(
   }
 
   // ---------------------------------------------------------------------------
-  // 2. PUT /api/attendance/profile (Member sets Tech/Non-Tech, subteam, personal PIN)
+  // 2. PUT /api/attendance/profile (Member sets subteam, role, personal PIN; official FTC identity is locked)
   // ---------------------------------------------------------------------------
   if (path === '/api/attendance/profile' && method === 'PUT') {
     if (!session) {
@@ -490,23 +490,9 @@ export async function handleAttendanceRoutes(
     const body = await parseJsonOrReply(req, res);
     if (!body) return true;
 
-    const department = sanitizeDepartment(body.department);
-    if (!department) {
-      sendJson(res, 400, { error: 'Vui lòng chọn ban hợp lệ (Tech hoặc Non-Tech).' });
-      return true;
-    }
-    const subteam = sanitizeSubteam(department, body.subteam);
-    const hasClassName = typeof body.className === 'string';
-    const className = hasClassName ? sanitizeClassName(body.className) : undefined;
-    const hasStudentCode = typeof body.studentCode === 'string';
-    const studentCode = hasStudentCode ? sanitizeStudentCode(body.studentCode) : undefined;
+    const requestedDepartment = sanitizeDepartment(body.department);
+    const requestedStudentCode = typeof body.studentCode === 'string' ? sanitizeStudentCode(body.studentCode) : undefined;
     const memberRole = sanitizeString(body.memberRole, 48);
-    const hasDisplayName = typeof body.displayName === 'string';
-    const nextDisplayName = hasDisplayName ? sanitizeString(body.displayName, 48) : '';
-    if (hasDisplayName && nextDisplayName.length < 2) {
-      sendJson(res, 400, { error: 'Họ và tên hiển thị phải có ít nhất 2 ký tự.' });
-      return true;
-    }
     const rawPersonalPin = typeof body.personalPin === 'string' ? body.personalPin.trim() : undefined;
     if (rawPersonalPin !== undefined && rawPersonalPin !== '' && !/^\d{4,6}$/.test(rawPersonalPin)) {
       sendJson(res, 400, { error: 'Mã PIN cá nhân Kiosk phải gồm 4 đến 6 chữ số.' });
@@ -517,19 +503,40 @@ export async function handleAttendanceRoutes(
       profile?: ReturnType<typeof serializePublicProfile>;
       displayName?: string;
       error?: string;
+      status?: number;
     }>((db) => {
       const user = resolveCurrentUser(db);
-      if (!user) return { error: 'Không tìm thấy tài khoản.' };
+      if (!user) return { error: 'Không tìm thấy tài khoản.', status: 404 };
       const att = getAttendanceState(db);
       const prev = att.profilesByUserId[user.id];
       const now = new Date().toISOString();
 
-      if (hasDisplayName && nextDisplayName && nextDisplayName !== user.displayName) {
-        user.displayName = nextDisplayName;
+      // Official FTC identity enforcement:
+      // 1) If logged-in email matches an official FTC member, ALWAYS lock identity fields to OFFICIAL_FTC_ROSTER.
+      // 2) Otherwise, if client picks a studentCode belonging to OFFICIAL_FTC_ROSTER, sync all identity fields from that record.
+      // 3) Otherwise, preserve existing identity fields (cannot manually forge displayName/className/studentCode).
+      const matchedByEmail = findOfficialMemberByEmail(user.email);
+      const matchedByCode = !matchedByEmail
+        ? findOfficialMemberByStudentCode(requestedStudentCode) ||
+          findOfficialMemberByStudentCode(prev?.studentCode)
+        : undefined;
+      const officialRecord = matchedByEmail || matchedByCode;
+
+      const effectiveDepartment = officialRecord?.department || requestedDepartment || prev?.department || null;
+      if (!effectiveDepartment) {
+        return { error: 'Vui lòng chọn thành viên FTC hoặc ban hợp lệ (Tech / Non-Tech).', status: 400 };
+      }
+      const effectiveSubteam = sanitizeSubteam(effectiveDepartment, body.subteam);
+      const effectiveDisplayName = officialRecord ? officialRecord.fullName : user.displayName;
+      const effectiveClassName = officialRecord ? officialRecord.className : prev?.className;
+      const effectiveStudentCode = officialRecord ? officialRecord.studentCode : prev?.studentCode;
+
+      if (effectiveDisplayName && effectiveDisplayName !== user.displayName) {
+        user.displayName = effectiveDisplayName;
         user.updatedAt = now;
         for (const rec of att.records) {
           if (rec.userId === user.id && rec.status === 'active') {
-            rec.displayName = nextDisplayName;
+            rec.displayName = effectiveDisplayName;
             rec.updatedAt = now;
           }
         }
@@ -537,10 +544,10 @@ export async function handleAttendanceRoutes(
 
       const next: AttendanceMemberProfile = {
         userId: user.id,
-        department,
-        subteam,
-        className: hasClassName ? className : prev?.className,
-        studentCode: hasStudentCode ? studentCode : prev?.studentCode,
+        department: effectiveDepartment,
+        subteam: effectiveSubteam,
+        className: effectiveClassName,
+        studentCode: effectiveStudentCode,
         memberRole: typeof body.memberRole === 'string' ? memberRole : prev?.memberRole,
         faceDescriptor: prev?.faceDescriptor,
         faceStatus: prev?.faceStatus || 'none',
@@ -560,13 +567,13 @@ export async function handleAttendanceRoutes(
         db,
         user.id,
         'attendance',
-        `@${user.username} (${user.displayName}) cập nhật hồ sơ chấm công (${department === 'tech' ? 'Tech' : 'Non-Tech'} · ${subteam})`
+        `@${user.username} (${user.displayName}) cập nhật hồ sơ chấm công (${effectiveDepartment === 'tech' ? 'Tech' : 'Non-Tech'} · ${effectiveSubteam})`
       );
       return { profile: serializePublicProfile(next), displayName: user.displayName };
     });
 
     if (result.error) {
-      sendJson(res, 404, { error: result.error });
+      sendJson(res, result.status || 404, { error: result.error });
       return true;
     }
     sendJson(res, 200, { ok: true, profile: result.profile, displayName: result.displayName });

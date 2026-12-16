@@ -298,13 +298,20 @@ export const FaceScannerModal: React.FC<FaceScannerModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-[110] flex items-center justify-center p-4"
+      data-lenis-prevent
+      data-lenis-prevent-wheel
+      data-lenis-prevent-touch
+      className="fixed inset-0 z-[110] flex items-center justify-center p-4 overflow-y-auto overscroll-contain"
       style={{ background: 'rgba(2, 18, 47, 0.78)', backdropFilter: 'blur(10px)' }}
       role="dialog"
       aria-modal="true"
     >
       <div
-        className="w-full max-w-lg rounded-2xl border p-5 shadow-2xl"
+        data-lenis-prevent
+        data-lenis-prevent-wheel
+        data-lenis-prevent-touch
+        onWheel={(e) => e.stopPropagation()}
+        className="w-full max-w-lg max-h-[90vh] overflow-y-auto overscroll-contain touch-pan-y rounded-2xl border p-5 shadow-2xl"
         style={{
           background: 'var(--bg-raised)',
           borderColor: 'var(--line-strong)',

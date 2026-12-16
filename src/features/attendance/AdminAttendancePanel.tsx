@@ -903,7 +903,13 @@ export const AdminAttendancePanel: React.FC<AdminAttendancePanelProps> = ({
             <h3 className="font-bold text-sm">
               {isVi ? 'Danh sách buổi chuẩn' : 'Scheduled Sessions'} ({data?.sessions.length ?? 0})
             </h3>
-            <div className="space-y-2 max-h-96 overflow-y-auto">
+            <div
+              data-lenis-prevent
+              data-lenis-prevent-wheel
+              data-lenis-prevent-touch
+              onWheel={(e) => e.stopPropagation()}
+              className="space-y-2 max-h-96 overflow-y-auto overscroll-contain touch-pan-y"
+            >
               {(data?.sessions || []).map((s) => (
                 <div
                   key={s.id}

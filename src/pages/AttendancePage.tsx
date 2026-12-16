@@ -91,22 +91,29 @@ export const AttendancePage: React.FC = () => {
       const res = await apiClient.getAttendanceBootstrap();
       setData(res);
       if (res.me) {
-        if (res.me.profile) {
-          setDisplayNameInput(res.me.displayName || res.me.username || '');
-          setDept(res.me.profile.department);
-          setSubteam(res.me.profile.subteam);
-          setClassNameInput(res.me.profile.className || res.me.suggestedProfile?.className || '');
-          setStudentCodeInput(res.me.profile.studentCode || res.me.suggestedProfile?.studentCode || '');
-          setMemberRole(res.me.profile.memberRole || '');
-        } else if (res.me.suggestedProfile) {
+        if (res.me.suggestedProfile) {
           setDisplayNameInput(res.me.suggestedProfile.displayName);
           setClassNameInput(res.me.suggestedProfile.className);
           setStudentCodeInput(res.me.suggestedProfile.studentCode);
           setDept(res.me.suggestedProfile.department);
+          if (res.me.profile) {
+            setSubteam(res.me.profile.subteam);
+            setMemberRole(res.me.profile.memberRole || '');
+          } else {
+            setMemberRole('');
+          }
+        } else if (res.me.profile) {
+          setDisplayNameInput(res.me.displayName || res.me.username || '');
+          setDept(res.me.profile.department);
+          setSubteam(res.me.profile.subteam);
+          setClassNameInput(res.me.profile.className || '');
+          setStudentCodeInput(res.me.profile.studentCode || '');
+          setMemberRole(res.me.profile.memberRole || '');
         } else {
           setDisplayNameInput(res.me.displayName || res.me.username || '');
           setClassNameInput('');
           setStudentCodeInput('');
+          setMemberRole('');
         }
       }
       if (res.authenticated) {
@@ -201,6 +208,7 @@ export const AttendancePage: React.FC = () => {
 
   const isAdmin = Boolean(data?.isAdmin || user?.role === 'admin' || user?.isOwner);
   const me = data?.me || null;
+  const isOfficialEmailLocked = Boolean(me?.suggestedProfile);
   const activeRecord = data?.activeRecord || null;
   const officialRoster = useMemo(() => data?.officialRoster || [], [data?.officialRoster]);
   const nonTechOfficial = useMemo(
@@ -213,13 +221,14 @@ export const AttendancePage: React.FC = () => {
   );
 
   const handlePickOfficialMember = (member: OfficialFtcMemberOption) => {
+    if (isOfficialEmailLocked) return;
     setDisplayNameInput(member.fullName);
     setClassNameInput(member.className);
     setStudentCodeInput(member.studentCode);
     setDept(member.department);
     setRosterPickerOpen(false);
     pushToast({
-      title: isVi ? `Đã điền sẵn: ${member.fullName}` : `Pre-filled: ${member.fullName}`,
+      title: isVi ? `Đã định danh: ${member.fullName}` : `Identified as: ${member.fullName}`,
       message: `${member.className} · ${member.studentCode} · ${getDepartmentLabel(member.department, isVi)}`,
       type: 'info',
     });
@@ -241,9 +250,14 @@ export const AttendancePage: React.FC = () => {
     const cleanName = displayNameInput.trim();
     if (cleanName.length < 2) {
       pushToast({
-        title: isVi ? 'Họ và tên phải có ít nhất 2 ký tự' : 'Display name must be at least 2 characters',
+        title: isVi
+          ? 'Vui lòng chọn đúng tên của bạn trong danh sách thành viên FTC'
+          : 'Please select yourself from the Official FTC Members list',
         type: 'warning',
       });
+      if (!isOfficialEmailLocked) {
+        setRosterPickerOpen(true);
+      }
       return;
     }
     setProfileSaving(true);
@@ -257,10 +271,12 @@ export const AttendancePage: React.FC = () => {
         memberRole: memberRole.trim(),
         personalPin: personalPin.trim() ? personalPin.trim() : undefined,
       });
+      const savedDept = res.profile?.department || dept;
+      const savedSubteam = res.profile?.subteam || subteam;
       setPersonalPin('');
       pushToast({
         title: isVi ? 'Đã lưu danh tính & hồ sơ chấm công' : 'Identity & attendance profile saved',
-        message: `${res.displayName || cleanName || me?.displayName || ''} · ${getDepartmentLabel(dept, isVi)} · ${getSubteamLabel(dept, subteam, isVi)}`,
+        message: `${res.displayName || cleanName || me?.displayName || ''} · ${getDepartmentLabel(savedDept, isVi)} · ${getSubteamLabel(savedDept, savedSubteam, isVi)}`,
         type: 'success',
       });
       await refreshUser();
@@ -720,7 +736,7 @@ export const AttendancePage: React.FC = () => {
             className="text-xs font-mono font-semibold underline bg-transparent border-0 cursor-pointer"
             style={{ color: 'var(--accent)' }}
           >
-            {isVi ? 'Chỉnh sửa tên & sinh trắc học →' : 'Edit name & biometrics →'}
+            {isVi ? 'Hồ sơ nhận diện & sinh trắc học →' : 'Identity & biometrics setup →'}
           </button>
         </div>
       )}
@@ -730,7 +746,7 @@ export const AttendancePage: React.FC = () => {
         {(
           [
             { id: 'checkin', label: isVi ? '⏱️ Chấm công & Quét tên' : '⏱️ Check-in & Scan' },
-            { id: 'biometrics', label: isVi ? '⚙️ Setup Khuôn mặt, Passkey & Tên' : '⚙️ Face, Passkey & Name Setup' },
+            { id: 'biometrics', label: isVi ? '⚙️ Setup Khuôn mặt, Passkey & Hồ sơ' : '⚙️ Face, Passkey & Profile Setup' },
             { id: 'kiosk', label: isVi ? '🖥️ Chế độ Kiosk Lab (1:N)' : '🖥️ Lab Kiosk Mode (1:N)' },
             ...(isAdmin ? [{ id: 'admin' as const, label: isVi ? '🛡️ Quản trị (Admin)' : '🛡️ Admin Dashboard' }] : []),
           ] as Array<{ id: AttendanceTab; label: string }>
@@ -847,7 +863,7 @@ export const AttendancePage: React.FC = () => {
                       >
                         <div>
                           <span className="font-bold" style={{ color: 'var(--green)' }}>
-                            ✓ {isVi ? 'Tự động khớp thành viên FTC chính thức theo email:' : 'Auto-matched official FTC member:'}
+                            🔒 {isVi ? 'Đã khóa danh tính FTC chính thức theo email:' : 'Locked to official FTC member by email:'}
                           </span>{' '}
                           <span className="font-semibold">{me.suggestedProfile.displayName}</span> ·{' '}
                           <span className="font-mono">{me.suggestedProfile.className} · {me.suggestedProfile.studentCode}</span> ·{' '}
@@ -856,7 +872,7 @@ export const AttendancePage: React.FC = () => {
                       </div>
                     )}
 
-                    {officialRoster.length > 0 && (
+                    {!isOfficialEmailLocked && officialRoster.length > 0 && (
                       <div className="space-y-2">
                         <button
                           type="button"
@@ -869,13 +885,17 @@ export const AttendancePage: React.FC = () => {
                           }}
                         >
                           <span>
-                            📋 {isVi ? `Chọn nhanh từ danh sách ${officialRoster.length} thành viên FTC` : `Quick-pick from ${officialRoster.length} Official FTC Members`}
+                            📋 {isVi ? `Chọn đúng bạn trong danh sách ${officialRoster.length} thành viên FTC` : `Select yourself from ${officialRoster.length} Official FTC Members`}
                           </span>
                           <span className="font-mono">{rosterPickerOpen ? '▲' : '▼'}</span>
                         </button>
                         {rosterPickerOpen && (
                           <div
-                            className="rounded-xl border p-3 space-y-3 max-h-64 overflow-y-auto"
+                            data-lenis-prevent
+                            data-lenis-prevent-wheel
+                            data-lenis-prevent-touch
+                            onWheel={(e) => e.stopPropagation()}
+                            className="rounded-xl border p-3 space-y-3 max-h-64 overflow-y-auto overscroll-contain touch-pan-y"
                             style={{ background: 'var(--bg-sunken)', borderColor: 'var(--line-strong)' }}
                           >
                             <div className="space-y-1.5">
@@ -939,64 +959,52 @@ export const AttendancePage: React.FC = () => {
                       </div>
                     )}
 
-                    <label className="block space-y-1 text-xs font-semibold">
-                      <span>{isVi ? 'Họ và tên hiển thị khi quét' : 'Full Name shown on scan'}</span>
-                      <input
-                        type="text"
-                        required
-                        minLength={2}
-                        maxLength={48}
-                        value={displayNameInput}
-                        onChange={(e) => setDisplayNameInput(e.target.value)}
-                        placeholder={isVi ? 'VD: Lê Bá Thiện Nhân' : 'e.g. Le Ba Thien Nhan'}
-                        className="w-full rounded-xl border px-3 py-2 text-sm outline-none"
-                        style={{ background: 'var(--bg-sunken)', borderColor: 'var(--line-strong)', color: 'var(--fg)' }}
-                      />
-                    </label>
-
-                    <div className="grid grid-cols-2 gap-2.5">
-                      <label className="block space-y-1 text-xs font-semibold">
-                        <span>{isVi ? 'Lớp' : 'Class'}</span>
-                        <input
-                          type="text"
-                          maxLength={16}
-                          value={classNameInput}
-                          onChange={(e) => setClassNameInput(e.target.value.toUpperCase())}
-                          placeholder="VD: 11A2"
-                          className="w-full rounded-xl border px-3 py-2 text-sm font-mono outline-none"
-                          style={{ background: 'var(--bg-sunken)', borderColor: 'var(--line-strong)', color: 'var(--fg)' }}
-                        />
-                      </label>
-                      <label className="block space-y-1 text-xs font-semibold">
-                        <span>{isVi ? 'Mã học sinh' : 'Student ID'}</span>
-                        <input
-                          type="text"
-                          maxLength={24}
-                          value={studentCodeInput}
-                          onChange={(e) => setStudentCodeInput(e.target.value.toUpperCase())}
-                          placeholder="VD: FHH31692"
-                          className="w-full rounded-xl border px-3 py-2 text-sm font-mono outline-none"
-                          style={{ background: 'var(--bg-sunken)', borderColor: 'var(--line-strong)', color: 'var(--fg)' }}
-                        />
-                      </label>
-                    </div>
-
-                    <div className="grid grid-cols-2 gap-2">
-                      {(['tech', 'non-tech'] as const).map((d) => (
-                        <button
-                          key={d}
-                          type="button"
-                          onClick={() => setDept(d)}
-                          className="py-2.5 rounded-xl text-xs font-bold border cursor-pointer"
-                          style={{
-                            background: dept === d ? 'var(--accent-fill)' : 'var(--bg-sunken)',
-                            borderColor: dept === d ? 'var(--accent)' : 'var(--line)',
-                            color: dept === d ? 'var(--on-accent)' : 'var(--fg)',
-                          }}
-                        >
-                          {d === 'tech' ? (isVi ? '⚙️ Ban Tech' : '⚙️ Tech') : isVi ? '🎨 Ban Non-Tech' : '🎨 Non-Tech'}
-                        </button>
-                      ))}
+                    {/* Locked Read-Only Identity Summary */}
+                    <div
+                      className="rounded-xl border p-3.5 space-y-2.5"
+                      style={{ background: 'var(--bg-sunken)', borderColor: 'var(--line)' }}
+                    >
+                      <div className="flex items-center justify-between gap-2 text-[11px] font-mono">
+                        <span style={{ color: 'var(--fg-faint)' }}>
+                          🔒 {isVi ? 'DANH TÍNH NHẬN DIỆN (CHỈ ĐỌC · KHÔNG SỬA TAY)' : 'RECOGNITION IDENTITY (READ-ONLY)'}
+                        </span>
+                      </div>
+                      <div className="grid grid-cols-2 gap-2 text-xs">
+                        <div className="col-span-2 rounded-lg border px-3 py-2" style={{ background: 'var(--bg-raised)', borderColor: 'var(--line)' }}>
+                          <div className="text-[10px] font-mono uppercase" style={{ color: 'var(--fg-faint)' }}>
+                            {isVi ? 'Họ và tên' : 'Full Name'}
+                          </div>
+                          <div className="font-semibold mt-0.5">{displayNameInput.trim() || me.displayName || me.username || '—'}</div>
+                        </div>
+                        <div className="rounded-lg border px-3 py-2" style={{ background: 'var(--bg-raised)', borderColor: 'var(--line)' }}>
+                          <div className="text-[10px] font-mono uppercase" style={{ color: 'var(--fg-faint)' }}>
+                            {isVi ? 'Lớp' : 'Class'}
+                          </div>
+                          <div className="font-mono font-semibold mt-0.5">{classNameInput.trim() || '—'}</div>
+                        </div>
+                        <div className="rounded-lg border px-3 py-2" style={{ background: 'var(--bg-raised)', borderColor: 'var(--line)' }}>
+                          <div className="text-[10px] font-mono uppercase" style={{ color: 'var(--fg-faint)' }}>
+                            {isVi ? 'Mã học sinh' : 'Student ID'}
+                          </div>
+                          <div className="font-mono font-semibold mt-0.5">{studentCodeInput.trim() || '—'}</div>
+                        </div>
+                        <div className="col-span-2 rounded-lg border px-3 py-2 flex items-center justify-between" style={{ background: 'var(--bg-raised)', borderColor: 'var(--line)' }}>
+                          <span className="text-[10px] font-mono uppercase" style={{ color: 'var(--fg-faint)' }}>
+                            {isVi ? 'Ban chính thức' : 'Department'}
+                          </span>
+                          <span className="font-bold" style={{ color: 'var(--accent)' }}>
+                            {isOfficialEmailLocked || studentCodeInput.trim() || me.profile
+                              ? dept === 'tech'
+                                ? isVi
+                                  ? '⚙️ Ban Tech'
+                                  : '⚙️ Tech'
+                                : isVi
+                                  ? '🎨 Ban Non-Tech'
+                                  : '🎨 Non-Tech'
+                              : '—'}
+                          </span>
+                        </div>
+                      </div>
                     </div>
 
                     <div className="grid grid-cols-2 gap-2">
@@ -1023,7 +1031,7 @@ export const AttendancePage: React.FC = () => {
                       className="px-5 py-2.5 rounded-full text-xs font-bold border-0 cursor-pointer"
                       style={{ background: 'var(--green)', color: 'var(--fg-inverse)' }}
                     >
-                      {profileSaving ? '...' : isVi ? 'Lưu tên & phân ban của tôi' : 'Save Name & Department'}
+                      {profileSaving ? '...' : isVi ? 'Xác nhận danh tính & lưu tiểu ban' : 'Confirm Identity & Save Subteam'}
                     </button>
                   </form>
                 )}
@@ -1361,7 +1369,13 @@ export const AttendancePage: React.FC = () => {
                 </button>
               </div>
 
-              <div className="space-y-2 max-h-72 overflow-y-auto pr-1">
+              <div
+                data-lenis-prevent
+                data-lenis-prevent-wheel
+                data-lenis-prevent-touch
+                onWheel={(e) => e.stopPropagation()}
+                className="space-y-2 max-h-72 overflow-y-auto overscroll-contain touch-pan-y pr-1"
+              >
                 {(data?.activeNow || []).map((a) => (
                   <div
                     key={a.id}
@@ -1412,7 +1426,13 @@ export const AttendancePage: React.FC = () => {
                   </span>
                 </div>
 
-                <div className="space-y-2 max-h-80 overflow-y-auto pr-1">
+                <div
+                  data-lenis-prevent
+                  data-lenis-prevent-wheel
+                  data-lenis-prevent-touch
+                  onWheel={(e) => e.stopPropagation()}
+                  className="space-y-2 max-h-80 overflow-y-auto overscroll-contain touch-pan-y pr-1"
+                >
                   {(data?.myRecords || []).slice(0, 12).map((r) => (
                     <div
                       key={r.id}
@@ -1520,10 +1540,10 @@ export const AttendancePage: React.FC = () => {
               >
                 <div>
                   <div className="text-[11px] font-mono uppercase tracking-wider" style={{ color: 'var(--accent)' }}>
-                    {isVi ? 'BƯỚC 1 / 3 · DANH TÍNH HIỂN THỊ KHI QUÉT' : 'STEP 1 / 3 · SCAN IDENTITY'}
+                    {isVi ? 'BƯỚC 1 / 3 · DANH TÍNH NHẬN DIỆN KHI QUÉT' : 'STEP 1 / 3 · SCAN RECOGNITION IDENTITY'}
                   </div>
                   <h2 className="text-base font-bold mt-0.5">
-                    {isVi ? 'Họ và tên hiển thị, Ban (Tech / Non-Tech) & PIN' : 'Display Name, Department & Kiosk PIN'}
+                    {isVi ? 'Danh tính FTC cố định (Chỉ đọc), Tiểu ban & PIN' : 'Locked FTC Identity (Read-only), Subteam & PIN'}
                   </h2>
                 </div>
 
@@ -1565,48 +1585,31 @@ export const AttendancePage: React.FC = () => {
                   </span>
                 </div>
 
-                {/* Auto-matched email banner */}
+                {/* Auto-matched email banner (locked to official FTC member) */}
                 {me?.suggestedProfile && (
                   <div
-                    className="rounded-xl border px-3 py-2 text-xs flex flex-wrap items-center justify-between gap-2"
+                    className="rounded-xl border px-3 py-2.5 text-xs flex flex-wrap items-center justify-between gap-2"
                     style={{
                       background: 'rgba(125,211,176,0.1)',
-                      borderColor: 'rgba(125,211,176,0.4)',
+                      borderColor: 'rgba(125,211,176,0.45)',
                       color: 'var(--fg)',
                     }}
                   >
                     <div>
                       <span className="font-bold" style={{ color: 'var(--green)' }}>
-                        ✓ {isVi ? 'Khớp thành viên FTC chính thức:' : 'Official FTC match:'}
+                        🔒 {isVi ? 'Đã tự động khóa đúng thành viên FTC theo email:' : 'Auto-locked official FTC member:'}
                       </span>{' '}
-                      {me.suggestedProfile.displayName} ·{' '}
+                      <span className="font-semibold">{me.suggestedProfile.displayName}</span> ·{' '}
                       <span className="font-mono">
                         {me.suggestedProfile.className} · {me.suggestedProfile.studentCode}
-                      </span>
+                      </span>{' '}
+                      · <span>{getDepartmentLabel(me.suggestedProfile.department, isVi)}</span>
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        if (!me.suggestedProfile) return;
-                        setDisplayNameInput(me.suggestedProfile.displayName);
-                        setClassNameInput(me.suggestedProfile.className);
-                        setStudentCodeInput(me.suggestedProfile.studentCode);
-                        setDept(me.suggestedProfile.department);
-                      }}
-                      className="px-2.5 py-1 rounded-lg border text-[11px] font-semibold cursor-pointer"
-                      style={{
-                        background: 'var(--bg-raised)',
-                        borderColor: 'var(--green)',
-                        color: 'var(--green)',
-                      }}
-                    >
-                      {isVi ? 'Điền tự động' : 'Auto-fill'}
-                    </button>
                   </div>
                 )}
 
-                {/* Quick selector from 14 official FTC members (NO emails shown) */}
-                {officialRoster.length > 0 && (
+                {/* Quick selector from 14 official FTC members (ONLY when email did not auto-match) */}
+                {!isOfficialEmailLocked && officialRoster.length > 0 && (
                   <div className="space-y-2">
                     <button
                       type="button"
@@ -1620,14 +1623,18 @@ export const AttendancePage: React.FC = () => {
                     >
                       <span>
                         📋 {isVi
-                          ? `Chọn từ danh sách ${officialRoster.length} thành viên FTC (1 chạm điền sẵn)`
-                          : `Select from ${officialRoster.length} Official FTC Members (1-tap fill)`}
+                          ? `Chọn đúng bạn trong danh sách ${officialRoster.length} thành viên FTC để định danh`
+                          : `Select yourself from ${officialRoster.length} Official FTC Members`}
                       </span>
                       <span className="font-mono">{rosterPickerOpen ? '▲' : '▼'}</span>
                     </button>
                     {rosterPickerOpen && (
                       <div
-                        className="rounded-xl border p-3 space-y-3 max-h-72 overflow-y-auto"
+                        data-lenis-prevent
+                        data-lenis-prevent-wheel
+                        data-lenis-prevent-touch
+                        onWheel={(e) => e.stopPropagation()}
+                        className="rounded-xl border p-3 space-y-3 max-h-72 overflow-y-auto overscroll-contain touch-pan-y"
                         style={{ background: 'var(--bg-sunken)', borderColor: 'var(--line-strong)' }}
                       >
                         <div className="space-y-1.5">
@@ -1691,64 +1698,81 @@ export const AttendancePage: React.FC = () => {
                   </div>
                 )}
 
-                <label className="block space-y-1 text-xs font-semibold">
-                  <span>{isVi ? 'Họ và tên hiển thị (hiện mỗi lần quét khuôn mặt / vân tay)' : 'Full Display Name (shown on every scan)'}</span>
-                  <input
-                    type="text"
-                    required
-                    minLength={2}
-                    maxLength={48}
-                    value={displayNameInput}
-                    onChange={(e) => setDisplayNameInput(e.target.value)}
-                    placeholder={isVi ? 'VD: Lê Bá Thiện Nhân' : 'e.g. Le Ba Thien Nhan'}
-                    className="w-full rounded-xl border px-3 py-2.5 text-sm outline-none"
-                    style={{ background: 'var(--bg-sunken)', borderColor: 'var(--line-strong)', color: 'var(--fg)' }}
-                  />
-                </label>
-
-                <div className="grid grid-cols-2 gap-2.5">
-                  <label className="block space-y-1 text-xs font-semibold">
-                    <span>{isVi ? 'Lớp' : 'Class'}</span>
-                    <input
-                      type="text"
-                      maxLength={16}
-                      value={classNameInput}
-                      onChange={(e) => setClassNameInput(e.target.value.toUpperCase())}
-                      placeholder="VD: 11A2"
-                      className="w-full rounded-xl border px-3 py-2 text-sm font-mono outline-none"
-                      style={{ background: 'var(--bg-sunken)', borderColor: 'var(--line-strong)', color: 'var(--fg)' }}
-                    />
-                  </label>
-                  <label className="block space-y-1 text-xs font-semibold">
-                    <span>{isVi ? 'Mã học sinh' : 'Student ID'}</span>
-                    <input
-                      type="text"
-                      maxLength={24}
-                      value={studentCodeInput}
-                      onChange={(e) => setStudentCodeInput(e.target.value.toUpperCase())}
-                      placeholder="VD: FHH31692"
-                      className="w-full rounded-xl border px-3 py-2 text-sm font-mono outline-none"
-                      style={{ background: 'var(--bg-sunken)', borderColor: 'var(--line-strong)', color: 'var(--fg)' }}
-                    />
-                  </label>
-                </div>
-
-                <div className="grid grid-cols-2 gap-2">
-                  {(['tech', 'non-tech'] as const).map((d) => (
-                    <button
-                      key={d}
-                      type="button"
-                      onClick={() => setDept(d)}
-                      className="py-2.5 rounded-xl text-xs font-bold border cursor-pointer"
-                      style={{
-                        background: dept === d ? 'var(--accent-fill)' : 'var(--bg-sunken)',
-                        borderColor: dept === d ? 'var(--accent)' : 'var(--line)',
-                        color: dept === d ? 'var(--on-accent)' : 'var(--fg)',
-                      }}
+                {/* Read-only Locked Official Identity Fields (Recognition Only) */}
+                <div
+                  className="rounded-xl border p-3.5 space-y-2.5"
+                  style={{ background: 'var(--bg-sunken)', borderColor: 'var(--line)' }}
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-[11px] font-mono uppercase tracking-wider font-semibold" style={{ color: 'var(--fg-muted)' }}>
+                      🔒 {isVi ? 'Thông tin nhận diện cố định (Chỉ đọc)' : 'Locked Recognition Identity (Read-Only)'}
+                    </span>
+                    <span
+                      className="px-2 py-0.5 rounded-full text-[10px] font-mono"
+                      style={{ background: 'var(--bg-raised)', color: 'var(--fg-faint)' }}
                     >
-                      {d === 'tech' ? (isVi ? '⚙️ Ban Tech' : '⚙️ Tech') : isVi ? '🎨 Ban Non-Tech' : '🎨 Non-Tech'}
-                    </button>
-                  ))}
+                      {isVi ? 'Không thể chỉnh sửa' : 'Non-editable'}
+                    </span>
+                  </div>
+                  <p className="text-[11px] leading-relaxed" style={{ color: 'var(--fg-faint)' }}>
+                    {isVi
+                      ? 'Các thông tin bên dưới được khóa cố định theo danh sách FTC, chỉ dùng để nhận diện đúng bạn là ai khi quét khuôn mặt hoặc vân tay.'
+                      : 'These fields are locked to the official FTC roster and used solely to identify you during face or fingerprint scans.'}
+                  </p>
+                  <div className="grid grid-cols-2 gap-2.5 text-xs">
+                    <div
+                      className="col-span-2 rounded-xl border px-3 py-2"
+                      style={{ background: 'var(--bg-raised)', borderColor: 'var(--line)' }}
+                    >
+                      <div className="text-[10px] font-mono uppercase" style={{ color: 'var(--fg-faint)' }}>
+                        {isVi ? 'Họ và tên nhận diện' : 'Full Name'}
+                      </div>
+                      <div className="text-sm font-semibold mt-0.5" style={{ color: 'var(--fg)' }}>
+                        {displayNameInput.trim() || me?.displayName || me?.username || '—'}
+                      </div>
+                    </div>
+                    <div
+                      className="rounded-xl border px-3 py-2"
+                      style={{ background: 'var(--bg-raised)', borderColor: 'var(--line)' }}
+                    >
+                      <div className="text-[10px] font-mono uppercase" style={{ color: 'var(--fg-faint)' }}>
+                        {isVi ? 'Lớp' : 'Class'}
+                      </div>
+                      <div className="text-sm font-mono font-semibold mt-0.5" style={{ color: 'var(--fg)' }}>
+                        {classNameInput.trim() || '—'}
+                      </div>
+                    </div>
+                    <div
+                      className="rounded-xl border px-3 py-2"
+                      style={{ background: 'var(--bg-raised)', borderColor: 'var(--line)' }}
+                    >
+                      <div className="text-[10px] font-mono uppercase" style={{ color: 'var(--fg-faint)' }}>
+                        {isVi ? 'Mã học sinh' : 'Student ID'}
+                      </div>
+                      <div className="text-sm font-mono font-semibold mt-0.5" style={{ color: 'var(--fg)' }}>
+                        {studentCodeInput.trim() || '—'}
+                      </div>
+                    </div>
+                    <div
+                      className="col-span-2 rounded-xl border px-3 py-2 flex items-center justify-between"
+                      style={{ background: 'var(--bg-raised)', borderColor: 'var(--line)' }}
+                    >
+                      <span className="text-[10px] font-mono uppercase" style={{ color: 'var(--fg-faint)' }}>
+                        {isVi ? 'Ban (Tech / Non-Tech)' : 'Department'}
+                      </span>
+                      <span className="text-xs font-bold" style={{ color: 'var(--accent)' }}>
+                        {isOfficialEmailLocked || studentCodeInput.trim() || me?.profile
+                          ? dept === 'tech'
+                            ? isVi
+                              ? '⚙️ Ban Tech'
+                              : '⚙️ Tech'
+                            : isVi
+                              ? '🎨 Ban Non-Tech'
+                              : '🎨 Non-Tech'
+                          : '—'}
+                      </span>
+                    </div>
+                  </div>
                 </div>
 
                 <label className="block space-y-1 text-xs font-semibold">
@@ -1802,7 +1826,7 @@ export const AttendancePage: React.FC = () => {
                   className="px-5 py-2.5 rounded-full text-xs font-bold border-0 cursor-pointer transition hover:brightness-110"
                   style={{ background: 'var(--accent-fill)', color: 'var(--on-accent)' }}
                 >
-                  {profileSaving ? '...' : isVi ? '💾 Lưu Tên & Hồ sơ Ban' : '💾 Save Name & Profile'}
+                  {profileSaving ? '...' : isVi ? '💾 Lưu Tiểu ban & Mã PIN' : '💾 Save Subteam & PIN'}
                 </button>
               </form>
 

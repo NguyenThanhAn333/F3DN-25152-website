@@ -8,9 +8,12 @@ import {
 } from '@simplewebauthn/server';
 import {
   buildClearWebAuthnChallengeCookie,
+  buildSessionCookieHeader,
   buildWebAuthnChallengeCookie,
+  createSessionToken,
   getSessionFromRequest,
   readWebAuthnChallenge,
+  toPublicUser,
 } from './auth.js';
 import {
   checkRateLimit,
@@ -46,6 +49,145 @@ const VALID_SUBTEAMS: Record<AttendanceDepartment, string[]> = {
   tech: ['mechanical', 'programming', 'cad', 'electronics'],
   'non-tech': ['media', 'outreach', 'finance', 'design'],
 };
+
+interface OfficialFtcMemberRecord {
+  studentCode: string;
+  fullName: string;
+  className: string;
+  department: AttendanceDepartment;
+  /** Backend-only email for auto-matching/auto-fill. NEVER expose in public API responses. */
+  email: string;
+}
+
+const OFFICIAL_FTC_ROSTER: readonly OfficialFtcMemberRecord[] = [
+  // Ban Non-Tech (5)
+  {
+    fullName: 'Nguyễn Trương Yến Oanh',
+    className: '11A1',
+    studentCode: 'FHH31814',
+    email: 'oanhntyfhh31814@gmail.com',
+    department: 'non-tech',
+  },
+  {
+    fullName: 'Trần Ngọc Tấn Khởi',
+    className: '10A1',
+    studentCode: 'FHH33090',
+    email: 'khoitntfhh33090@gmail.com',
+    department: 'non-tech',
+  },
+  {
+    fullName: 'Phạm Hà My',
+    className: '11A1',
+    studentCode: 'FHH31705',
+    email: 'hamypham212@gmail.com',
+    department: 'non-tech',
+  },
+  {
+    fullName: 'Nguyễn Trần Bảo Ngọc',
+    className: '10A12',
+    studentCode: 'FHH32797',
+    email: 'hellobaongoc123@gmail.com',
+    department: 'non-tech',
+  },
+  {
+    fullName: 'Nguyễn Hoàng Hải Nam',
+    className: '10A2',
+    studentCode: 'FHH32147',
+    email: 'hoanghainam414@gmail.com',
+    department: 'non-tech',
+  },
+  // Ban Tech (9)
+  {
+    fullName: 'Nguyễn Thành Long',
+    className: '10A2',
+    studentCode: 'FHH32513',
+    email: 'langnv.ndh114@gmail.com',
+    department: 'tech',
+  },
+  {
+    fullName: 'Lê Bá Thiện Nhân',
+    className: '11A2',
+    studentCode: 'FHH31692',
+    email: 'lebathiennhan2010@gmail.com',
+    department: 'tech',
+  },
+  {
+    fullName: 'Nguyễn Thành An',
+    className: '10A2',
+    studentCode: 'FHH32153',
+    email: 'bolego0406@gmail.com',
+    department: 'tech',
+  },
+  {
+    fullName: 'Phan Đặng Nguyên Minh',
+    className: '10A6',
+    studentCode: 'FHH32934',
+    email: 'minhpdnfhh32934@gmail.com',
+    department: 'tech',
+  },
+  {
+    fullName: 'Tạ Ngọc Lộc',
+    className: '11A6',
+    studentCode: 'FHH31735',
+    email: 'ngoclocta6@gmail.com',
+    department: 'tech',
+  },
+  {
+    fullName: 'Lê Năng Phú',
+    className: '10A6',
+    studentCode: 'FHH32150',
+    email: 'phulnfhh32150@gmail.com',
+    department: 'tech',
+  },
+  {
+    fullName: 'Trương Công Minh Quân',
+    className: '12A1',
+    studentCode: 'FHH31518',
+    email: 'truongcongminhquan09@gmail.com',
+    department: 'tech',
+  },
+  {
+    fullName: 'Trần Nguyên Bách',
+    className: '11A3',
+    studentCode: 'FHH31704',
+    email: 'bachnguyentran2010@gmail.com',
+    department: 'tech',
+  },
+  {
+    fullName: 'Nguyễn Thắng',
+    className: '11A3',
+    studentCode: 'FHH31714',
+    email: 'thangnfhh31714@gmail.com',
+    department: 'tech',
+  },
+];
+
+function toPublicOfficialRoster() {
+  return OFFICIAL_FTC_ROSTER.map((m) => ({
+    studentCode: m.studentCode,
+    fullName: m.fullName,
+    className: m.className,
+    department: m.department,
+  }));
+}
+
+function findOfficialMemberByEmail(email?: string): OfficialFtcMemberRecord | undefined {
+  const clean = (email || '').trim().toLowerCase();
+  if (!clean) return undefined;
+  return OFFICIAL_FTC_ROSTER.find((m) => m.email.toLowerCase() === clean);
+}
+
+function sanitizeClassName(raw: unknown): string {
+  return sanitizeString(raw, 16)
+    .toUpperCase()
+    .replace(/[^0-9A-Z\-_./]/g, '');
+}
+
+function sanitizeStudentCode(raw: unknown): string {
+  return sanitizeString(raw, 24)
+    .toUpperCase()
+    .replace(/[^0-9A-Z\-_]/g, '');
+}
 
 function signToken(payloadObj: Record<string, unknown>): string {
   const payload = Buffer.from(JSON.stringify(payloadObj)).toString('base64url');
@@ -152,6 +294,8 @@ function serializePublicProfile(profile: AttendanceMemberProfile | undefined) {
     userId: profile.userId,
     department: profile.department,
     subteam: profile.subteam,
+    className: profile.className || '',
+    studentCode: profile.studentCode || '',
     memberRole: profile.memberRole || '',
     hasFace: Array.isArray(profile.faceDescriptor) && profile.faceDescriptor.length === 128,
     faceStatus: profile.faceStatus,
@@ -290,6 +434,7 @@ export async function handleAttendanceRoutes(
     const profilesList = Object.values(att.profilesByUserId);
     const techCount = profilesList.filter((p) => p.department === 'tech').length;
     const nonTechCount = profilesList.filter((p) => p.department === 'non-tech').length;
+    const matchedOfficial = currentUser ? findOfficialMemberByEmail(currentUser.email) : undefined;
 
     sendJson(res, 200, {
       authenticated: Boolean(currentUser),
@@ -302,9 +447,18 @@ export async function handleAttendanceRoutes(
             avatarUrl: currentUser.avatarUrl,
             passkeysCount: (currentUser.passkeys || []).length,
             profile: serializePublicProfile(myProfile),
+            suggestedProfile: matchedOfficial
+              ? {
+                  displayName: matchedOfficial.fullName,
+                  className: matchedOfficial.className,
+                  studentCode: matchedOfficial.studentCode,
+                  department: matchedOfficial.department,
+                }
+              : null,
             faceDescriptor: myProfile?.faceDescriptor || null,
           }
         : null,
+      officialRoster: toPublicOfficialRoster(),
       activeRecord,
       myRecords,
       sessions,
@@ -342,23 +496,51 @@ export async function handleAttendanceRoutes(
       return true;
     }
     const subteam = sanitizeSubteam(department, body.subteam);
+    const hasClassName = typeof body.className === 'string';
+    const className = hasClassName ? sanitizeClassName(body.className) : undefined;
+    const hasStudentCode = typeof body.studentCode === 'string';
+    const studentCode = hasStudentCode ? sanitizeStudentCode(body.studentCode) : undefined;
     const memberRole = sanitizeString(body.memberRole, 48);
+    const hasDisplayName = typeof body.displayName === 'string';
+    const nextDisplayName = hasDisplayName ? sanitizeString(body.displayName, 48) : '';
+    if (hasDisplayName && nextDisplayName.length < 2) {
+      sendJson(res, 400, { error: 'Họ và tên hiển thị phải có ít nhất 2 ký tự.' });
+      return true;
+    }
     const rawPersonalPin = typeof body.personalPin === 'string' ? body.personalPin.trim() : undefined;
     if (rawPersonalPin !== undefined && rawPersonalPin !== '' && !/^\d{4,6}$/.test(rawPersonalPin)) {
       sendJson(res, 400, { error: 'Mã PIN cá nhân Kiosk phải gồm 4 đến 6 chữ số.' });
       return true;
     }
 
-    const result = await mutateDb<{ profile?: ReturnType<typeof serializePublicProfile>; error?: string }>((db) => {
+    const result = await mutateDb<{
+      profile?: ReturnType<typeof serializePublicProfile>;
+      displayName?: string;
+      error?: string;
+    }>((db) => {
       const user = resolveCurrentUser(db);
       if (!user) return { error: 'Không tìm thấy tài khoản.' };
       const att = getAttendanceState(db);
       const prev = att.profilesByUserId[user.id];
       const now = new Date().toISOString();
+
+      if (hasDisplayName && nextDisplayName && nextDisplayName !== user.displayName) {
+        user.displayName = nextDisplayName;
+        user.updatedAt = now;
+        for (const rec of att.records) {
+          if (rec.userId === user.id && rec.status === 'active') {
+            rec.displayName = nextDisplayName;
+            rec.updatedAt = now;
+          }
+        }
+      }
+
       const next: AttendanceMemberProfile = {
         userId: user.id,
         department,
         subteam,
+        className: hasClassName ? className : prev?.className,
+        studentCode: hasStudentCode ? studentCode : prev?.studentCode,
         memberRole: typeof body.memberRole === 'string' ? memberRole : prev?.memberRole,
         faceDescriptor: prev?.faceDescriptor,
         faceStatus: prev?.faceStatus || 'none',
@@ -378,16 +560,16 @@ export async function handleAttendanceRoutes(
         db,
         user.id,
         'attendance',
-        `@${user.username} cập nhật hồ sơ chấm công (${department === 'tech' ? 'Tech' : 'Non-Tech'} · ${subteam})`
+        `@${user.username} (${user.displayName}) cập nhật hồ sơ chấm công (${department === 'tech' ? 'Tech' : 'Non-Tech'} · ${subteam})`
       );
-      return { profile: serializePublicProfile(next) };
+      return { profile: serializePublicProfile(next), displayName: user.displayName };
     });
 
     if (result.error) {
       sendJson(res, 404, { error: result.error });
       return true;
     }
-    sendJson(res, 200, { ok: true, profile: result.profile });
+    sendJson(res, 200, { ok: true, profile: result.profile, displayName: result.displayName });
     return true;
   }
 
@@ -423,12 +605,16 @@ export async function handleAttendanceRoutes(
       if (!user) return { error: 'Không tìm thấy tài khoản.' };
       const att = getAttendanceState(db);
       const prev = att.profilesByUserId[user.id];
+      const matchedOfficial = !prev ? findOfficialMemberByEmail(user.email) : undefined;
       const now = new Date().toISOString();
       const nextStatus = att.config.requireFaceApproval ? 'pending' : 'approved';
+      const fallbackDept = prev?.department || matchedOfficial?.department || 'tech';
       const next: AttendanceMemberProfile = {
         userId: user.id,
-        department: prev?.department || 'tech',
-        subteam: prev?.subteam || 'programming',
+        department: fallbackDept,
+        subteam: prev?.subteam || VALID_SUBTEAMS[fallbackDept][0],
+        className: prev?.className || matchedOfficial?.className,
+        studentCode: prev?.studentCode || matchedOfficial?.studentCode,
         memberRole: prev?.memberRole,
         faceDescriptor: descriptor,
         faceStatus: nextStatus,
@@ -485,7 +671,7 @@ export async function handleAttendanceRoutes(
   }
 
   // ---------------------------------------------------------------------------
-  // 4. Passkey Biometric Verification for Attendance (BYOD Step 1 & Kiosk Fallback)
+  // 4. Passkey Biometric Verification for Attendance (BYOD Step 1, 1-Touch Identify & Kiosk)
   // ---------------------------------------------------------------------------
   if (path === '/api/attendance/verify-passkey/options' && method === 'POST') {
     const body = await parseJsonOrReply(req, res);
@@ -493,12 +679,29 @@ export async function handleAttendanceRoutes(
     const db = await readDb();
     let targetUser = resolveCurrentUser(db);
 
-    // Kiosk fallback can specify userId when valid X-Kiosk-Token is present
     const kioskTokenHeader = typeof req.headers['x-kiosk-token'] === 'string' ? req.headers['x-kiosk-token'] : '';
     const requestedUserId = sanitizeString(body.userId, 64);
     const attForPk = getAttendanceState(db);
-    if (requestedUserId && verifyKioskToken(kioskTokenHeader, attForPk.config.kioskPinHash)) {
+    const hasValidKiosk = verifyKioskToken(kioskTokenHeader, attForPk.config.kioskPinHash);
+    if (requestedUserId && hasValidKiosk) {
       targetUser = db.users.find((u) => u.id === requestedUserId) || null;
+    }
+
+    const wantDiscoverable = Boolean(body.discoverable) || (!targetUser && !requestedUserId);
+    const { rpID } = getWebAuthnOriginAndRp(req);
+
+    if (wantDiscoverable) {
+      const options = await generateAuthenticationOptions({
+        rpID,
+        userVerification: 'preferred',
+      });
+      sendJson(
+        res,
+        200,
+        { options, discoverable: true },
+        { 'Set-Cookie': buildWebAuthnChallengeCookie(options.challenge, '') }
+      );
+      return true;
     }
 
     if (!targetUser) {
@@ -506,11 +709,10 @@ export async function handleAttendanceRoutes(
       return true;
     }
     if (!targetUser.passkeys || targetUser.passkeys.length === 0) {
-      sendJson(res, 400, { error: 'Tài khoản này chưa đăng ký Passkey / Vân tay. Hãy đăng ký trước ở tab Sinh trắc học.' });
+      sendJson(res, 400, { error: 'Tài khoản này chưa đăng ký Passkey / Vân tay. Hãy đăng ký trước ở khu vực Setup sinh trắc học.' });
       return true;
     }
 
-    const { rpID } = getWebAuthnOriginAndRp(req);
     const options = await generateAuthenticationOptions({
       rpID,
       userVerification: 'required',
@@ -523,7 +725,7 @@ export async function handleAttendanceRoutes(
     sendJson(
       res,
       200,
-      { options },
+      { options, discoverable: false },
       { 'Set-Cookie': buildWebAuthnChallengeCookie(options.challenge, targetUser.id) }
     );
     return true;
@@ -531,7 +733,7 @@ export async function handleAttendanceRoutes(
 
   if (path === '/api/attendance/verify-passkey/verify' && method === 'POST') {
     const ch = readWebAuthnChallenge(req);
-    if (!ch || !ch.userId) {
+    if (!ch) {
       sendJson(res, 400, { error: 'Phiên xác thực vân tay đã hết hạn. Vui lòng thử lại.' });
       return true;
     }
@@ -542,16 +744,39 @@ export async function handleAttendanceRoutes(
     }
 
     const authResponse = body.response as AuthenticationResponseJSON;
+    const isDiscoverable = !ch.userId;
+    const autoSignIn = Boolean(body.autoSignIn);
     const db = await readDb();
-    const user = db.users.find((u) => u.id === ch.userId);
-    if (!user || !user.passkeys) {
-      sendJson(res, 404, { error: 'Không tìm thấy Passkey của tài khoản.' });
-      return true;
-    }
-    const storedPk = user.passkeys.find((pk) => pk.id === authResponse.id);
-    if (!storedPk) {
-      sendJson(res, 401, { error: 'Passkey không khớp với tài khoản này.' });
-      return true;
+
+    let user: DbUser | undefined;
+    let storedPk: NonNullable<DbUser['passkeys']>[number] | undefined;
+
+    if (ch.userId) {
+      user = db.users.find((u) => u.id === ch.userId);
+      if (!user || !user.passkeys) {
+        sendJson(res, 404, { error: 'Không tìm thấy Passkey của tài khoản.' });
+        return true;
+      }
+      storedPk = user.passkeys.find((pk) => pk.id === authResponse.id);
+      if (!storedPk) {
+        sendJson(res, 401, { error: 'Passkey không khớp với tài khoản này.' });
+        return true;
+      }
+    } else {
+      for (const candidate of db.users) {
+        const found = (candidate.passkeys || []).find((pk) => pk.id === authResponse.id);
+        if (found) {
+          user = candidate;
+          storedPk = found;
+          break;
+        }
+      }
+      if (!user || !storedPk) {
+        sendJson(res, 404, {
+          error: 'Không tìm thấy Passkey này trên hệ thống. Hãy đăng nhập rồi đăng ký Passkey trong khu vực Setup.',
+        });
+        return true;
+      }
     }
 
     const { expectedOrigin, rpID } = getWebAuthnOriginAndRp(req);
@@ -567,7 +792,7 @@ export async function handleAttendanceRoutes(
           counter: storedPk.counter,
           transports: storedPk.transports as AuthenticatorTransport[] | undefined,
         },
-        requireUserVerification: true,
+        requireUserVerification: !isDiscoverable,
       });
 
       if (!verification.verified) {
@@ -576,13 +801,26 @@ export async function handleAttendanceRoutes(
       }
 
       const newCounter = verification.authenticationInfo.newCounter;
+      const verifiedUserId = user.id;
+      const matchedPkId = storedPk.id;
       await mutateDb((mut) => {
-        const u = mut.users.find((x) => x.id === user.id);
-        const pk = u?.passkeys?.find((p) => p.id === storedPk.id);
+        const u = mut.users.find((x) => x.id === verifiedUserId);
+        const pk = u?.passkeys?.find((p) => p.id === matchedPkId);
         if (pk) pk.counter = newCounter;
       });
 
+      const att = getAttendanceState(db);
+      const profile = att.profilesByUserId[user.id];
+      const matchedOfficial = findOfficialMemberByEmail(user.email);
+      const activeShift = att.records.find((r) => r.userId === user!.id && r.status === 'active') || null;
       const biometricToken = createBiometricToken(user.id);
+
+      const cookies: string[] = [buildClearWebAuthnChallengeCookie()];
+      if (autoSignIn) {
+        const publicUser = toPublicUser(user);
+        cookies.push(buildSessionCookieHeader(createSessionToken(publicUser)));
+      }
+
       sendJson(
         res,
         200,
@@ -593,9 +831,26 @@ export async function handleAttendanceRoutes(
             id: user.id,
             username: user.username,
             displayName: user.displayName,
+            avatarUrl: user.avatarUrl,
+            department: profile?.department || matchedOfficial?.department || 'tech',
+            subteam: profile?.subteam || VALID_SUBTEAMS[profile?.department || matchedOfficial?.department || 'tech'][0],
+            className: profile?.className || matchedOfficial?.className || '',
+            studentCode: profile?.studentCode || matchedOfficial?.studentCode || '',
+            memberRole: profile?.memberRole || '',
+            deviceName: storedPk.deviceName || 'Passkey',
+            hasActiveShift: Boolean(activeShift),
+            activeShift: activeShift
+              ? {
+                  id: activeShift.id,
+                  checkInAt: activeShift.checkInAt,
+                  workMode: activeShift.workMode,
+                  goal: activeShift.goal,
+                  sessionTitle: activeShift.sessionTitle,
+                }
+              : null,
           },
         },
-        { 'Set-Cookie': buildClearWebAuthnChallengeCookie() }
+        { 'Set-Cookie': cookies.length === 1 ? cookies[0] : cookies }
       );
       return true;
     } catch (err) {
@@ -706,18 +961,23 @@ export async function handleAttendanceRoutes(
 
     const members = db.users.map((u) => {
       const profile = att.profilesByUserId[u.id];
+      const matchedOfficial = findOfficialMemberByEmail(u.email);
       const active = activeByUser.get(u.id) || null;
       const canUseFace =
         Boolean(profile?.faceDescriptor?.length === 128) &&
         profile?.faceStatus !== 'rejected' &&
         (profile?.faceStatus === 'approved' || !att.config.requireFaceApproval);
+      const resolvedDept = profile?.department || matchedOfficial?.department || 'tech';
       return {
         userId: u.id,
         username: u.username,
         displayName: u.displayName,
         avatarUrl: u.avatarUrl,
-        department: profile?.department || 'tech',
-        subteam: profile?.subteam || 'programming',
+        department: resolvedDept,
+        subteam: profile?.subteam || VALID_SUBTEAMS[resolvedDept][0],
+        className: profile?.className || matchedOfficial?.className || '',
+        studentCode: profile?.studentCode || matchedOfficial?.studentCode || '',
+        memberRole: profile?.memberRole || '',
         faceStatus: profile?.faceStatus || 'none',
         faceDescriptor: canUseFace ? profile?.faceDescriptor : null,
         hasPasskey: (u.passkeys || []).length > 0,
@@ -808,10 +1068,13 @@ export async function handleAttendanceRoutes(
 
       // Auto-create profile if missing
       if (!profile) {
+        const matchedOfficial = findOfficialMemberByEmail(user.email);
         att.profilesByUserId[user.id] = {
           userId: user.id,
           department,
           subteam,
+          className: matchedOfficial?.className,
+          studentCode: matchedOfficial?.studentCode,
           faceStatus: 'none',
           updatedAt: new Date().toISOString(),
         };
@@ -1118,6 +1381,77 @@ export async function handleAttendanceRoutes(
         };
       });
 
+      // 3-pass matching so verified official emails always claim their own roster slot first,
+      // preventing spoofing or cross-stealing via manually typed studentCode / displayName.
+      const usedUserIds = new Set<string>();
+      const matchedByCode = new Map<string, DbUser>();
+
+      // Pass 1: Verified official email match (highest trust)
+      for (const official of OFFICIAL_FTC_ROSTER) {
+        const targetEmail = official.email.toLowerCase();
+        const found = dbCheck.users.find(
+          (u) => !usedUserIds.has(u.id) && (u.email || '').trim().toLowerCase() === targetEmail
+        );
+        if (found) {
+          usedUserIds.add(found.id);
+          matchedByCode.set(official.studentCode, found);
+        }
+      }
+
+      // Pass 2: Profile studentCode match for remaining unmatched official members
+      for (const official of OFFICIAL_FTC_ROSTER) {
+        if (matchedByCode.has(official.studentCode)) continue;
+        const targetCode = official.studentCode.toUpperCase();
+        const found = dbCheck.users.find((u) => {
+          if (usedUserIds.has(u.id)) return false;
+          const p = att.profilesByUserId[u.id];
+          return Boolean(p?.studentCode && p.studentCode.trim().toUpperCase() === targetCode);
+        });
+        if (found) {
+          usedUserIds.add(found.id);
+          matchedByCode.set(official.studentCode, found);
+        }
+      }
+
+      // Pass 3: Exact displayName match for remaining unmatched official members
+      for (const official of OFFICIAL_FTC_ROSTER) {
+        if (matchedByCode.has(official.studentCode)) continue;
+        const targetName = official.fullName.trim().toLowerCase();
+        const found = dbCheck.users.find(
+          (u) => !usedUserIds.has(u.id) && (u.displayName || '').trim().toLowerCase() === targetName
+        );
+        if (found) {
+          usedUserIds.add(found.id);
+          matchedByCode.set(official.studentCode, found);
+        }
+      }
+
+      const officialRosterStatus = OFFICIAL_FTC_ROSTER.map((official) => {
+        const matchedUser = matchedByCode.get(official.studentCode);
+        const matchedProfile = matchedUser ? att.profilesByUserId[matchedUser.id] : undefined;
+        const matchedMemberRow = matchedUser ? members.find((m) => m.userId === matchedUser.id) : undefined;
+        const passkeysCount = matchedUser ? (matchedUser.passkeys || []).length : 0;
+        const hasFace = Boolean(matchedProfile?.faceDescriptor && matchedProfile.faceDescriptor.length === 128);
+
+        return {
+          studentCode: official.studentCode,
+          fullName: official.fullName,
+          className: official.className,
+          department: official.department,
+          linked: Boolean(matchedUser),
+          linkedUserId: matchedUser?.id,
+          linkedUsername: matchedUser?.username,
+          linkedDisplayName: matchedUser?.displayName,
+          subteam: matchedProfile?.subteam,
+          hasFace,
+          faceStatus: matchedProfile?.faceStatus || 'none',
+          hasPasskey: passkeysCount > 0,
+          passkeysCount,
+          isActiveNow: Boolean(matchedMemberRow?.isActiveNow),
+          totalMinutes: matchedMemberRow?.totalMinutes ?? 0,
+        };
+      });
+
       sendJson(res, 200, {
         stats: {
           activeCount: activeNow.length,
@@ -1133,6 +1467,7 @@ export async function handleAttendanceRoutes(
         records: filteredRecords.slice(0, 500),
         sessions: att.sessions.sort((a, b) => Date.parse(b.startTime) - Date.parse(a.startTime)),
         members,
+        officialRosterStatus,
         config: {
           faceMatchThreshold: att.config.faceMatchThreshold,
           requireFaceApproval: att.config.requireFaceApproval,

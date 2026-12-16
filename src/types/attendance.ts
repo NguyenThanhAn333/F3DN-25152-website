@@ -40,6 +40,8 @@ export interface AttendancePublicProfile {
   userId: string;
   department: AttendanceDepartment;
   subteam: string;
+  className?: string;
+  studentCode?: string;
   memberRole?: string;
   hasFace: boolean;
   faceStatus: AttendanceFaceStatus;
@@ -47,6 +49,38 @@ export interface AttendancePublicProfile {
   faceReviewedAt?: string;
   hasPersonalPin: boolean;
   updatedAt: string;
+}
+
+export interface OfficialFtcMemberOption {
+  studentCode: string;
+  fullName: string;
+  className: string;
+  department: AttendanceDepartment;
+}
+
+export interface OfficialFtcSuggestedProfile {
+  displayName: string;
+  className: string;
+  studentCode: string;
+  department: AttendanceDepartment;
+}
+
+export interface OfficialFtcRosterStatusRow {
+  studentCode: string;
+  fullName: string;
+  className: string;
+  department: AttendanceDepartment;
+  linked: boolean;
+  linkedUserId?: string;
+  linkedUsername?: string;
+  linkedDisplayName?: string;
+  subteam?: string;
+  hasFace: boolean;
+  faceStatus: AttendanceFaceStatus;
+  hasPasskey: boolean;
+  passkeysCount: number;
+  isActiveNow: boolean;
+  totalMinutes: number;
 }
 
 export interface AttendanceSessionItem {
@@ -119,8 +153,10 @@ export interface AttendanceBootstrapResponse {
     avatarUrl?: string;
     passkeysCount: number;
     profile: AttendancePublicProfile | null;
+    suggestedProfile?: OfficialFtcSuggestedProfile | null;
     faceDescriptor: number[] | null;
   } | null;
+  officialRoster?: OfficialFtcMemberOption[];
   activeRecord: AttendanceRecordItem | null;
   myRecords: AttendanceRecordItem[];
   sessions: AttendanceSessionItem[];
@@ -146,6 +182,9 @@ export interface KioskMemberItem {
   avatarUrl?: string;
   department: AttendanceDepartment;
   subteam: string;
+  className?: string;
+  studentCode?: string;
+  memberRole?: string;
   faceStatus: AttendanceFaceStatus;
   faceDescriptor: number[] | null;
   hasPasskey: boolean;
@@ -174,6 +213,47 @@ export interface AttendanceAdminMemberRow {
   isActiveNow: boolean;
 }
 
+export interface AttendancePasskeyVerifiedUser {
+  id: string;
+  username: string;
+  displayName: string;
+  avatarUrl?: string;
+  department: AttendanceDepartment;
+  subteam: string;
+  className?: string;
+  studentCode?: string;
+  memberRole?: string;
+  deviceName?: string;
+  hasActiveShift?: boolean;
+  activeShift?: {
+    id: string;
+    checkInAt: string;
+    workMode: AttendanceWorkMode;
+    goal: string;
+    sessionTitle?: string;
+  } | null;
+}
+
+export interface RecognizedIdentityResult {
+  userId: string;
+  username: string;
+  displayName: string;
+  avatarUrl?: string;
+  department: AttendanceDepartment;
+  subteam: string;
+  className?: string;
+  studentCode?: string;
+  memberRole?: string;
+  method: 'passkey' | 'face-1to1' | 'face-1toN' | 'pin';
+  matchPercent?: number;
+  faceDistance?: number;
+  livenessPassed?: boolean;
+  deviceName?: string;
+  hasActiveShift?: boolean;
+  activeShiftGoal?: string;
+  recognizedAt: string;
+}
+
 export interface AttendanceAdminOverviewResponse {
   stats: {
     activeCount: number;
@@ -189,6 +269,7 @@ export interface AttendanceAdminOverviewResponse {
   records: AttendanceRecordItem[];
   sessions: AttendanceSessionItem[];
   members: AttendanceAdminMemberRow[];
+  officialRosterStatus?: OfficialFtcRosterStatusRow[];
   config: {
     faceMatchThreshold: number;
     requireFaceApproval: boolean;

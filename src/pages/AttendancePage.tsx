@@ -9,10 +9,14 @@ import {
   type AttendanceBootstrapResponse,
   type AttendanceDepartment,
   type AttendanceWorkMode,
+  type OfficialFtcMemberOption,
+  type RecognizedIdentityResult,
 } from '../types/attendance';
 import { FaceScannerModal, type FaceScanResult } from '../features/attendance/FaceScannerModal';
 import { KioskModeView } from '../features/attendance/KioskModeView';
 import { AdminAttendancePanel } from '../features/attendance/AdminAttendancePanel';
+import { IdentityRecognitionCard } from '../features/attendance/IdentityRecognitionCard';
+import { distanceToMatchPercent } from '../features/attendance/faceEngine';
 
 type AttendanceTab = 'checkin' | 'biometrics' | 'kiosk' | 'admin';
 
@@ -42,20 +46,26 @@ export const AttendancePage: React.FC = () => {
   const [data, setData] = useState<AttendanceBootstrapResponse | null>(null);
   const [nowMs, setNowMs] = useState(() => Date.now());
 
-  // Profile form state
+  // Profile & Identity form state
+  const [displayNameInput, setDisplayNameInput] = useState('');
+  const [classNameInput, setClassNameInput] = useState('');
+  const [studentCodeInput, setStudentCodeInput] = useState('');
   const [dept, setDept] = useState<AttendanceDepartment>('tech');
   const [subteam, setSubteam] = useState<string>('programming');
   const [memberRole, setMemberRole] = useState('');
   const [personalPin, setPersonalPin] = useState('');
   const [profileSaving, setProfileSaving] = useState(false);
+  const [rosterPickerOpen, setRosterPickerOpen] = useState(false);
 
-  // Passkey list
+  // Passkey list & registration
   const [passkeys, setPasskeys] = useState<Array<{ id: string; deviceName: string; createdAt: string }>>([]);
+  const [passkeyDeviceLabel, setPasskeyDeviceLabel] = useState('');
   const [passkeyBusy, setPasskeyBusy] = useState(false);
 
-  // BYOD dual-biometric state
+  // BYOD dual-biometric & live recognition result state
   const [biometricToken, setBiometricToken] = useState<string | null>(null);
   const [verifiedFace, setVerifiedFace] = useState<FaceScanResult | null>(null);
+  const [recognizedIdentity, setRecognizedIdentity] = useState<RecognizedIdentityResult | null>(null);
   const [scannerMode, setScannerMode] = useState<'enroll' | 'verify' | null>(null);
 
   // Check-in / Check-out form
@@ -75,10 +85,24 @@ export const AttendancePage: React.FC = () => {
     try {
       const res = await apiClient.getAttendanceBootstrap();
       setData(res);
-      if (res.me?.profile) {
-        setDept(res.me.profile.department);
-        setSubteam(res.me.profile.subteam);
-        setMemberRole(res.me.profile.memberRole || '');
+      if (res.me) {
+        if (res.me.profile) {
+          setDisplayNameInput(res.me.displayName || res.me.username || '');
+          setDept(res.me.profile.department);
+          setSubteam(res.me.profile.subteam);
+          setClassNameInput(res.me.profile.className || res.me.suggestedProfile?.className || '');
+          setStudentCodeInput(res.me.profile.studentCode || res.me.suggestedProfile?.studentCode || '');
+          setMemberRole(res.me.profile.memberRole || '');
+        } else if (res.me.suggestedProfile) {
+          setDisplayNameInput(res.me.suggestedProfile.displayName);
+          setClassNameInput(res.me.suggestedProfile.className);
+          setStudentCodeInput(res.me.suggestedProfile.studentCode);
+          setDept(res.me.suggestedProfile.department);
+        } else {
+          setDisplayNameInput(res.me.displayName || res.me.username || '');
+          setClassNameInput('');
+          setStudentCodeInput('');
+        }
       }
       if (res.authenticated) {
         apiClient
@@ -103,6 +127,58 @@ export const AttendancePage: React.FC = () => {
     void loadBootstrap();
   }, [loadBootstrap, user?.id]);
 
+  // Clear stale biometric/recognition state on logout or account switch
+  useEffect(() => {
+    if (!user?.id) {
+      setBiometricToken(null);
+      setVerifiedFace(null);
+      setRecognizedIdentity(null);
+      return;
+    }
+    setRecognizedIdentity((prev) => {
+      if (prev && prev.userId !== user.id) {
+        setBiometricToken(null);
+        setVerifiedFace(null);
+        return null;
+      }
+      return prev;
+    });
+  }, [user?.id]);
+
+  // Keep recognized identity card synced after Display Name / Dept / Subteam updates
+  useEffect(() => {
+    const currentMe = data?.me;
+    if (!currentMe) return;
+    setRecognizedIdentity((prev) => {
+      if (!prev || prev.userId !== currentMe.userId) return prev;
+      return {
+        ...prev,
+        displayName: currentMe.displayName,
+        username: currentMe.username,
+        avatarUrl: currentMe.avatarUrl,
+        department: currentMe.profile?.department || prev.department,
+        subteam: currentMe.profile?.subteam || prev.subteam,
+        className: currentMe.profile?.className ?? prev.className,
+        studentCode: currentMe.profile?.studentCode ?? prev.studentCode,
+        memberRole: currentMe.profile?.memberRole ?? prev.memberRole,
+        hasActiveShift: Boolean(data?.activeRecord),
+        activeShiftGoal: data?.activeRecord?.goal,
+      };
+    });
+  }, [
+    data?.me?.userId,
+    data?.me?.displayName,
+    data?.me?.username,
+    data?.me?.avatarUrl,
+    data?.me?.profile?.department,
+    data?.me?.profile?.subteam,
+    data?.me?.profile?.className,
+    data?.me?.profile?.studentCode,
+    data?.me?.profile?.memberRole,
+    data?.activeRecord?.id,
+    data?.activeRecord?.goal,
+  ]);
+
   // Live timer while user has an active shift
   useEffect(() => {
     if (!data?.activeRecord) return undefined;
@@ -121,6 +197,28 @@ export const AttendancePage: React.FC = () => {
   const isAdmin = Boolean(data?.isAdmin || user?.role === 'admin' || user?.isOwner);
   const me = data?.me || null;
   const activeRecord = data?.activeRecord || null;
+  const officialRoster = useMemo(() => data?.officialRoster || [], [data?.officialRoster]);
+  const nonTechOfficial = useMemo(
+    () => officialRoster.filter((m) => m.department === 'non-tech'),
+    [officialRoster]
+  );
+  const techOfficial = useMemo(
+    () => officialRoster.filter((m) => m.department === 'tech'),
+    [officialRoster]
+  );
+
+  const handlePickOfficialMember = (member: OfficialFtcMemberOption) => {
+    setDisplayNameInput(member.fullName);
+    setClassNameInput(member.className);
+    setStudentCodeInput(member.studentCode);
+    setDept(member.department);
+    setRosterPickerOpen(false);
+    pushToast({
+      title: isVi ? `Đã điền sẵn: ${member.fullName}` : `Pre-filled: ${member.fullName}`,
+      message: `${member.className} · ${member.studentCode} · ${getDepartmentLabel(member.department, isVi)}`,
+      type: 'info',
+    });
+  };
 
   const availableSessions = useMemo(() => {
     const list = data?.sessions || [];
@@ -135,20 +233,32 @@ export const AttendancePage: React.FC = () => {
 
   const handleSaveProfile = async (e: React.FormEvent) => {
     e.preventDefault();
+    const cleanName = displayNameInput.trim();
+    if (cleanName.length < 2) {
+      pushToast({
+        title: isVi ? 'Họ và tên phải có ít nhất 2 ký tự' : 'Display name must be at least 2 characters',
+        type: 'warning',
+      });
+      return;
+    }
     setProfileSaving(true);
     try {
-      await apiClient.updateAttendanceProfile({
+      const res = await apiClient.updateAttendanceProfile({
+        displayName: cleanName || undefined,
         department: dept,
         subteam,
+        className: classNameInput.trim(),
+        studentCode: studentCodeInput.trim(),
         memberRole: memberRole.trim(),
         personalPin: personalPin.trim() ? personalPin.trim() : undefined,
       });
       setPersonalPin('');
       pushToast({
-        title: isVi ? 'Đã lưu hồ sơ chấm công' : 'Attendance profile saved',
-        message: `${getDepartmentLabel(dept, isVi)} · ${getSubteamLabel(dept, subteam, isVi)}`,
+        title: isVi ? 'Đã lưu danh tính & hồ sơ chấm công' : 'Identity & attendance profile saved',
+        message: `${res.displayName || cleanName || me?.displayName || ''} · ${getDepartmentLabel(dept, isVi)} · ${getSubteamLabel(dept, subteam, isVi)}`,
         type: 'success',
       });
+      await refreshUser();
       await loadBootstrap();
     } catch (err) {
       pushToast({
@@ -175,16 +285,21 @@ export const AttendancePage: React.FC = () => {
       const regResp = await startRegistration({
         optionsJSON: options as Parameters<typeof startRegistration>[0]['optionsJSON'],
       });
-      const deviceName = navigator.userAgent.includes('Windows')
+      const defaultDeviceName = navigator.userAgent.includes('Windows')
         ? 'Windows Hello'
         : navigator.userAgent.includes('Mac')
           ? 'Touch ID / Mac'
           : navigator.userAgent.includes('Android')
             ? 'Android Fingerprint'
-            : 'F3DN Device Passkey';
+            : navigator.userAgent.includes('iPhone') || navigator.userAgent.includes('iPad')
+              ? 'Face ID / Touch ID'
+              : 'F3DN Device Passkey';
+      const deviceName = passkeyDeviceLabel.trim() || defaultDeviceName;
       await apiClient.verifyPasskeyRegister(regResp, deviceName);
+      setPasskeyDeviceLabel('');
       pushToast({
         title: isVi ? 'Đã đăng ký Vân tay / Passkey thành công!' : 'Passkey registered successfully!',
+        message: `${me?.displayName || user?.displayName || ''} · ${deviceName}`,
         type: 'success',
       });
       await refreshUser();
@@ -210,6 +325,57 @@ export const AttendancePage: React.FC = () => {
     }
   };
 
+  const handleOneTouchPasskeyIdentify = async () => {
+    if (!window.PublicKeyCredential) {
+      pushToast({
+        title: isVi ? 'Trình duyệt không hỗ trợ WebAuthn Passkey' : 'WebAuthn Passkey not supported',
+        type: 'warning',
+      });
+      return;
+    }
+    setPasskeyBusy(true);
+    try {
+      const { options } = await apiClient.getAttendancePasskeyOptions({ discoverable: true });
+      const authResp = await startAuthentication({
+        optionsJSON: options as Parameters<typeof startAuthentication>[0]['optionsJSON'],
+      });
+      const res = await apiClient.verifyAttendancePasskey(authResp, { autoSignIn: true });
+      const vu = res.verifiedUser;
+      setBiometricToken(res.biometricToken);
+      setRecognizedIdentity({
+        userId: vu.id,
+        username: vu.username,
+        displayName: vu.displayName,
+        avatarUrl: vu.avatarUrl,
+        department: vu.department,
+        subteam: vu.subteam,
+        className: vu.className,
+        studentCode: vu.studentCode,
+        memberRole: vu.memberRole,
+        method: 'passkey',
+        deviceName: vu.deviceName,
+        hasActiveShift: vu.hasActiveShift,
+        activeShiftGoal: vu.activeShift?.goal,
+        recognizedAt: new Date().toISOString(),
+      });
+      pushToast({
+        title: isVi ? `Xin chào, ${vu.displayName}!` : `Welcome, ${vu.displayName}!`,
+        message: `${getDepartmentLabel(vu.department, isVi)} · ${getSubteamLabel(vu.department, vu.subteam, isVi)} · Passkey ✓`,
+        type: 'success',
+      });
+      await refreshUser();
+      await loadBootstrap();
+    } catch (err) {
+      pushToast({
+        title: isVi ? 'Quét Vân tay / Passkey chưa thành công' : 'Passkey identification failed',
+        message: err instanceof Error ? err.message : undefined,
+        type: 'error',
+      });
+    } finally {
+      setPasskeyBusy(false);
+    }
+  };
+
   const handleVerifyPasskeyStep1 = async () => {
     if (!window.PublicKeyCredential) {
       pushToast({
@@ -225,9 +391,27 @@ export const AttendancePage: React.FC = () => {
         optionsJSON: options as Parameters<typeof startAuthentication>[0]['optionsJSON'],
       });
       const res = await apiClient.verifyAttendancePasskey(authResp);
+      const vu = res.verifiedUser;
       setBiometricToken(res.biometricToken);
+      setRecognizedIdentity({
+        userId: vu.id,
+        username: vu.username,
+        displayName: vu.displayName,
+        avatarUrl: vu.avatarUrl,
+        department: vu.department,
+        subteam: vu.subteam,
+        className: vu.className,
+        studentCode: vu.studentCode,
+        memberRole: vu.memberRole,
+        method: 'passkey',
+        deviceName: vu.deviceName,
+        hasActiveShift: vu.hasActiveShift ?? Boolean(activeRecord),
+        activeShiftGoal: vu.activeShift?.goal || activeRecord?.goal,
+        recognizedAt: new Date().toISOString(),
+      });
       pushToast({
-        title: isVi ? 'Bước 1: Đã xác thực Vân tay / Passkey ✓' : 'Step 1: Fingerprint / Passkey verified ✓',
+        title: isVi ? `Đã nhận diện: ${vu.displayName} (Passkey ✓)` : `Verified: ${vu.displayName} (Passkey ✓)`,
+        message: `${getDepartmentLabel(vu.department, isVi)} · ${getSubteamLabel(vu.department, vu.subteam, isVi)}`,
         type: 'success',
       });
     } catch (err) {
@@ -256,8 +440,8 @@ export const AttendancePage: React.FC = () => {
                   ? 'Mẫu khuôn mặt đang chờ Admin duyệt.'
                   : 'Waiting for Admin approval.'
                 : isVi
-                  ? 'Bạn đã sẵn sàng chấm công bằng khuôn mặt.'
-                  : 'Ready for face attendance.',
+                  ? `${me?.displayName || ''} đã sẵn sàng quét khuôn mặt ra tên.`
+                  : `${me?.displayName || ''} is ready for face recognition.`,
             type: 'success',
           });
           await loadBootstrap();
@@ -270,14 +454,42 @@ export const AttendancePage: React.FC = () => {
         }
       } else if (currentMode === 'verify') {
         setVerifiedFace(result);
+        const pct =
+          result.matchPercent ??
+          (result.distance !== undefined ? distanceToMatchPercent(result.distance) : 95);
+        if (me) {
+          setRecognizedIdentity({
+            userId: me.userId,
+            username: me.username,
+            displayName: me.displayName,
+            avatarUrl: me.avatarUrl,
+            department: me.profile?.department || dept,
+            subteam: me.profile?.subteam || subteam,
+            className: me.profile?.className || me.suggestedProfile?.className,
+            studentCode: me.profile?.studentCode || me.suggestedProfile?.studentCode,
+            memberRole: me.profile?.memberRole,
+            method: 'face-1to1',
+            matchPercent: pct,
+            faceDistance: result.distance,
+            livenessPassed: result.livenessPassed,
+            hasActiveShift: Boolean(activeRecord),
+            activeShiftGoal: activeRecord?.goal,
+            recognizedAt: new Date().toISOString(),
+          });
+        }
         pushToast({
-          title: isVi ? 'Bước 2: Đã xác thực khuôn mặt 1:1 + Liveness ✓' : 'Step 2: 1:1 Face + Liveness verified ✓',
-          message: result.distance !== undefined ? `Δ = ${result.distance.toFixed(2)}` : undefined,
+          title: isVi
+            ? `Đã nhận diện: ${me?.displayName || 'Thành viên F3DN'} (${pct}%) ✓`
+            : `Recognized: ${me?.displayName || 'F3DN Member'} (${pct}%) ✓`,
+          message:
+            result.distance !== undefined
+              ? `${getDepartmentLabel(me?.profile?.department || dept, isVi)} · Δ${result.distance.toFixed(2)} · Liveness ✓`
+              : undefined,
           type: 'success',
         });
       }
     },
-    [scannerMode, isVi, pushToast, loadBootstrap]
+    [scannerMode, isVi, pushToast, loadBootstrap, me, dept, subteam, activeRecord]
   );
 
   const handleResetOwnFace = async () => {
@@ -452,6 +664,15 @@ export const AttendancePage: React.FC = () => {
 
           <button
             type="button"
+            onClick={() => setTab('biometrics')}
+            className="px-4 py-3 rounded-2xl text-xs font-bold border-0 cursor-pointer transition hover:brightness-110"
+            style={{ background: 'var(--accent-fill)', color: 'var(--on-accent)' }}
+          >
+            ⚙️ {isVi ? 'Setup Khuôn mặt & Passkey' : 'Setup Face & Passkey'}
+          </button>
+
+          <button
+            type="button"
             onClick={() => setTab('kiosk')}
             className="px-4 py-3 rounded-2xl text-xs font-bold border cursor-pointer transition hover:brightness-110"
             style={{ background: 'var(--bg-raised)', borderColor: 'var(--accent)', color: 'var(--fg)' }}
@@ -461,13 +682,129 @@ export const AttendancePage: React.FC = () => {
         </div>
       </section>
 
+      {/* Setup Readiness Strip (when logged in) */}
+      {me && (
+        <div
+          className="rounded-2xl border p-3.5 flex flex-wrap items-center justify-between gap-3"
+          style={{ background: 'var(--bg-raised)', borderColor: 'var(--line)' }}
+        >
+          <div className="flex flex-wrap items-center gap-2 text-xs">
+            <button
+              type="button"
+              onClick={() => setTab('biometrics')}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border cursor-pointer font-semibold transition hover:brightness-110"
+              style={{
+                background: 'var(--bg-sunken)',
+                borderColor: me.profile ? 'var(--green)' : 'var(--amber)',
+                color: 'var(--fg)',
+              }}
+            >
+              <span>①</span>
+              <span>{me.displayName}</span>
+              {(me.profile?.className || me.profile?.studentCode) && (
+                <>
+                  <span style={{ color: 'var(--fg-faint)' }}>·</span>
+                  <span className="font-mono" style={{ color: 'var(--accent)' }}>
+                    {[me.profile.className, me.profile.studentCode].filter(Boolean).join(' · ')}
+                  </span>
+                </>
+              )}
+              <span style={{ color: 'var(--fg-faint)' }}>·</span>
+              <span style={{ color: me.profile ? 'var(--green)' : 'var(--amber)' }}>
+                {me.profile
+                  ? getDepartmentLabel(me.profile.department, isVi)
+                  : isVi
+                    ? 'Chưa chọn ban'
+                    : 'No dept'}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setTab('biometrics');
+                if (!me.profile?.hasFace || me.profile.faceStatus === 'rejected') setScannerMode('enroll');
+              }}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border cursor-pointer font-semibold transition hover:brightness-110"
+              style={{
+                background: 'var(--bg-sunken)',
+                borderColor:
+                  me.profile?.faceStatus === 'rejected'
+                    ? 'var(--danger)'
+                    : me.profile?.faceStatus === 'pending'
+                      ? 'var(--amber)'
+                      : me.profile?.hasFace
+                        ? 'var(--green)'
+                        : 'var(--line-strong)',
+                color:
+                  me.profile?.faceStatus === 'rejected'
+                    ? 'var(--danger)'
+                    : me.profile?.faceStatus === 'pending'
+                      ? 'var(--amber)'
+                      : me.profile?.hasFace
+                        ? 'var(--green)'
+                        : 'var(--fg-muted)',
+              }}
+            >
+              <span>② {isVi ? 'Khuôn mặt AI:' : 'Face AI:'}</span>
+              <span>
+                {me.profile?.hasFace
+                  ? me.profile.faceStatus === 'rejected'
+                    ? isVi
+                      ? 'Bị từ chối · Quét lại'
+                      : 'Rejected · Re-enroll'
+                    : me.profile.faceStatus === 'pending'
+                      ? isVi
+                        ? 'Chờ duyệt'
+                        : 'Pending'
+                      : isVi
+                        ? 'Sẵn sàng ✓'
+                        : 'Ready ✓'
+                  : isVi
+                    ? '+ Thiết lập'
+                    : '+ Enroll'}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setTab('biometrics')}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border cursor-pointer font-semibold transition hover:brightness-110"
+              style={{
+                background: 'var(--bg-sunken)',
+                borderColor: me.passkeysCount > 0 ? 'var(--green)' : 'var(--line-strong)',
+                color: me.passkeysCount > 0 ? 'var(--green)' : 'var(--fg-muted)',
+              }}
+            >
+              <span>③ {isVi ? 'Vân tay Passkey:' : 'Passkey:'}</span>
+              <span>
+                {me.passkeysCount > 0
+                  ? `${me.passkeysCount} ✓`
+                  : isVi
+                    ? '+ Thiết lập'
+                    : '+ Add'}
+              </span>
+            </button>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => setTab('biometrics')}
+            className="text-xs font-mono font-semibold underline bg-transparent border-0 cursor-pointer"
+            style={{ color: 'var(--accent)' }}
+          >
+            {isVi ? 'Chỉnh sửa tên & sinh trắc học →' : 'Edit name & biometrics →'}
+          </button>
+        </div>
+      )}
+
       {/* Main Tabs */}
       <nav className="flex flex-wrap gap-2" aria-label="Attendance sections">
         {(
           [
-            { id: 'checkin', label: isVi ? '⏱️ Chấm công & Ca làm việc' : '⏱️ Check-in / Out' },
-            { id: 'biometrics', label: isVi ? '🧬 Hồ sơ Ban & Sinh trắc học' : '🧬 Profile & Biometrics' },
-            { id: 'kiosk', label: isVi ? '🖥️ Chế độ Kiosk Lab' : '🖥️ Lab Kiosk Mode' },
+            { id: 'checkin', label: isVi ? '⏱️ Chấm công & Quét tên' : '⏱️ Check-in & Scan' },
+            { id: 'biometrics', label: isVi ? '⚙️ Setup Khuôn mặt, Passkey & Tên' : '⚙️ Face, Passkey & Name Setup' },
+            { id: 'kiosk', label: isVi ? '🖥️ Chế độ Kiosk Lab (1:N)' : '🖥️ Lab Kiosk Mode (1:N)' },
             ...(isAdmin ? [{ id: 'admin' as const, label: isVi ? '🛡️ Quản trị (Admin)' : '🛡️ Admin Dashboard' }] : []),
           ] as Array<{ id: AttendanceTab; label: string }>
         ).map((t) => (
@@ -498,14 +835,29 @@ export const AttendancePage: React.FC = () => {
                 style={{ background: 'var(--bg-raised)', borderColor: 'var(--line-strong)' }}
               >
                 <h2 className="text-lg font-bold">
-                  {isVi ? 'Đăng nhập tài khoản F3DN để chấm công cá nhân' : 'Sign in to your F3DN account'}
+                  {isVi ? 'Chạm Vân tay 1 chạm ra tên hoặc đăng nhập F3DN' : '1-Touch Passkey Identify or Sign In'}
                 </h2>
                 <p className="text-sm max-w-md mx-auto" style={{ color: 'var(--fg-muted)' }}>
                   {isVi
-                    ? 'Đăng nhập để thiết lập ban Tech / Non-Tech, đăng ký Vân tay & Khuôn mặt và ghi nhận Worklog. Nếu đang đứng tại máy Lab dùng chung, bạn có thể chuyển sang tab Kiosk.'
-                    : 'Sign in to configure your Tech/Non-Tech department, enroll biometrics, and log shifts. For shared lab computers, switch to Lab Kiosk Mode.'}
+                    ? 'Nếu bạn đã cài Passkey / Vân tay trên thiết bị này, bấm nút bên dưới để tự nhận diện ra đúng Tên + Ban và vào thẳng màn hình Check-in. Hoặc đăng nhập để vào khu vực Setup Khuôn mặt & Passkey.'
+                    : 'Already enrolled a Passkey on this device? Tap below to identify yourself instantly and jump straight into Check-in. Or sign in to set up your Name, Face AI, and Passkey.'}
                 </p>
                 <div className="flex flex-wrap justify-center gap-3">
+                  <button
+                    type="button"
+                    disabled={passkeyBusy}
+                    onClick={() => void handleOneTouchPasskeyIdentify()}
+                    className="px-5 py-2.5 rounded-full text-xs font-bold border-0 cursor-pointer transition hover:brightness-110 disabled:opacity-50"
+                    style={{ background: 'var(--green)', color: 'var(--fg-inverse)' }}
+                  >
+                    {passkeyBusy
+                      ? isVi
+                        ? 'Đang quét Vân tay...'
+                        : 'Scanning Passkey...'
+                      : isVi
+                        ? '👆 Quét Vân tay / Passkey 1 chạm ra tên'
+                        : '👆 1-Touch Passkey Identify'}
+                  </button>
                   <button
                     type="button"
                     onClick={() => setAuthModalOpen(true)}
@@ -520,12 +872,25 @@ export const AttendancePage: React.FC = () => {
                     className="px-5 py-2.5 rounded-full text-xs font-semibold border cursor-pointer"
                     style={{ background: 'var(--bg-sunken)', borderColor: 'var(--line-strong)', color: 'var(--fg)' }}
                   >
-                    {isVi ? 'Chuyển sang Kiosk Phòng Lab' : 'Go to Lab Kiosk'}
+                    {isVi ? '🖥️ Kiosk Phòng Lab (1:N)' : '🖥️ Lab Kiosk (1:N)'}
                   </button>
                 </div>
               </div>
             ) : (
               <>
+                {/* Prominent Live Recognition Card whenever Face or Passkey is scanned */}
+                {recognizedIdentity && (
+                  <IdentityRecognitionCard
+                    identity={{
+                      ...recognizedIdentity,
+                      hasActiveShift: Boolean(activeRecord),
+                    }}
+                    isVi={isVi}
+                    dismissLabel={isVi ? 'Ẩn thẻ' : 'Dismiss'}
+                    onDismiss={() => setRecognizedIdentity(null)}
+                  />
+                )}
+
                 {/* First-time Profile Setup Banner */}
                 {me && !me.profile && (
                   <form
@@ -535,11 +900,158 @@ export const AttendancePage: React.FC = () => {
                   >
                     <div>
                       <div className="text-xs font-mono uppercase" style={{ color: 'var(--amber)' }}>
-                        {isVi ? 'BƯỚC KHỞI TẠO HỒ SƠ' : 'FIRST-TIME SETUP'}
+                        {isVi ? 'BƯỚC KHỞI TẠO DANH TÍNH' : 'FIRST-TIME IDENTITY SETUP'}
                       </div>
                       <h2 className="text-base font-bold mt-0.5">
-                        {isVi ? 'Chọn Ban (Tech / Non-Tech) & Tiểu ban của bạn' : 'Select your Department & Subteam'}
+                        {isVi
+                          ? 'Xác nhận Họ tên, Lớp, Mã HS & Ban (Tech / Non-Tech)'
+                          : 'Confirm your Name, Class, Student ID & Department'}
                       </h2>
+                    </div>
+
+                    {me.suggestedProfile && (
+                      <div
+                        className="rounded-xl border px-3.5 py-2.5 text-xs flex flex-wrap items-center justify-between gap-2"
+                        style={{
+                          background: 'rgba(125,211,176,0.12)',
+                          borderColor: 'var(--green)',
+                          color: 'var(--fg)',
+                        }}
+                      >
+                        <div>
+                          <span className="font-bold" style={{ color: 'var(--green)' }}>
+                            ✓ {isVi ? 'Tự động khớp thành viên FTC chính thức theo email:' : 'Auto-matched official FTC member:'}
+                          </span>{' '}
+                          <span className="font-semibold">{me.suggestedProfile.displayName}</span> ·{' '}
+                          <span className="font-mono">{me.suggestedProfile.className} · {me.suggestedProfile.studentCode}</span> ·{' '}
+                          <span>{getDepartmentLabel(me.suggestedProfile.department, isVi)}</span>
+                        </div>
+                      </div>
+                    )}
+
+                    {officialRoster.length > 0 && (
+                      <div className="space-y-2">
+                        <button
+                          type="button"
+                          onClick={() => setRosterPickerOpen((prev) => !prev)}
+                          className="w-full py-2 px-3.5 rounded-xl border text-xs font-semibold flex items-center justify-between cursor-pointer"
+                          style={{
+                            background: 'var(--bg-sunken)',
+                            borderColor: 'var(--accent)',
+                            color: 'var(--accent)',
+                          }}
+                        >
+                          <span>
+                            📋 {isVi ? `Chọn nhanh từ danh sách ${officialRoster.length} thành viên FTC` : `Quick-pick from ${officialRoster.length} Official FTC Members`}
+                          </span>
+                          <span className="font-mono">{rosterPickerOpen ? '▲' : '▼'}</span>
+                        </button>
+                        {rosterPickerOpen && (
+                          <div
+                            className="rounded-xl border p-3 space-y-3 max-h-64 overflow-y-auto"
+                            style={{ background: 'var(--bg-sunken)', borderColor: 'var(--line-strong)' }}
+                          >
+                            <div className="space-y-1.5">
+                              <div className="text-[10px] font-mono uppercase tracking-wider font-bold" style={{ color: 'var(--amber)' }}>
+                                🎨 {isVi ? `Ban Non-Tech (${nonTechOfficial.length})` : `Non-Tech (${nonTechOfficial.length})`}
+                              </div>
+                              <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                                {nonTechOfficial.map((m) => {
+                                  const selected = studentCodeInput.trim().toUpperCase() === m.studentCode;
+                                  return (
+                                    <button
+                                      key={m.studentCode}
+                                      type="button"
+                                      onClick={() => handlePickOfficialMember(m)}
+                                      className="rounded-lg border px-2.5 py-2 text-left text-xs cursor-pointer transition hover:brightness-110"
+                                      style={{
+                                        background: selected ? 'var(--accent-soft)' : 'var(--bg-raised)',
+                                        borderColor: selected ? 'var(--accent)' : 'var(--line)',
+                                        color: 'var(--fg)',
+                                      }}
+                                    >
+                                      <div className="font-semibold truncate">{m.fullName}</div>
+                                      <div className="text-[10px] font-mono" style={{ color: 'var(--fg-muted)' }}>
+                                        {m.className} · {m.studentCode} · Non-Tech
+                                      </div>
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                            </div>
+                            <div className="space-y-1.5">
+                              <div className="text-[10px] font-mono uppercase tracking-wider font-bold" style={{ color: 'var(--accent)' }}>
+                                ⚙️ {isVi ? `Ban Tech (${techOfficial.length})` : `Tech (${techOfficial.length})`}
+                              </div>
+                              <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                                {techOfficial.map((m) => {
+                                  const selected = studentCodeInput.trim().toUpperCase() === m.studentCode;
+                                  return (
+                                    <button
+                                      key={m.studentCode}
+                                      type="button"
+                                      onClick={() => handlePickOfficialMember(m)}
+                                      className="rounded-lg border px-2.5 py-2 text-left text-xs cursor-pointer transition hover:brightness-110"
+                                      style={{
+                                        background: selected ? 'var(--accent-soft)' : 'var(--bg-raised)',
+                                        borderColor: selected ? 'var(--accent)' : 'var(--line)',
+                                        color: 'var(--fg)',
+                                      }}
+                                    >
+                                      <div className="font-semibold truncate">{m.fullName}</div>
+                                      <div className="text-[10px] font-mono" style={{ color: 'var(--fg-muted)' }}>
+                                        {m.className} · {m.studentCode} · Tech
+                                      </div>
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    )}
+
+                    <label className="block space-y-1 text-xs font-semibold">
+                      <span>{isVi ? 'Họ và tên hiển thị khi quét' : 'Full Name shown on scan'}</span>
+                      <input
+                        type="text"
+                        required
+                        minLength={2}
+                        maxLength={48}
+                        value={displayNameInput}
+                        onChange={(e) => setDisplayNameInput(e.target.value)}
+                        placeholder={isVi ? 'VD: Lê Bá Thiện Nhân' : 'e.g. Le Ba Thien Nhan'}
+                        className="w-full rounded-xl border px-3 py-2 text-sm outline-none"
+                        style={{ background: 'var(--bg-sunken)', borderColor: 'var(--line-strong)', color: 'var(--fg)' }}
+                      />
+                    </label>
+
+                    <div className="grid grid-cols-2 gap-2.5">
+                      <label className="block space-y-1 text-xs font-semibold">
+                        <span>{isVi ? 'Lớp' : 'Class'}</span>
+                        <input
+                          type="text"
+                          maxLength={16}
+                          value={classNameInput}
+                          onChange={(e) => setClassNameInput(e.target.value.toUpperCase())}
+                          placeholder="VD: 11A2"
+                          className="w-full rounded-xl border px-3 py-2 text-sm font-mono outline-none"
+                          style={{ background: 'var(--bg-sunken)', borderColor: 'var(--line-strong)', color: 'var(--fg)' }}
+                        />
+                      </label>
+                      <label className="block space-y-1 text-xs font-semibold">
+                        <span>{isVi ? 'Mã học sinh' : 'Student ID'}</span>
+                        <input
+                          type="text"
+                          maxLength={24}
+                          value={studentCodeInput}
+                          onChange={(e) => setStudentCodeInput(e.target.value.toUpperCase())}
+                          placeholder="VD: FHH31692"
+                          className="w-full rounded-xl border px-3 py-2 text-sm font-mono outline-none"
+                          style={{ background: 'var(--bg-sunken)', borderColor: 'var(--line-strong)', color: 'var(--fg)' }}
+                        />
+                      </label>
                     </div>
 
                     <div className="grid grid-cols-2 gap-2">
@@ -582,9 +1094,9 @@ export const AttendancePage: React.FC = () => {
                       type="submit"
                       disabled={profileSaving}
                       className="px-5 py-2.5 rounded-full text-xs font-bold border-0 cursor-pointer"
-                      style={{ background: 'var(--green)', color: '#02122f' }}
+                      style={{ background: 'var(--green)', color: 'var(--fg-inverse)' }}
                     >
-                      {profileSaving ? '...' : isVi ? 'Lưu phân ban của tôi' : 'Save My Department'}
+                      {profileSaving ? '...' : isVi ? 'Lưu tên & phân ban của tôi' : 'Save Name & Department'}
                     </button>
                   </form>
                 )}
@@ -699,7 +1211,7 @@ export const AttendancePage: React.FC = () => {
                               ? 'Chưa có mẫu khuôn mặt 128-d.'
                               : 'No 128-d face template enrolled yet.'}
                         </p>
-                        {me.profile?.hasFace ? (
+                        {me.profile?.hasFace && me.profile.faceStatus !== 'rejected' ? (
                           <button
                             type="button"
                             onClick={() => setScannerMode('verify')}
@@ -711,20 +1223,30 @@ export const AttendancePage: React.FC = () => {
                           >
                             {verifiedFace
                               ? isVi
-                                ? `Đã khớp ✓ (Δ${verifiedFace.distance?.toFixed(2)})`
-                                : `Matched ✓ (Δ${verifiedFace.distance?.toFixed(2)})`
+                                ? `Đã khớp ${verifiedFace.matchPercent ?? distanceToMatchPercent(verifiedFace.distance ?? 0)}% ✓ (${me.displayName})`
+                                : `Matched ${verifiedFace.matchPercent ?? distanceToMatchPercent(verifiedFace.distance ?? 0)}% ✓`
                               : isVi
-                                ? '📷 Quét khuôn mặt 1:1'
-                                : '📷 Verify Face 1:1'}
+                                ? '📷 Quét khuôn mặt 1:1 ra tên'
+                                : '📷 Scan Face 1:1'}
                           </button>
                         ) : (
                           <button
                             type="button"
                             onClick={() => setScannerMode('enroll')}
                             className="w-full py-2 rounded-lg text-xs font-semibold border cursor-pointer"
-                            style={{ background: 'var(--bg-raised)', borderColor: 'var(--accent)', color: 'var(--fg)' }}
+                            style={{
+                              background: 'var(--bg-raised)',
+                              borderColor: me.profile?.faceStatus === 'rejected' ? 'var(--danger)' : 'var(--accent)',
+                              color: me.profile?.faceStatus === 'rejected' ? 'var(--danger)' : 'var(--fg)',
+                            }}
                           >
-                            {isVi ? '+ Đăng ký khuôn mặt ngay' : '+ Enroll Face Now'}
+                            {me.profile?.faceStatus === 'rejected'
+                              ? isVi
+                                ? '↻ Mẫu bị từ chối — Đăng ký lại'
+                                : '↻ Rejected — Re-enroll Face'
+                              : isVi
+                                ? '+ Đăng ký khuôn mặt ngay'
+                                : '+ Enroll Face Now'}
                           </button>
                         )}
                       </div>
@@ -791,7 +1313,7 @@ export const AttendancePage: React.FC = () => {
                       type="submit"
                       disabled={shiftBusy || worklog.trim().length < 3}
                       className="w-full py-3 rounded-xl font-bold text-sm border-0 cursor-pointer disabled:opacity-50"
-                      style={{ background: 'var(--amber)', color: '#02122f' }}
+                      style={{ background: 'var(--amber)', color: 'var(--fg-inverse)' }}
                     >
                       {shiftBusy
                         ? isVi
@@ -875,7 +1397,7 @@ export const AttendancePage: React.FC = () => {
                       type="submit"
                       disabled={shiftBusy || goal.trim().length < 3}
                       className="w-full py-3 rounded-xl font-bold text-sm border-0 cursor-pointer disabled:opacity-50"
-                      style={{ background: 'var(--green)', color: '#02122f' }}
+                      style={{ background: 'var(--green)', color: 'var(--fg-inverse)' }}
                     >
                       {shiftBusy
                         ? isVi
@@ -999,212 +1521,545 @@ export const AttendancePage: React.FC = () => {
         </div>
       )}
 
-      {/* TAB 2: PROFILE & BIOMETRICS */}
+      {/* TAB 2: UNIFIED IDENTITY, FACE & PASSKEY SETUP HUB */}
       {tab === 'biometrics' && (
         !data?.authenticated ? (
           <div
-            className="rounded-2xl border p-8 text-center space-y-3"
-            style={{ background: 'var(--bg-raised)', borderColor: 'var(--line)' }}
+            className="rounded-2xl border p-8 text-center space-y-4 max-w-xl mx-auto"
+            style={{ background: 'var(--bg-raised)', borderColor: 'var(--line-strong)' }}
           >
-            <p className="text-sm">{isVi ? 'Vui lòng đăng nhập để quản lý hồ sơ & sinh trắc học.' : 'Please sign in to manage biometrics.'}</p>
-            <button
-              type="button"
-              onClick={() => setAuthModalOpen(true)}
-              className="px-5 py-2.5 rounded-full text-xs font-bold border-0 cursor-pointer"
-              style={{ background: 'var(--accent-fill)', color: 'var(--on-accent)' }}
-            >
-              {isVi ? 'Đăng nhập' : 'Sign In'}
-            </button>
-          </div>
-        ) : (
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-            {/* Department & Personal PIN */}
-            <form
-              onSubmit={handleSaveProfile}
-              className="rounded-2xl border p-5 space-y-4"
-              style={{ background: 'var(--bg-raised)', borderColor: 'var(--line)' }}
-            >
-              <h2 className="text-base font-bold">
-                {isVi ? 'Hồ sơ Phân ban (Tech / Non-Tech) & PIN Kiosk cá nhân' : 'Department Profile & Personal Kiosk PIN'}
-              </h2>
-
-              <div className="grid grid-cols-2 gap-2">
-                {(['tech', 'non-tech'] as const).map((d) => (
-                  <button
-                    key={d}
-                    type="button"
-                    onClick={() => setDept(d)}
-                    className="py-2.5 rounded-xl text-xs font-bold border cursor-pointer"
-                    style={{
-                      background: dept === d ? 'var(--accent-fill)' : 'var(--bg-sunken)',
-                      borderColor: dept === d ? 'var(--accent)' : 'var(--line)',
-                      color: dept === d ? 'var(--on-accent)' : 'var(--fg)',
-                    }}
-                  >
-                    {d === 'tech' ? (isVi ? '⚙️ Ban Tech' : '⚙️ Tech') : isVi ? '🎨 Ban Non-Tech' : '🎨 Non-Tech'}
-                  </button>
-                ))}
-              </div>
-
-              <label className="block space-y-1 text-xs font-semibold">
-                <span>{isVi ? 'Tiểu ban cụ thể' : 'Subteam'}</span>
-                <select
-                  value={subteam}
-                  onChange={(e) => setSubteam(e.target.value)}
-                  className="w-full rounded-xl border px-3 py-2.5 text-sm"
-                  style={{ background: 'var(--bg-sunken)', borderColor: 'var(--line-strong)', color: 'var(--fg)' }}
-                >
-                  {ATTENDANCE_SUBTEAMS[dept].map((st) => (
-                    <option key={st.id} value={st.id}>
-                      {isVi ? st.labelVi : st.labelEn}
-                    </option>
-                  ))}
-                </select>
-              </label>
-
-              <label className="block space-y-1 text-xs font-semibold">
-                <span>{isVi ? 'Vai trò trong tiểu ban (tuỳ chọn)' : 'Role (optional)'}</span>
-                <input
-                  value={memberRole}
-                  onChange={(e) => setMemberRole(e.target.value)}
-                  placeholder={isVi ? 'VD: Subteam Lead / Thành viên' : 'e.g. Subteam Lead / Member'}
-                  className="w-full rounded-xl border px-3 py-2 text-sm outline-none"
-                  style={{ background: 'var(--bg-sunken)', borderColor: 'var(--line-strong)', color: 'var(--fg)' }}
-                />
-              </label>
-
-              <label className="block space-y-1 text-xs font-semibold">
-                <span>
-                  {isVi
-                    ? `Mã PIN cá nhân dự phòng Kiosk (4–6 số · ${me?.profile?.hasPersonalPin ? 'Đã cài' : 'Chưa cài'})`
-                    : `Personal Kiosk Fallback PIN (4–6 digits · ${me?.profile?.hasPersonalPin ? 'Set' : 'Not set'})`}
-                </span>
-                <input
-                  type="password"
-                  inputMode="numeric"
-                  maxLength={6}
-                  value={personalPin}
-                  onChange={(e) => setPersonalPin(e.target.value.replace(/\D/g, ''))}
-                  placeholder={isVi ? 'Để trống nếu giữ nguyên...' : 'Leave blank to keep...'}
-                  className="w-full rounded-xl border px-3 py-2 text-sm font-mono tracking-widest outline-none"
-                  style={{ background: 'var(--bg-sunken)', borderColor: 'var(--line-strong)', color: 'var(--fg)' }}
-                />
-              </label>
-
+            <div className="text-xs font-mono uppercase tracking-wider" style={{ color: 'var(--accent)' }}>
+              {isVi ? 'KHU VỰC SETUP SINH TRẮC HỌC & DANH TÍNH' : 'BIOMETRIC & IDENTITY SETUP HUB'}
+            </div>
+            <h2 className="text-lg font-bold">
+              {isVi ? 'Đăng nhập để thiết lập Tên, Khuôn mặt & Vân tay Passkey' : 'Sign in to set up your Name, Face AI & Passkey'}
+            </h2>
+            <p className="text-xs leading-relaxed" style={{ color: 'var(--fg-muted)' }}>
+              {isVi
+                ? 'Bạn có thể đăng nhập bằng tài khoản F3DN hoặc chạm Vân tay Passkey 1 chạm nếu đã từng đăng ký trên thiết bị này.'
+                : 'Sign in with your F3DN account or use 1-Touch Passkey if already registered on this device.'}
+            </p>
+            <div className="flex flex-wrap justify-center gap-3">
               <button
-                type="submit"
-                disabled={profileSaving}
+                type="button"
+                disabled={passkeyBusy}
+                onClick={() => void handleOneTouchPasskeyIdentify()}
+                className="px-5 py-2.5 rounded-full text-xs font-bold border-0 cursor-pointer disabled:opacity-50"
+                style={{ background: 'var(--green)', color: 'var(--fg-inverse)' }}
+              >
+                {passkeyBusy ? '...' : isVi ? '👆 Quét Vân tay / Passkey 1 chạm' : '👆 1-Touch Passkey'}
+              </button>
+              <button
+                type="button"
+                onClick={() => setAuthModalOpen(true)}
                 className="px-5 py-2.5 rounded-full text-xs font-bold border-0 cursor-pointer"
                 style={{ background: 'var(--accent-fill)', color: 'var(--on-accent)' }}
               >
-                {profileSaving ? '...' : isVi ? 'Lưu hồ sơ' : 'Save Profile'}
+                {isVi ? 'Đăng nhập / Đăng ký' : 'Sign In / Sign Up'}
               </button>
-            </form>
+            </div>
+          </div>
+        ) : (
+          <div className="space-y-6">
+            {/* Live Recognition Result Banner when testing Face or Passkey right inside Setup */}
+            {recognizedIdentity && (
+              <IdentityRecognitionCard
+                identity={{
+                  ...recognizedIdentity,
+                  hasActiveShift: Boolean(activeRecord),
+                }}
+                isVi={isVi}
+                actionLabel={
+                  activeRecord
+                    ? isVi
+                      ? '⏱️ Đi tới Check-out'
+                      : '⏱️ Go to Check-out'
+                    : isVi
+                      ? '⏱️ Đi tới Check-in ngay'
+                      : '⏱️ Go to Check-in'
+                }
+                onAction={() => setTab('checkin')}
+                dismissLabel={isVi ? 'Ẩn' : 'Hide'}
+                onDismiss={() => setRecognizedIdentity(null)}
+              />
+            )}
 
-            {/* Face Template & Passkeys */}
-            <div className="space-y-5">
-              {/* Face 128-d Card */}
-              <div
-                className="rounded-2xl border p-5 space-y-3"
-                style={{ background: 'var(--bg-raised)', borderColor: 'var(--line)' }}
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
+              {/* STEP 1: Display Name, Department & Personal PIN */}
+              <form
+                onSubmit={handleSaveProfile}
+                className="rounded-2xl border p-5 space-y-4"
+                style={{ background: 'var(--bg-raised)', borderColor: 'var(--line-strong)' }}
               >
-                <div className="flex items-center justify-between">
-                  <h3 className="text-base font-bold">{isVi ? 'Mẫu Khuôn mặt AI (128-d)' : 'On-Device Face Template (128-d)'}</h3>
+                <div>
+                  <div className="text-[11px] font-mono uppercase tracking-wider" style={{ color: 'var(--accent)' }}>
+                    {isVi ? 'BƯỚC 1 / 3 · DANH TÍNH HIỂN THỊ KHI QUÉT' : 'STEP 1 / 3 · SCAN IDENTITY'}
+                  </div>
+                  <h2 className="text-base font-bold mt-0.5">
+                    {isVi ? 'Họ và tên hiển thị, Ban (Tech / Non-Tech) & PIN' : 'Display Name, Department & Kiosk PIN'}
+                  </h2>
+                </div>
+
+                {/* Live Name Tag Preview */}
+                <div
+                  className="rounded-xl border px-3.5 py-2.5 flex items-center justify-between gap-2"
+                  style={{ background: 'var(--bg-sunken)', borderColor: 'var(--line)' }}
+                >
+                  <div className="min-w-0">
+                    <div className="text-[10px] font-mono uppercase" style={{ color: 'var(--fg-faint)' }}>
+                      {isVi ? 'XEM TRƯỚC THẺ TÊN KHI QUÉT' : 'LIVE NAME TAG PREVIEW'}
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1.5 mt-0.5">
+                      <span className="text-sm font-bold truncate" style={{ color: 'var(--fg)' }}>
+                        {displayNameInput.trim() || me?.displayName || me?.username}
+                      </span>
+                      {(classNameInput.trim() || studentCodeInput.trim()) && (
+                        <span
+                          className="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold border"
+                          style={{
+                            background: 'var(--accent-soft)',
+                            borderColor: 'var(--accent)',
+                            color: 'var(--accent)',
+                          }}
+                        >
+                          {[classNameInput.trim(), studentCodeInput.trim()].filter(Boolean).join(' · ')}
+                        </span>
+                      )}
+                    </div>
+                    <div className="text-[11px] truncate" style={{ color: 'var(--fg-muted)' }}>
+                      @{me?.username} · {getDepartmentLabel(dept, isVi)} · {getSubteamLabel(dept, subteam, isVi)}
+                    </div>
+                  </div>
                   <span
-                    className="px-2.5 py-0.5 rounded-full text-[11px] font-mono font-semibold"
-                    style={{
-                      background:
-                        me?.profile?.faceStatus === 'approved'
-                          ? 'rgba(125,211,176,0.18)'
-                          : me?.profile?.faceStatus === 'pending'
-                            ? 'rgba(240,207,133,0.18)'
-                            : 'var(--bg-sunken)',
-                      color:
-                        me?.profile?.faceStatus === 'approved'
-                          ? 'var(--green)'
-                          : me?.profile?.faceStatus === 'pending'
-                            ? 'var(--amber)'
-                            : 'var(--fg-faint)',
-                    }}
+                    className="shrink-0 px-2 py-0.5 rounded-full text-[10px] font-mono"
+                    style={{ background: 'rgba(125,211,176,0.16)', color: 'var(--green)' }}
                   >
-                    {me?.profile?.faceStatus || 'none'}
+                    ID CARD
                   </span>
                 </div>
-                <p className="text-xs leading-relaxed" style={{ color: 'var(--fg-muted)' }}>
-                  {isVi
-                    ? 'Ảnh khuôn mặt không bao giờ rời khỏi thiết bị của bạn. Trình duyệt chỉ trích xuất vector 128 chiều để so khớp 1:1 (BYOD) và 1:N (Kiosk Lab).'
-                    : 'Raw photos never leave your device. Only a 128-dimensional mathematical descriptor is stored for 1:1 and 1:N matching.'}
-                </p>
-                <div className="flex flex-wrap gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setScannerMode('enroll')}
-                    className="px-4 py-2 rounded-full text-xs font-bold border-0 cursor-pointer"
-                    style={{ background: 'var(--accent-fill)', color: 'var(--on-accent)' }}
+
+                {/* Auto-matched email banner */}
+                {me?.suggestedProfile && (
+                  <div
+                    className="rounded-xl border px-3 py-2 text-xs flex flex-wrap items-center justify-between gap-2"
+                    style={{
+                      background: 'rgba(125,211,176,0.1)',
+                      borderColor: 'rgba(125,211,176,0.4)',
+                      color: 'var(--fg)',
+                    }}
                   >
-                    📷 {me?.profile?.hasFace ? (isVi ? 'Cập nhật mẫu khuôn mặt' : 'Re-enroll Face') : isVi ? 'Đăng ký khuôn mặt ngay' : 'Enroll Face'}
-                  </button>
-                  {me?.profile?.hasFace && (
+                    <div>
+                      <span className="font-bold" style={{ color: 'var(--green)' }}>
+                        ✓ {isVi ? 'Khớp thành viên FTC chính thức:' : 'Official FTC match:'}
+                      </span>{' '}
+                      {me.suggestedProfile.displayName} ·{' '}
+                      <span className="font-mono">
+                        {me.suggestedProfile.className} · {me.suggestedProfile.studentCode}
+                      </span>
+                    </div>
                     <button
                       type="button"
-                      onClick={handleResetOwnFace}
-                      className="px-4 py-2 rounded-full text-xs font-semibold border cursor-pointer"
-                      style={{ background: 'transparent', borderColor: 'var(--danger)', color: 'var(--danger)' }}
+                      onClick={() => {
+                        if (!me.suggestedProfile) return;
+                        setDisplayNameInput(me.suggestedProfile.displayName);
+                        setClassNameInput(me.suggestedProfile.className);
+                        setStudentCodeInput(me.suggestedProfile.studentCode);
+                        setDept(me.suggestedProfile.department);
+                      }}
+                      className="px-2.5 py-1 rounded-lg border text-[11px] font-semibold cursor-pointer"
+                      style={{
+                        background: 'var(--bg-raised)',
+                        borderColor: 'var(--green)',
+                        color: 'var(--green)',
+                      }}
                     >
-                      {isVi ? 'Xóa mẫu khuôn mặt' : 'Reset Face'}
+                      {isVi ? 'Điền tự động' : 'Auto-fill'}
                     </button>
-                  )}
-                </div>
-              </div>
+                  </div>
+                )}
 
-              {/* Passkeys Card */}
-              <div
-                className="rounded-2xl border p-5 space-y-3"
-                style={{ background: 'var(--bg-raised)', borderColor: 'var(--line)' }}
-              >
-                <div className="flex items-center justify-between">
-                  <h3 className="text-base font-bold">{isVi ? 'Vân tay / Passkey (WebAuthn)' : 'Fingerprint / Passkeys'}</h3>
-                  <button
-                    type="button"
-                    disabled={passkeyBusy}
-                    onClick={handleRegisterPasskey}
-                    className="px-3.5 py-1.5 rounded-full text-xs font-bold border-0 cursor-pointer"
-                    style={{ background: 'var(--green)', color: '#02122f' }}
-                  >
-                    {passkeyBusy ? '...' : isVi ? '+ Thêm Passkey' : '+ Add Passkey'}
-                  </button>
-                </div>
-
-                <div className="space-y-2">
-                  {passkeys.map((pk) => (
-                    <div
-                      key={pk.id}
-                      className="rounded-xl border px-3 py-2 flex items-center justify-between text-xs"
-                      style={{ background: 'var(--bg-sunken)', borderColor: 'var(--line)' }}
+                {/* Quick selector from 14 official FTC members (NO emails shown) */}
+                {officialRoster.length > 0 && (
+                  <div className="space-y-2">
+                    <button
+                      type="button"
+                      onClick={() => setRosterPickerOpen((prev) => !prev)}
+                      className="w-full py-2.5 px-3.5 rounded-xl border text-xs font-semibold flex items-center justify-between cursor-pointer transition hover:brightness-110"
+                      style={{
+                        background: 'var(--bg-sunken)',
+                        borderColor: 'var(--accent)',
+                        color: 'var(--accent)',
+                      }}
                     >
-                      <div>
-                        <div className="font-semibold">🔑 {pk.deviceName}</div>
-                        <div className="text-[11px]" style={{ color: 'var(--fg-faint)' }}>
-                          {new Date(pk.createdAt).toLocaleDateString('vi-VN')}
+                      <span>
+                        📋 {isVi
+                          ? `Chọn từ danh sách ${officialRoster.length} thành viên FTC (1 chạm điền sẵn)`
+                          : `Select from ${officialRoster.length} Official FTC Members (1-tap fill)`}
+                      </span>
+                      <span className="font-mono">{rosterPickerOpen ? '▲' : '▼'}</span>
+                    </button>
+                    {rosterPickerOpen && (
+                      <div
+                        className="rounded-xl border p-3 space-y-3 max-h-72 overflow-y-auto"
+                        style={{ background: 'var(--bg-sunken)', borderColor: 'var(--line-strong)' }}
+                      >
+                        <div className="space-y-1.5">
+                          <div className="text-[10px] font-mono uppercase tracking-wider font-bold" style={{ color: 'var(--amber)' }}>
+                            🎨 {isVi ? `Ban Non-Tech (${nonTechOfficial.length} thành viên)` : `Non-Tech (${nonTechOfficial.length})`}
+                          </div>
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                            {nonTechOfficial.map((m) => {
+                              const selected = studentCodeInput.trim().toUpperCase() === m.studentCode;
+                              return (
+                                <button
+                                  key={m.studentCode}
+                                  type="button"
+                                  onClick={() => handlePickOfficialMember(m)}
+                                  className="rounded-lg border px-2.5 py-2 text-left text-xs cursor-pointer transition hover:brightness-110"
+                                  style={{
+                                    background: selected ? 'var(--accent-soft)' : 'var(--bg-raised)',
+                                    borderColor: selected ? 'var(--accent)' : 'var(--line)',
+                                    color: 'var(--fg)',
+                                  }}
+                                >
+                                  <div className="font-semibold truncate">{m.fullName}</div>
+                                  <div className="text-[10px] font-mono" style={{ color: 'var(--fg-muted)' }}>
+                                    {m.className} · {m.studentCode} · Non-Tech
+                                  </div>
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+                        <div className="space-y-1.5">
+                          <div className="text-[10px] font-mono uppercase tracking-wider font-bold" style={{ color: 'var(--accent)' }}>
+                            ⚙️ {isVi ? `Ban Tech (${techOfficial.length} thành viên)` : `Tech (${techOfficial.length})`}
+                          </div>
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                            {techOfficial.map((m) => {
+                              const selected = studentCodeInput.trim().toUpperCase() === m.studentCode;
+                              return (
+                                <button
+                                  key={m.studentCode}
+                                  type="button"
+                                  onClick={() => handlePickOfficialMember(m)}
+                                  className="rounded-lg border px-2.5 py-2 text-left text-xs cursor-pointer transition hover:brightness-110"
+                                  style={{
+                                    background: selected ? 'var(--accent-soft)' : 'var(--bg-raised)',
+                                    borderColor: selected ? 'var(--accent)' : 'var(--line)',
+                                    color: 'var(--fg)',
+                                  }}
+                                >
+                                  <div className="font-semibold truncate">{m.fullName}</div>
+                                  <div className="text-[10px] font-mono" style={{ color: 'var(--fg-muted)' }}>
+                                    {m.className} · {m.studentCode} · Tech
+                                  </div>
+                                </button>
+                              );
+                            })}
+                          </div>
                         </div>
                       </div>
-                      <button
-                        type="button"
-                        onClick={() => handleDeletePasskey(pk.id)}
-                        className="px-2.5 py-1 rounded-lg border text-[11px] cursor-pointer"
-                        style={{ background: 'transparent', borderColor: 'var(--danger)', color: 'var(--danger)' }}
-                      >
-                        {isVi ? 'Xóa' : 'Delete'}
-                      </button>
-                    </div>
+                    )}
+                  </div>
+                )}
+
+                <label className="block space-y-1 text-xs font-semibold">
+                  <span>{isVi ? 'Họ và tên hiển thị (hiện mỗi lần quét khuôn mặt / vân tay)' : 'Full Display Name (shown on every scan)'}</span>
+                  <input
+                    type="text"
+                    required
+                    minLength={2}
+                    maxLength={48}
+                    value={displayNameInput}
+                    onChange={(e) => setDisplayNameInput(e.target.value)}
+                    placeholder={isVi ? 'VD: Lê Bá Thiện Nhân' : 'e.g. Le Ba Thien Nhan'}
+                    className="w-full rounded-xl border px-3 py-2.5 text-sm outline-none"
+                    style={{ background: 'var(--bg-sunken)', borderColor: 'var(--line-strong)', color: 'var(--fg)' }}
+                  />
+                </label>
+
+                <div className="grid grid-cols-2 gap-2.5">
+                  <label className="block space-y-1 text-xs font-semibold">
+                    <span>{isVi ? 'Lớp' : 'Class'}</span>
+                    <input
+                      type="text"
+                      maxLength={16}
+                      value={classNameInput}
+                      onChange={(e) => setClassNameInput(e.target.value.toUpperCase())}
+                      placeholder="VD: 11A2"
+                      className="w-full rounded-xl border px-3 py-2 text-sm font-mono outline-none"
+                      style={{ background: 'var(--bg-sunken)', borderColor: 'var(--line-strong)', color: 'var(--fg)' }}
+                    />
+                  </label>
+                  <label className="block space-y-1 text-xs font-semibold">
+                    <span>{isVi ? 'Mã học sinh' : 'Student ID'}</span>
+                    <input
+                      type="text"
+                      maxLength={24}
+                      value={studentCodeInput}
+                      onChange={(e) => setStudentCodeInput(e.target.value.toUpperCase())}
+                      placeholder="VD: FHH31692"
+                      className="w-full rounded-xl border px-3 py-2 text-sm font-mono outline-none"
+                      style={{ background: 'var(--bg-sunken)', borderColor: 'var(--line-strong)', color: 'var(--fg)' }}
+                    />
+                  </label>
+                </div>
+
+                <div className="grid grid-cols-2 gap-2">
+                  {(['tech', 'non-tech'] as const).map((d) => (
+                    <button
+                      key={d}
+                      type="button"
+                      onClick={() => setDept(d)}
+                      className="py-2.5 rounded-xl text-xs font-bold border cursor-pointer"
+                      style={{
+                        background: dept === d ? 'var(--accent-fill)' : 'var(--bg-sunken)',
+                        borderColor: dept === d ? 'var(--accent)' : 'var(--line)',
+                        color: dept === d ? 'var(--on-accent)' : 'var(--fg)',
+                      }}
+                    >
+                      {d === 'tech' ? (isVi ? '⚙️ Ban Tech' : '⚙️ Tech') : isVi ? '🎨 Ban Non-Tech' : '🎨 Non-Tech'}
+                    </button>
                   ))}
-                  {passkeys.length === 0 && (
-                    <div className="text-xs py-3" style={{ color: 'var(--fg-faint)' }}>
-                      {isVi
-                        ? 'Chưa có Passkey nào. Hãy thêm Touch ID, vân tay Android hoặc Windows Hello để chấm công nhanh.'
-                        : 'No Passkeys registered yet. Add Touch ID, Android fingerprint, or Windows Hello.'}
+                </div>
+
+                <label className="block space-y-1 text-xs font-semibold">
+                  <span>{isVi ? 'Tiểu ban cụ thể' : 'Subteam'}</span>
+                  <select
+                    value={subteam}
+                    onChange={(e) => setSubteam(e.target.value)}
+                    className="w-full rounded-xl border px-3 py-2.5 text-sm"
+                    style={{ background: 'var(--bg-sunken)', borderColor: 'var(--line-strong)', color: 'var(--fg)' }}
+                  >
+                    {ATTENDANCE_SUBTEAMS[dept].map((st) => (
+                      <option key={st.id} value={st.id}>
+                        {isVi ? st.labelVi : st.labelEn}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+
+                <label className="block space-y-1 text-xs font-semibold">
+                  <span>{isVi ? 'Vai trò trong tiểu ban (tuỳ chọn)' : 'Role (optional)'}</span>
+                  <input
+                    value={memberRole}
+                    onChange={(e) => setMemberRole(e.target.value)}
+                    placeholder={isVi ? 'VD: Subteam Lead / Thành viên' : 'e.g. Subteam Lead / Member'}
+                    className="w-full rounded-xl border px-3 py-2 text-sm outline-none"
+                    style={{ background: 'var(--bg-sunken)', borderColor: 'var(--line-strong)', color: 'var(--fg)' }}
+                  />
+                </label>
+
+                <label className="block space-y-1 text-xs font-semibold">
+                  <span>
+                    {isVi
+                      ? `Mã PIN cá nhân dự phòng Kiosk (4–6 số · ${me?.profile?.hasPersonalPin ? 'Đã cài' : 'Chưa cài'})`
+                      : `Personal Kiosk Fallback PIN (4–6 digits · ${me?.profile?.hasPersonalPin ? 'Set' : 'Not set'})`}
+                  </span>
+                  <input
+                    type="password"
+                    inputMode="numeric"
+                    maxLength={6}
+                    value={personalPin}
+                    onChange={(e) => setPersonalPin(e.target.value.replace(/\D/g, ''))}
+                    placeholder={isVi ? 'Để trống nếu giữ nguyên...' : 'Leave blank to keep...'}
+                    className="w-full rounded-xl border px-3 py-2 text-sm font-mono tracking-widest outline-none"
+                    style={{ background: 'var(--bg-sunken)', borderColor: 'var(--line-strong)', color: 'var(--fg)' }}
+                  />
+                </label>
+
+                <button
+                  type="submit"
+                  disabled={profileSaving}
+                  className="px-5 py-2.5 rounded-full text-xs font-bold border-0 cursor-pointer transition hover:brightness-110"
+                  style={{ background: 'var(--accent-fill)', color: 'var(--on-accent)' }}
+                >
+                  {profileSaving ? '...' : isVi ? '💾 Lưu Tên & Hồ sơ Ban' : '💾 Save Name & Profile'}
+                </button>
+              </form>
+
+              {/* STEPS 2 & 3: Face AI & Fingerprint Passkey */}
+              <div className="space-y-5">
+                {/* STEP 2: Face 128-d Card */}
+                <div
+                  className="rounded-2xl border p-5 space-y-3.5"
+                  style={{ background: 'var(--bg-raised)', borderColor: 'var(--line-strong)' }}
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <div className="text-[11px] font-mono uppercase tracking-wider" style={{ color: 'var(--accent)' }}>
+                        {isVi ? 'BƯỚC 2 / 3 · NHẬN DIỆN KHUÔN MẶT AI' : 'STEP 2 / 3 · ON-DEVICE FACE AI'}
+                      </div>
+                      <h3 className="text-base font-bold mt-0.5">
+                        {isVi ? 'Khuôn mặt AI (128-d + Liveness)' : 'Face AI Template (128-d + Liveness)'}
+                      </h3>
+                    </div>
+                    <span
+                      className="px-2.5 py-0.5 rounded-full text-[11px] font-mono font-semibold shrink-0"
+                      style={{
+                        background:
+                          me?.profile?.faceStatus === 'approved'
+                            ? 'rgba(125,211,176,0.18)'
+                            : me?.profile?.faceStatus === 'pending'
+                              ? 'rgba(240,207,133,0.18)'
+                              : 'var(--bg-sunken)',
+                        color:
+                          me?.profile?.faceStatus === 'approved'
+                            ? 'var(--green)'
+                            : me?.profile?.faceStatus === 'pending'
+                              ? 'var(--amber)'
+                              : 'var(--fg-faint)',
+                      }}
+                    >
+                      {me?.profile?.faceStatus || 'none'}
+                    </span>
+                  </div>
+
+                  <p className="text-xs leading-relaxed" style={{ color: 'var(--fg-muted)' }}>
+                    {isVi
+                      ? 'Ảnh khuôn mặt không bao giờ rời khỏi thiết bị của bạn. Trình duyệt chỉ trích xuất vector 128 chiều để mỗi lần quét 1:1 (cá nhân) hoặc 1:N (Kiosk Lab) tự hiện đúng Tên + Ban của bạn.'
+                      : 'Raw photos never leave your device. Only a 128-d vector is saved so 1:1 (personal) and 1:N (Lab Kiosk) scans instantly display your Name & Department.'}
+                  </p>
+
+                  {me?.profile?.faceEnrolledAt && (
+                    <div className="text-[11px] font-mono" style={{ color: 'var(--fg-faint)' }}>
+                      {isVi ? 'Đăng ký gần nhất:' : 'Last enrolled:'}{' '}
+                      {new Date(me.profile.faceEnrolledAt).toLocaleString('vi-VN')}
                     </div>
                   )}
+
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setScannerMode('enroll')}
+                      className="px-4 py-2 rounded-full text-xs font-bold border-0 cursor-pointer transition hover:brightness-110"
+                      style={{ background: 'var(--accent-fill)', color: 'var(--on-accent)' }}
+                    >
+                      📷 {me?.profile?.hasFace ? (isVi ? 'Cập nhật mẫu khuôn mặt' : 'Re-enroll Face') : isVi ? 'Đăng ký khuôn mặt ngay' : 'Enroll Face'}
+                    </button>
+                    {me?.profile?.hasFace && (
+                      <button
+                        type="button"
+                        onClick={() => setScannerMode('verify')}
+                        className="px-4 py-2 rounded-full text-xs font-bold border-0 cursor-pointer transition hover:brightness-110"
+                        style={{ background: 'var(--green)', color: 'var(--fg-inverse)' }}
+                      >
+                        🧪 {isVi ? 'Quét thử ra tên' : 'Test Face Scan'}
+                      </button>
+                    )}
+                    {me?.profile?.hasFace && (
+                      <button
+                        type="button"
+                        onClick={handleResetOwnFace}
+                        className="px-4 py-2 rounded-full text-xs font-semibold border cursor-pointer"
+                        style={{ background: 'transparent', borderColor: 'var(--danger)', color: 'var(--danger)' }}
+                      >
+                        {isVi ? 'Xóa mẫu' : 'Reset'}
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                {/* STEP 3: Passkeys Card */}
+                <div
+                  className="rounded-2xl border p-5 space-y-3.5"
+                  style={{ background: 'var(--bg-raised)', borderColor: 'var(--line-strong)' }}
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <div className="text-[11px] font-mono uppercase tracking-wider" style={{ color: 'var(--accent)' }}>
+                        {isVi ? 'BƯỚC 3 / 3 · VÂN TAY / PASSKEY' : 'STEP 3 / 3 · FINGERPRINT / PASSKEY'}
+                      </div>
+                      <h3 className="text-base font-bold mt-0.5">
+                        {isVi ? 'Vân tay / Passkey (WebAuthn)' : 'Fingerprint / Passkeys (WebAuthn)'}
+                      </h3>
+                    </div>
+                    <span
+                      className="px-2.5 py-0.5 rounded-full text-[11px] font-mono font-semibold shrink-0"
+                      style={{
+                        background: passkeys.length > 0 ? 'rgba(125,211,176,0.18)' : 'var(--bg-sunken)',
+                        color: passkeys.length > 0 ? 'var(--green)' : 'var(--fg-faint)',
+                      }}
+                    >
+                      {passkeys.length} {isVi ? 'thiết bị' : 'keys'}
+                    </span>
+                  </div>
+
+                  <p className="text-xs leading-relaxed" style={{ color: 'var(--fg-muted)' }}>
+                    {isVi
+                      ? 'Đăng ký Windows Hello, Touch ID, Face ID hoặc vân tay Android. Khi chạm vân tay, hệ thống lập tức nhận ra đúng Tên & Ban của bạn.'
+                      : 'Enroll Windows Hello, Touch ID, Face ID, or Android Fingerprint. One touch immediately identifies your Name & Department.'}
+                  </p>
+
+                  <div className="flex flex-col sm:flex-row gap-2">
+                    <input
+                      type="text"
+                      maxLength={48}
+                      value={passkeyDeviceLabel}
+                      onChange={(e) => setPasskeyDeviceLabel(e.target.value)}
+                      placeholder={isVi ? 'Tên thiết bị (tuỳ chọn, VD: Laptop Windows Hello)' : 'Device label (optional, e.g. MacBook Touch ID)'}
+                      className="flex-1 rounded-xl border px-3 py-2 text-xs outline-none"
+                      style={{ background: 'var(--bg-sunken)', borderColor: 'var(--line-strong)', color: 'var(--fg)' }}
+                    />
+                    <button
+                      type="button"
+                      disabled={passkeyBusy}
+                      onClick={handleRegisterPasskey}
+                      className="px-4 py-2 rounded-xl text-xs font-bold border-0 cursor-pointer shrink-0 transition hover:brightness-110 disabled:opacity-50"
+                      style={{ background: 'var(--accent-fill)', color: 'var(--on-accent)' }}
+                    >
+                      {passkeyBusy ? '...' : isVi ? '+ Đăng ký Passkey' : '+ Add Passkey'}
+                    </button>
+                  </div>
+
+                  {passkeys.length > 0 && (
+                    <button
+                      type="button"
+                      disabled={passkeyBusy}
+                      onClick={() => void handleVerifyPasskeyStep1()}
+                      className="w-full py-2.5 rounded-xl text-xs font-bold border-0 cursor-pointer transition hover:brightness-110 disabled:opacity-50"
+                      style={{ background: 'var(--green)', color: 'var(--fg-inverse)' }}
+                    >
+                      {passkeyBusy
+                        ? '...'
+                        : isVi
+                          ? '👆 Quét thử Vân tay / Passkey ra tên ngay'
+                          : '👆 Test Fingerprint / Passkey Recognition'}
+                    </button>
+                  )}
+
+                  <div className="space-y-2">
+                    {passkeys.map((pk) => (
+                      <div
+                        key={pk.id}
+                        className="rounded-xl border px-3 py-2 flex items-center justify-between text-xs"
+                        style={{ background: 'var(--bg-sunken)', borderColor: 'var(--line)' }}
+                      >
+                        <div>
+                          <div className="font-semibold">🔑 {pk.deviceName}</div>
+                          <div className="text-[11px]" style={{ color: 'var(--fg-faint)' }}>
+                            {new Date(pk.createdAt).toLocaleDateString('vi-VN')}
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => handleDeletePasskey(pk.id)}
+                          className="px-2.5 py-1 rounded-lg border text-[11px] cursor-pointer"
+                          style={{ background: 'transparent', borderColor: 'var(--danger)', color: 'var(--danger)' }}
+                        >
+                          {isVi ? 'Xóa' : 'Delete'}
+                        </button>
+                      </div>
+                    ))}
+                    {passkeys.length === 0 && (
+                      <div className="text-xs py-2" style={{ color: 'var(--fg-faint)' }}>
+                        {isVi
+                          ? 'Chưa có Passkey nào. Hãy bấm "+ Đăng ký Passkey" ở trên để cài đặt.'
+                          : 'No Passkeys registered yet. Click "+ Add Passkey" above to set up.'}
+                      </div>
+                    )}
+                  </div>
                 </div>
               </div>
             </div>
@@ -1277,6 +2132,18 @@ export const AttendancePage: React.FC = () => {
         mode={scannerMode || 'enroll'}
         isVi={isVi}
         referenceDescriptor={me?.faceDescriptor}
+        memberInfo={
+          me
+            ? {
+                displayName: me.displayName,
+                username: me.username,
+                department: me.profile?.department || dept,
+                subteam: me.profile?.subteam || subteam,
+                className: me.profile?.className || me.suggestedProfile?.className,
+                studentCode: me.profile?.studentCode || me.suggestedProfile?.studentCode,
+              }
+            : null
+        }
         threshold={data?.config.faceMatchThreshold ?? 0.52}
         onSuccess={handleFaceScannerSuccess}
         onClose={() => setScannerMode(null)}

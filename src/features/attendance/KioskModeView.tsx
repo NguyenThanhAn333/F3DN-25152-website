@@ -11,9 +11,11 @@ import {
 import {
   analyzeVideoFrame,
   createLivenessTracker,
+  distanceToMatchPercent,
   findBestKioskMatch,
   loadFaceModels,
 } from './faceEngine';
+import { IdentityRecognitionCard } from './IdentityRecognitionCard';
 
 interface KioskModeViewProps {
   kioskToken: string;
@@ -29,6 +31,7 @@ export const KioskModeView: React.FC<KioskModeViewProps> = ({
   onToast,
 }) => {
   const videoRef = useRef<HTMLVideoElement | null>(null);
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const runningRef = useRef(true);
 
@@ -38,8 +41,14 @@ export const KioskModeView: React.FC<KioskModeViewProps> = ({
   const [cameraState, setCameraState] = useState<'loading' | 'ready' | 'error'>('loading');
   const [cameraMsg, setCameraMsg] = useState('');
   const [livenessProgress, setLivenessProgress] = useState(0);
+  const [liveCandidate, setLiveCandidate] = useState<{
+    member: KioskMemberItem;
+    distance: number;
+    matchPercent: number;
+  } | null>(null);
+  const [quickPasskeyBusy, setQuickPasskeyBusy] = useState(false);
 
-  // Identified member (either by 1:N Face AI or Fallback)
+  // Identified member (either by 1:N Face AI, 1-touch Passkey, or Fallback)
   const [selectedMember, setSelectedMember] = useState<KioskMemberItem | null>(null);
   const [verifiedProof, setVerifiedProof] = useState<{
     mode: 'face' | 'passkey' | 'pin';
@@ -47,6 +56,9 @@ export const KioskModeView: React.FC<KioskModeViewProps> = ({
     biometricToken?: string;
     personalPin?: string;
     distance?: number;
+    matchPercent?: number;
+    deviceName?: string;
+    recognizedAt: string;
   } | null>(null);
 
   // Fallback state
@@ -113,6 +125,10 @@ export const KioskModeView: React.FC<KioskModeViewProps> = ({
   }, [threshold]);
   useEffect(() => {
     pausedRef.current = Boolean(selectedMember) || fallbackOpen || exitModalOpen;
+    if (pausedRef.current && canvasRef.current) {
+      const ctx = canvasRef.current.getContext('2d');
+      ctx?.clearRect(0, 0, canvasRef.current.width, canvasRef.current.height);
+    }
   }, [selectedMember, fallbackOpen, exitModalOpen]);
 
   useEffect(() => {
@@ -172,25 +188,65 @@ export const KioskModeView: React.FC<KioskModeViewProps> = ({
               const frame = await analyzeVideoFrame(videoRef.current, tracker);
               if (!runningRef.current) return;
               setLivenessProgress(frame.livenessProgress);
+
+              const candidateMatch =
+                frame.detected && frame.descriptor
+                  ? findBestKioskMatch(frame.descriptor, membersRef.current, thresholdRef.current)
+                  : null;
+
+              if (candidateMatch) {
+                setLiveCandidate({
+                  member: candidateMatch.member,
+                  distance: candidateMatch.distance,
+                  matchPercent: distanceToMatchPercent(candidateMatch.distance),
+                });
+              } else {
+                setLiveCandidate(null);
+              }
+
+              // Draw face box overlay on canvas
+              const canvas = canvasRef.current;
+              const video = videoRef.current;
+              if (canvas && video) {
+                if (canvas.width !== video.videoWidth || canvas.height !== video.videoHeight) {
+                  canvas.width = video.videoWidth;
+                  canvas.height = video.videoHeight;
+                }
+                const ctx = canvas.getContext('2d');
+                if (ctx) {
+                  ctx.clearRect(0, 0, canvas.width, canvas.height);
+                  if (frame.box) {
+                    ctx.strokeStyle =
+                      candidateMatch && frame.livenessPassed
+                        ? '#7dd3b0'
+                        : candidateMatch
+                          ? '#f0cf85'
+                          : '#8ba3c5';
+                    ctx.lineWidth = 3;
+                    ctx.strokeRect(frame.box.x, frame.box.y, frame.box.width, frame.box.height);
+                  }
+                }
+              }
+
               if (!frame.detected) {
                 if (tracker.framesWithFace > 0) {
                   tracker = createLivenessTracker();
                   setLivenessProgress(0);
                 }
-              } else if (frame.livenessPassed && frame.descriptor) {
-                const match = findBestKioskMatch(frame.descriptor, membersRef.current, thresholdRef.current);
-                if (match) {
-                  setSelectedMember(match.member);
-                  setVerifiedProof({
-                    mode: 'face',
-                    faceDescriptor: frame.descriptor,
-                    distance: Number(match.distance.toFixed(4)),
-                  });
-                  setGoal('');
-                  setWorklog('');
-                  tracker = createLivenessTracker();
-                  setLivenessProgress(0);
-                }
+              } else if (frame.livenessPassed && frame.descriptor && candidateMatch) {
+                setSelectedMember(candidateMatch.member);
+                setVerifiedProof({
+                  mode: 'face',
+                  faceDescriptor: frame.descriptor,
+                  distance: Number(candidateMatch.distance.toFixed(4)),
+                  matchPercent: distanceToMatchPercent(candidateMatch.distance),
+                  recognizedAt: new Date().toISOString(),
+                });
+                setLiveCandidate(null);
+                setGoal('');
+                setWorklog('');
+                tracker = createLivenessTracker();
+                setLivenessProgress(0);
               }
             } catch {
               // ignore frame glitch
@@ -229,20 +285,97 @@ export const KioskModeView: React.FC<KioskModeViewProps> = ({
         (m) =>
           m.displayName.toLowerCase().includes(q) ||
           m.username.toLowerCase().includes(q) ||
-          m.subteam.toLowerCase().includes(q)
+          m.subteam.toLowerCase().includes(q) ||
+          (m.className || '').toLowerCase().includes(q) ||
+          (m.studentCode || '').toLowerCase().includes(q)
       )
       .slice(0, 20);
   }, [members, searchQuery]);
+
+  const handleQuickDiscoverablePasskey = async () => {
+    if (!window.PublicKeyCredential) {
+      onToast({
+        title: isVi ? 'Thiết bị không hỗ trợ Passkey / Vân tay' : 'Passkey not supported on this device',
+        type: 'warning',
+      });
+      return;
+    }
+    setQuickPasskeyBusy(true);
+    try {
+      const { options } = await apiClient.getAttendancePasskeyOptions({ discoverable: true }, kioskToken);
+      const authResp = await startAuthentication({
+        optionsJSON: options as Parameters<typeof startAuthentication>[0]['optionsJSON'],
+      });
+      const verified = await apiClient.verifyAttendancePasskey(authResp, { autoSignIn: false });
+      const vu = verified.verifiedUser;
+      const fromRoster = membersRef.current.find((m) => m.userId === vu.id);
+      const resolvedMember: KioskMemberItem = {
+        userId: vu.id,
+        username: vu.username,
+        displayName: vu.displayName,
+        avatarUrl: vu.avatarUrl ?? fromRoster?.avatarUrl,
+        department: vu.department,
+        subteam: vu.subteam,
+        className: vu.className || fromRoster?.className,
+        studentCode: vu.studentCode || fromRoster?.studentCode,
+        memberRole: vu.memberRole ?? fromRoster?.memberRole,
+        faceStatus: fromRoster?.faceStatus ?? 'none',
+        faceDescriptor: fromRoster?.faceDescriptor ?? null,
+        hasPasskey: true,
+        hasPersonalPin: fromRoster?.hasPersonalPin ?? false,
+        activeRecord: vu.activeShift ?? null,
+      };
+      setSelectedMember(resolvedMember);
+      setVerifiedProof({
+        mode: 'passkey',
+        biometricToken: verified.biometricToken,
+        deviceName: vu.deviceName,
+        recognizedAt: new Date().toISOString(),
+      });
+      setGoal('');
+      setWorklog('');
+      setFallbackOpen(false);
+      onToast({
+        title: isVi ? `Đã nhận diện: ${resolvedMember.displayName}` : `Identified: ${resolvedMember.displayName}`,
+        message: `${getDepartmentLabel(resolvedMember.department, isVi)} · ${getSubteamLabel(resolvedMember.department, resolvedMember.subteam, isVi)}`,
+        type: 'success',
+      });
+    } catch (err) {
+      onToast({
+        title: isVi ? 'Quét Vân tay / Passkey chưa thành công' : 'Passkey scan failed',
+        message: err instanceof Error ? err.message : undefined,
+        type: 'error',
+      });
+    } finally {
+      setQuickPasskeyBusy(false);
+    }
+  };
 
   const handleFallbackPasskey = async () => {
     if (!fallbackMember) return;
     setFallbackBusy(true);
     try {
-      const { options } = await apiClient.getAttendancePasskeyOptions(fallbackMember.userId, kioskToken);
+      const { options } = await apiClient.getAttendancePasskeyOptions({ userId: fallbackMember.userId }, kioskToken);
       const authResp = await startAuthentication({ optionsJSON: options as Parameters<typeof startAuthentication>[0]['optionsJSON'] });
-      const verified = await apiClient.verifyAttendancePasskey(authResp);
-      setSelectedMember(fallbackMember);
-      setVerifiedProof({ mode: 'passkey', biometricToken: verified.biometricToken });
+      const verified = await apiClient.verifyAttendancePasskey(authResp, { autoSignIn: false });
+      const vu = verified.verifiedUser;
+      setSelectedMember({
+        ...fallbackMember,
+        displayName: vu.displayName,
+        avatarUrl: vu.avatarUrl ?? fallbackMember.avatarUrl,
+        department: vu.department,
+        subteam: vu.subteam,
+        className: vu.className || fallbackMember.className,
+        studentCode: vu.studentCode || fallbackMember.studentCode,
+        memberRole: vu.memberRole ?? fallbackMember.memberRole,
+        activeRecord: vu.activeShift ?? null,
+      });
+      setVerifiedProof({
+        mode: 'passkey',
+        biometricToken: verified.biometricToken,
+        deviceName: verified.verifiedUser.deviceName,
+        recognizedAt: new Date().toISOString(),
+      });
       setFallbackOpen(false);
       setFallbackMember(null);
       setFallbackPin('');
@@ -277,7 +410,11 @@ export const KioskModeView: React.FC<KioskModeViewProps> = ({
     try {
       await apiClient.verifyAttendanceKioskMemberPin(fallbackMember.userId, fallbackPin.trim(), kioskToken);
       setSelectedMember(fallbackMember);
-      setVerifiedProof({ mode: 'pin', personalPin: fallbackPin.trim() });
+      setVerifiedProof({
+        mode: 'pin',
+        personalPin: fallbackPin.trim(),
+        recognizedAt: new Date().toISOString(),
+      });
       setSessionId('');
       setFallbackOpen(false);
       setFallbackMember(null);
@@ -452,9 +589,44 @@ export const KioskModeView: React.FC<KioskModeViewProps> = ({
             style={{ borderColor: 'var(--line)', background: '#010b1f' }}
           >
             <video ref={videoRef} muted playsInline className="w-full h-full object-cover scale-x-[-1]" />
+            <canvas
+              ref={canvasRef}
+              className="absolute inset-0 w-full h-full object-cover scale-x-[-1] pointer-events-none"
+            />
             {cameraState !== 'ready' && (
               <div className="absolute inset-0 flex items-center justify-center p-6 text-center text-sm text-white/90 bg-black/65">
                 {cameraMsg}
+              </div>
+            )}
+            {cameraState === 'ready' && liveCandidate && !selectedMember && (
+              <div
+                className="absolute bottom-3 left-3 right-3 rounded-xl px-3.5 py-2.5 flex items-center justify-between gap-2"
+                style={{
+                  background: 'rgba(2, 18, 47, 0.88)',
+                  border: '1.5px solid #7dd3b0',
+                  backdropFilter: 'blur(8px)',
+                }}
+              >
+                <div className="min-w-0">
+                  <div className="text-base font-bold text-[#f0ecdd] truncate">
+                    👤 {liveCandidate.member.displayName}
+                    {(liveCandidate.member.className || liveCandidate.member.studentCode) && (
+                      <span className="ml-2 text-xs font-mono text-[#7dd3b0]">
+                        [{[liveCandidate.member.className, liveCandidate.member.studentCode].filter(Boolean).join(' · ')}]
+                      </span>
+                    )}
+                  </div>
+                  <div className="text-[11px] font-mono text-[#c2cfe2] truncate">
+                    @{liveCandidate.member.username} · {getDepartmentLabel(liveCandidate.member.department, isVi)} ·{' '}
+                    {getSubteamLabel(liveCandidate.member.department, liveCandidate.member.subteam, isVi)}
+                  </div>
+                </div>
+                <span
+                  className="shrink-0 px-2.5 py-1 rounded-full text-[11px] font-mono font-bold"
+                  style={{ background: 'rgba(125, 211, 176, 0.22)', color: '#7dd3b0' }}
+                >
+                  {liveCandidate.matchPercent}% · {livenessProgress}%
+                </span>
               </div>
             )}
           </div>
@@ -476,6 +648,25 @@ export const KioskModeView: React.FC<KioskModeViewProps> = ({
               />
             </div>
           </div>
+
+          {/* 1-Touch Fingerprint / Passkey Identify Bar */}
+          <div className="pt-1 flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              disabled={quickPasskeyBusy}
+              onClick={() => void handleQuickDiscoverablePasskey()}
+              className="flex-1 py-2.5 px-4 rounded-xl text-xs font-bold border-0 cursor-pointer transition hover:brightness-110 disabled:opacity-50"
+              style={{ background: 'var(--accent-fill)', color: 'var(--on-accent)' }}
+            >
+              {quickPasskeyBusy
+                ? isVi
+                  ? 'Đang quét Vân tay / Passkey...'
+                  : 'Scanning Passkey...'
+                : isVi
+                  ? '👆 Quét Vân tay / Passkey 1 chạm ra tên'
+                  : '👆 1-Touch Fingerprint / Passkey Identify'}
+            </button>
+          </div>
         </div>
 
         {/* Right: Identified Member Action Card OR Active Lab List */}
@@ -485,35 +676,39 @@ export const KioskModeView: React.FC<KioskModeViewProps> = ({
         >
           {selectedMember && verifiedProof ? (
             <div className="space-y-4">
-              <div className="flex items-start justify-between gap-3">
-                <div>
-                  <div className="text-xs font-mono uppercase" style={{ color: 'var(--green)' }}>
-                    ✓ {isVi ? 'Đã xác thực danh tính' : 'Identity Verified'} (
-                    {verifiedProof.mode === 'face'
-                      ? `Face 1:N · Δ${verifiedProof.distance?.toFixed(2)}`
+              <IdentityRecognitionCard
+                compact
+                isVi={isVi}
+                identity={{
+                  userId: selectedMember.userId,
+                  username: selectedMember.username,
+                  displayName: selectedMember.displayName,
+                  avatarUrl: selectedMember.avatarUrl,
+                  department: selectedMember.department,
+                  subteam: selectedMember.subteam,
+                  className: selectedMember.className,
+                  studentCode: selectedMember.studentCode,
+                  memberRole: selectedMember.memberRole,
+                  method:
+                    verifiedProof.mode === 'face'
+                      ? 'face-1toN'
                       : verifiedProof.mode === 'passkey'
-                        ? 'Passkey'
-                        : 'Personal PIN'}
-                    )
-                  </div>
-                  <h2 className="text-xl font-bold mt-1">{selectedMember.displayName}</h2>
-                  <div className="text-xs mt-0.5" style={{ color: 'var(--fg-faint)' }}>
-                    @{selectedMember.username} · {getDepartmentLabel(selectedMember.department, isVi)} ·{' '}
-                    {getSubteamLabel(selectedMember.department, selectedMember.subteam, isVi)}
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSelectedMember(null);
-                    setVerifiedProof(null);
-                  }}
-                  className="px-3 py-1 rounded-full text-xs border cursor-pointer"
-                  style={{ background: 'var(--bg-glass)', borderColor: 'var(--line)', color: 'var(--fg-muted)' }}
-                >
-                  {isVi ? 'Đổi người' : 'Switch'}
-                </button>
-              </div>
+                        ? 'passkey'
+                        : 'pin',
+                  matchPercent: verifiedProof.matchPercent,
+                  faceDistance: verifiedProof.distance,
+                  livenessPassed: verifiedProof.mode === 'face',
+                  deviceName: verifiedProof.deviceName,
+                  hasActiveShift: Boolean(selectedMember.activeRecord),
+                  activeShiftGoal: selectedMember.activeRecord?.goal,
+                  recognizedAt: verifiedProof.recognizedAt,
+                }}
+                dismissLabel={isVi ? 'Đổi người' : 'Switch'}
+                onDismiss={() => {
+                  setSelectedMember(null);
+                  setVerifiedProof(null);
+                }}
+              />
 
               {selectedMember.activeRecord ? (
                 <div className="space-y-3">
@@ -548,7 +743,7 @@ export const KioskModeView: React.FC<KioskModeViewProps> = ({
                     disabled={submitting || worklog.trim().length < 3}
                     onClick={handleSubmitShift}
                     className="w-full py-3 rounded-xl font-bold text-sm border-0 cursor-pointer disabled:opacity-50"
-                    style={{ background: 'var(--amber)', color: '#02122f' }}
+                    style={{ background: 'var(--amber)', color: 'var(--fg-inverse)' }}
                   >
                     {submitting
                       ? isVi
@@ -619,7 +814,7 @@ export const KioskModeView: React.FC<KioskModeViewProps> = ({
                     disabled={submitting || goal.trim().length < 3}
                     onClick={handleSubmitShift}
                     className="w-full py-3 rounded-xl font-bold text-sm border-0 cursor-pointer disabled:opacity-50"
-                    style={{ background: 'var(--green)', color: '#02122f' }}
+                    style={{ background: 'var(--green)', color: 'var(--fg-inverse)' }}
                   >
                     {submitting
                       ? isVi
@@ -794,7 +989,7 @@ export const KioskModeView: React.FC<KioskModeViewProps> = ({
                       disabled={fallbackBusy}
                       onClick={() => void handleFallbackPinProceed()}
                       className="px-4 py-2 rounded-xl text-xs font-bold border-0 cursor-pointer disabled:opacity-50"
-                      style={{ background: 'var(--green)', color: '#02122f' }}
+                      style={{ background: 'var(--green)', color: 'var(--fg-inverse)' }}
                     >
                       {fallbackBusy ? '...' : isVi ? 'Tiếp tục' : 'Continue'}
                     </button>

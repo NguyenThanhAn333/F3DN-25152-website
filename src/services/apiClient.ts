@@ -508,12 +508,15 @@ export const apiClient = {
   getAttendanceBootstrap: () =>
     requestJson<AttendanceBootstrapResponse>('/api/attendance/bootstrap'),
   updateAttendanceProfile: (payload: {
+    displayName?: string;
     department: AttendanceDepartment;
     subteam: string;
+    className?: string;
+    studentCode?: string;
     memberRole?: string;
     personalPin?: string;
   }) =>
-    requestJson<{ ok: boolean; profile: AttendancePublicProfile }>('/api/attendance/profile', {
+    requestJson<{ ok: boolean; profile: AttendancePublicProfile; displayName?: string }>('/api/attendance/profile', {
       method: 'PUT',
       body: JSON.stringify(payload),
     }),
@@ -526,20 +529,42 @@ export const apiClient = {
     requestJson<{ ok: boolean; profile: AttendancePublicProfile | null }>('/api/attendance/face', {
       method: 'DELETE',
     }),
-  getAttendancePasskeyOptions: (userId?: string, kioskToken?: string) =>
-    requestJson<{ options: unknown }>('/api/attendance/verify-passkey/options', {
+  getAttendancePasskeyOptions: (opts?: { userId?: string; discoverable?: boolean }, kioskToken?: string) =>
+    requestJson<{ options: unknown; discoverable?: boolean }>('/api/attendance/verify-passkey/options', {
       method: 'POST',
       headers: kioskToken ? { 'X-Kiosk-Token': kioskToken } : undefined,
-      body: JSON.stringify(userId ? { userId } : {}),
+      body: JSON.stringify({
+        ...(opts?.userId ? { userId: opts.userId } : {}),
+        ...(opts?.discoverable ? { discoverable: true } : {}),
+      }),
     }),
-  verifyAttendancePasskey: (response: unknown) =>
+  verifyAttendancePasskey: (response: unknown, opts?: { autoSignIn?: boolean }) =>
     requestJson<{
       ok: boolean;
       biometricToken: string;
-      verifiedUser: { id: string; username: string; displayName: string };
+      verifiedUser: {
+        id: string;
+        username: string;
+        displayName: string;
+        avatarUrl?: string;
+        department: AttendanceDepartment;
+        subteam: string;
+        className?: string;
+        studentCode?: string;
+        memberRole?: string;
+        deviceName?: string;
+        hasActiveShift?: boolean;
+        activeShift?: {
+          id: string;
+          checkInAt: string;
+          workMode: AttendanceWorkMode;
+          goal: string;
+          sessionTitle?: string;
+        } | null;
+      };
     }>('/api/attendance/verify-passkey/verify', {
       method: 'POST',
-      body: JSON.stringify({ response }),
+      body: JSON.stringify({ response, ...(opts?.autoSignIn ? { autoSignIn: true } : {}) }),
     }),
   attendanceCheckIn: (
     payload: {

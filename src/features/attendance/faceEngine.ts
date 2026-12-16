@@ -33,6 +33,16 @@ export function euclideanDistance(a: ArrayLike<number>, b: ArrayLike<number>): n
   return Math.sqrt(sum);
 }
 
+/**
+ * Converts a 128-d L2-normalized face descriptor Euclidean distance into a 0..100% similarity score.
+ * Cosine similarity for unit vectors is 1 - d^2 / 2 (e.g. d=0.30 -> 96%, d=0.52 -> 86%).
+ */
+export function distanceToMatchPercent(distance: number): number {
+  if (!Number.isFinite(distance) || distance < 0) return 0;
+  const cosineSim = 1 - (distance * distance) / 2;
+  return Math.max(0, Math.min(100, Math.round(cosineSim * 100)));
+}
+
 interface Point2D {
   x: number;
   y: number;

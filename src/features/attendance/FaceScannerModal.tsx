@@ -2,14 +2,30 @@ import React, { useEffect, useRef, useState } from 'react';
 import {
   analyzeVideoFrame,
   createLivenessTracker,
+  distanceToMatchPercent,
   euclideanDistance,
   loadFaceModels,
 } from './faceEngine';
+import {
+  getDepartmentLabel,
+  getSubteamLabel,
+  type AttendanceDepartment,
+} from '../../types/attendance';
 
 export interface FaceScanResult {
   descriptor: number[];
   livenessPassed: boolean;
   distance?: number;
+  matchPercent?: number;
+}
+
+export interface FaceScannerMemberInfo {
+  displayName: string;
+  username: string;
+  department?: AttendanceDepartment;
+  subteam?: string;
+  className?: string;
+  studentCode?: string;
 }
 
 interface FaceScannerModalProps {
@@ -17,6 +33,7 @@ interface FaceScannerModalProps {
   mode: 'enroll' | 'verify';
   isVi: boolean;
   referenceDescriptor?: number[] | null;
+  memberInfo?: FaceScannerMemberInfo | null;
   threshold?: number;
   title?: string;
   onSuccess: (result: FaceScanResult) => void;
@@ -28,6 +45,7 @@ export const FaceScannerModal: React.FC<FaceScannerModalProps> = ({
   mode,
   isVi,
   referenceDescriptor,
+  memberInfo,
   threshold = 0.52,
   title,
   onSuccess,
@@ -39,9 +57,13 @@ export const FaceScannerModal: React.FC<FaceScannerModalProps> = ({
   const runningRef = useRef(false);
   const completedRef = useRef(false);
   const onSuccessRef = useRef(onSuccess);
+  const memberInfoRef = useRef(memberInfo);
   useEffect(() => {
     onSuccessRef.current = onSuccess;
   }, [onSuccess]);
+  useEffect(() => {
+    memberInfoRef.current = memberInfo;
+  }, [memberInfo]);
 
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading');
   const [errorMsg, setErrorMsg] = useState<string>('');
@@ -49,6 +71,7 @@ export const FaceScannerModal: React.FC<FaceScannerModalProps> = ({
   const [livenessProgress, setLivenessProgress] = useState(0);
   const [livenessPassed, setLivenessPassed] = useState(false);
   const [liveDistance, setLiveDistance] = useState<number | null>(null);
+  const [matchedBanner, setMatchedBanner] = useState<{ matchPercent: number; distance: number } | null>(null);
   const [hintText, setHintText] = useState('');
 
   useEffect(() => {
@@ -61,14 +84,17 @@ export const FaceScannerModal: React.FC<FaceScannerModalProps> = ({
     setLivenessProgress(0);
     setLivenessPassed(false);
     setLiveDistance(null);
+    setMatchedBanner(null);
     setHintText(isVi ? 'Đang tải mô hình AI khuôn mặt trên thiết bị...' : 'Loading on-device face AI models...');
 
     const tracker = createLivenessTracker();
     let timerId = 0;
+    let finishTimerId = 0;
 
     const stopAll = () => {
       runningRef.current = false;
       if (timerId) window.clearTimeout(timerId);
+      if (finishTimerId) window.clearTimeout(finishTimerId);
       if (streamRef.current) {
         streamRef.current.getTracks().forEach((t) => t.stop());
         streamRef.current = null;
@@ -79,6 +105,15 @@ export const FaceScannerModal: React.FC<FaceScannerModalProps> = ({
     };
 
     const start = async () => {
+      if (mode === 'verify' && (!referenceDescriptor || referenceDescriptor.length !== 128)) {
+        setStatus('error');
+        setErrorMsg(
+          isVi
+            ? 'Tài khoản chưa có mẫu khuôn mặt 128-d hợp lệ. Vui lòng đăng ký khuôn mặt trong khu vực Setup trước.'
+            : 'No valid 128-d face template found. Please enroll your face in the Setup hub first.'
+        );
+        return;
+      }
       if (!navigator.mediaDevices?.getUserMedia) {
         setStatus('error');
         setErrorMsg(
@@ -127,6 +162,20 @@ export const FaceScannerModal: React.FC<FaceScannerModalProps> = ({
               setLivenessProgress(frame.livenessProgress);
               setLivenessPassed(frame.livenessPassed);
 
+              // Compute live distance during verify mode even before liveness finishes
+              let frameDist: number | null = null;
+              if (
+                mode === 'verify' &&
+                frame.descriptor &&
+                referenceDescriptor &&
+                referenceDescriptor.length === 128
+              ) {
+                frameDist = euclideanDistance(frame.descriptor, referenceDescriptor);
+                setLiveDistance(frameDist);
+              } else if (!frame.detected) {
+                setLiveDistance(null);
+              }
+
               // Draw overlay box
               if (canvas) {
                 if (canvas.width !== video.videoWidth || canvas.height !== video.videoHeight) {
@@ -137,7 +186,13 @@ export const FaceScannerModal: React.FC<FaceScannerModalProps> = ({
                 if (ctx) {
                   ctx.clearRect(0, 0, canvas.width, canvas.height);
                   if (frame.box) {
-                    ctx.strokeStyle = frame.livenessPassed ? '#7dd3b0' : '#8ba3c5';
+                    const isMatchedNow = frameDist !== null && frameDist <= threshold;
+                    ctx.strokeStyle =
+                      frame.livenessPassed && (mode === 'enroll' || isMatchedNow)
+                        ? '#7dd3b0'
+                        : isMatchedNow
+                          ? '#f0cf85'
+                          : '#8ba3c5';
                     ctx.lineWidth = 3;
                     ctx.strokeRect(frame.box.x, frame.box.y, frame.box.width, frame.box.height);
                   }
@@ -164,23 +219,34 @@ export const FaceScannerModal: React.FC<FaceScannerModalProps> = ({
                   return;
                 }
 
-                if (mode === 'verify' && referenceDescriptor && referenceDescriptor.length === 128) {
-                  const dist = euclideanDistance(frame.descriptor, referenceDescriptor);
-                  setLiveDistance(dist);
-                  if (dist <= threshold) {
+                if (mode === 'verify' && frameDist !== null) {
+                  if (frameDist <= threshold) {
+                    const pct = distanceToMatchPercent(frameDist);
+                    const roundedDist = Number(frameDist.toFixed(4));
                     completedRef.current = true;
-                    stopAll();
-                    onSuccessRef.current({
-                      descriptor: frame.descriptor,
-                      livenessPassed: true,
-                      distance: Number(dist.toFixed(4)),
-                    });
+                    setMatchedBanner({ matchPercent: pct, distance: roundedDist });
+                    const activeName = memberInfoRef.current?.displayName;
+                    setHintText(
+                      isVi
+                        ? `Đã nhận diện: ${activeName || 'Thành viên F3DN'} (${pct}%) ✓`
+                        : `Recognized: ${activeName || 'F3DN Member'} (${pct}%) ✓`
+                    );
+                    const finalDescriptor = frame.descriptor;
+                    finishTimerId = window.setTimeout(() => {
+                      stopAll();
+                      onSuccessRef.current({
+                        descriptor: finalDescriptor,
+                        livenessPassed: true,
+                        distance: roundedDist,
+                        matchPercent: pct,
+                      });
+                    }, 650);
                     return;
                   } else {
                     setHintText(
                       isVi
-                        ? `Độ lệch khuôn mặt ${dist.toFixed(2)} (cần ≤ ${threshold}). Hãy nhìn thẳng hơn vào camera.`
-                        : `Face distance ${dist.toFixed(2)} (needs ≤ ${threshold}). Look directly at the camera.`
+                        ? `Độ lệch khuôn mặt ${frameDist.toFixed(2)} (cần ≤ ${threshold}). Hãy nhìn thẳng hơn vào camera.`
+                        : `Face distance ${frameDist.toFixed(2)} (needs ≤ ${threshold}). Look directly at the camera.`
                     );
                   }
                 }
@@ -340,18 +406,75 @@ export const FaceScannerModal: React.FC<FaceScannerModalProps> = ({
                   </span>
                   {liveDistance !== null && (
                     <span
-                      className="px-2.5 py-1 rounded-full text-[11px] font-mono"
+                      className="px-2.5 py-1 rounded-full text-[11px] font-mono font-semibold"
                       style={{
-                        background: 'rgba(13, 32, 62, 0.8)',
+                        background: 'rgba(13, 32, 62, 0.84)',
                         color: liveDistance <= threshold ? '#7dd3b0' : '#f0cf85',
                         border: '1px solid rgba(255,255,255,0.16)',
                       }}
                     >
-                      Δ {liveDistance.toFixed(2)}
+                      {distanceToMatchPercent(liveDistance)}% · Δ{liveDistance.toFixed(2)}
                     </span>
                   )}
                 </div>
               )}
+
+              {/* Live Name Tag Overlay on Camera Frame */}
+              {status === 'ready' &&
+                memberInfo &&
+                (matchedBanner || (mode === 'verify' && liveDistance !== null && liveDistance <= threshold) || (mode === 'enroll' && faceDetected)) && (
+                  <div
+                    className="absolute bottom-3 left-3 right-3 rounded-xl px-3.5 py-2.5 flex items-center justify-between gap-2"
+                    style={{
+                      background: matchedBanner
+                        ? 'rgba(10, 48, 36, 0.92)'
+                        : 'rgba(2, 18, 47, 0.84)',
+                      border: matchedBanner
+                        ? '1.5px solid #7dd3b0'
+                        : '1px solid rgba(240, 236, 221, 0.25)',
+                      backdropFilter: 'blur(8px)',
+                    }}
+                  >
+                    <div className="min-w-0">
+                      <div className="text-sm font-bold text-[#f0ecdd] truncate">
+                        {matchedBanner ? '✓ ' : ''}
+                        {memberInfo.displayName}
+                        {(memberInfo.className || memberInfo.studentCode) && (
+                          <span className="ml-1.5 text-[11px] font-mono text-[#7dd3b0]">
+                            [{[memberInfo.className, memberInfo.studentCode].filter(Boolean).join(' · ')}]
+                          </span>
+                        )}
+                      </div>
+                      <div className="text-[11px] font-mono text-[#c2cfe2] truncate">
+                        @{memberInfo.username}
+                        {memberInfo.department
+                          ? ` · ${getDepartmentLabel(memberInfo.department, isVi)}${
+                              memberInfo.subteam
+                                ? ` · ${getSubteamLabel(memberInfo.department, memberInfo.subteam, isVi)}`
+                                : ''
+                            }`
+                          : ''}
+                      </div>
+                    </div>
+                    <span
+                      className="shrink-0 px-2.5 py-1 rounded-full text-[11px] font-mono font-bold"
+                      style={{
+                        background: matchedBanner ? '#7dd3b0' : 'rgba(125, 211, 176, 0.2)',
+                        color: matchedBanner ? '#02122f' : '#7dd3b0',
+                      }}
+                    >
+                      {matchedBanner
+                        ? `${matchedBanner.matchPercent}% ✓`
+                        : mode === 'enroll'
+                          ? isVi
+                            ? 'ĐANG LẤY MẪU'
+                            : 'ENROLLING'
+                          : liveDistance !== null
+                            ? `${distanceToMatchPercent(liveDistance)}%`
+                            : 'OK'}
+                    </span>
+                  </div>
+                )}
             </div>
 
             {/* Liveness progress bar */}

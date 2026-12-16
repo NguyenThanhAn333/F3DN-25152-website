@@ -45,7 +45,7 @@ export const AdminAttendancePanel: React.FC<AdminAttendancePanelProps> = ({
   onToast,
   onDataChanged,
 }) => {
-  const [subTab, setSubTab] = useState<'records' | 'sessions' | 'biometrics' | 'settings'>('records');
+  const [subTab, setSubTab] = useState<'records' | 'roster' | 'sessions' | 'biometrics' | 'settings'>('records');
   const [deptFilter, setDeptFilter] = useState<'all' | AttendanceDepartment>('all');
   const [periodFilter, setPeriodFilter] = useState<'week' | 'month' | 'all'>('month');
   const [searchText, setSearchText] = useState('');
@@ -118,6 +118,23 @@ export const AdminAttendancePanel: React.FC<AdminAttendancePanelProps> = ({
   useEffect(() => {
     void loadOverview();
   }, [loadOverview]);
+
+  const officialRosterStatus = useMemo(() => data?.officialRosterStatus || [], [data?.officialRosterStatus]);
+  const officialNonTech = useMemo(
+    () => officialRosterStatus.filter((m) => m.department === 'non-tech'),
+    [officialRosterStatus]
+  );
+  const officialTech = useMemo(
+    () => officialRosterStatus.filter((m) => m.department === 'tech'),
+    [officialRosterStatus]
+  );
+  const officialStats = useMemo(() => {
+    const total = officialRosterStatus.length;
+    const linked = officialRosterStatus.filter((m) => m.linked).length;
+    const faceReady = officialRosterStatus.filter((m) => m.hasFace && m.faceStatus !== 'rejected').length;
+    const passkeyReady = officialRosterStatus.filter((m) => m.hasPasskey).length;
+    return { total, linked, faceReady, passkeyReady };
+  }, [officialRosterStatus]);
 
   const filteredRecords = useMemo(() => {
     if (!data) return [];
@@ -375,6 +392,12 @@ export const AdminAttendancePanel: React.FC<AdminAttendancePanelProps> = ({
           {(
             [
               { id: 'records', label: isVi ? 'Bảng công & Worklog' : 'Attendance & Worklog' },
+              {
+                id: 'roster',
+                label: isVi
+                  ? `📋 14 TV FTC (${officialStats.linked}/${officialStats.total || 14})`
+                  : `📋 14 FTC Roster (${officialStats.linked}/${officialStats.total || 14})`,
+              },
               { id: 'sessions', label: isVi ? 'Lịch buổi chuẩn' : 'Standard Sessions' },
               { id: 'biometrics', label: isVi ? 'Quản lý khuôn mặt & Passkey' : 'Faces & Passkeys' },
               { id: 'settings', label: isVi ? 'Cài đặt Kiosk & PIN' : 'Kiosk & PIN Settings' },
@@ -569,6 +592,220 @@ export const AdminAttendancePanel: React.FC<AdminAttendancePanelProps> = ({
         </div>
       )}
 
+      {/* TAB 1B: Official 14 FTC Members Roster */}
+      {subTab === 'roster' && (
+        <div className="space-y-5">
+          {/* Roster Readiness Summary Bar */}
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div
+              className="rounded-2xl border p-4"
+              style={{ background: 'var(--bg-raised)', borderColor: 'var(--line)' }}
+            >
+              <div className="text-[11px] font-mono uppercase" style={{ color: 'var(--fg-faint)' }}>
+                {isVi ? 'ĐÃ LIÊN KẾT TÀI KHOẢN' : 'LINKED ACCOUNTS'}
+              </div>
+              <div className="text-xl font-bold mt-1" style={{ color: 'var(--accent)' }}>
+                {officialStats.linked} / {officialStats.total || 14}
+              </div>
+            </div>
+            <div
+              className="rounded-2xl border p-4"
+              style={{ background: 'var(--bg-raised)', borderColor: 'var(--line)' }}
+            >
+              <div className="text-[11px] font-mono uppercase" style={{ color: 'var(--fg-faint)' }}>
+                {isVi ? 'ĐÃ ĐĂNG KÝ KHUÔN MẶT AI' : 'FACE AI ENROLLED'}
+              </div>
+              <div className="text-xl font-bold mt-1" style={{ color: 'var(--green)' }}>
+                {officialStats.faceReady} / {officialStats.total || 14}
+              </div>
+            </div>
+            <div
+              className="rounded-2xl border p-4"
+              style={{ background: 'var(--bg-raised)', borderColor: 'var(--line)' }}
+            >
+              <div className="text-[11px] font-mono uppercase" style={{ color: 'var(--fg-faint)' }}>
+                {isVi ? 'ĐÃ ĐĂNG KÝ PASSKEY' : 'PASSKEY ENROLLED'}
+              </div>
+              <div className="text-xl font-bold mt-1" style={{ color: 'var(--amber)' }}>
+                {officialStats.passkeyReady} / {officialStats.total || 14}
+              </div>
+            </div>
+          </div>
+
+          {[
+            {
+              key: 'non-tech',
+              title: isVi
+                ? `🎨 Ban Non-Tech (${officialNonTech.length} thành viên chính thức)`
+                : `🎨 Non-Tech Dept (${officialNonTech.length} official members)`,
+              badgeColor: 'var(--amber)',
+              rows: officialNonTech,
+              startIndex: 1,
+            },
+            {
+              key: 'tech',
+              title: isVi
+                ? `⚙️ Ban Tech (${officialTech.length} thành viên chính thức)`
+                : `⚙️ Tech Dept (${officialTech.length} official members)`,
+              badgeColor: 'var(--accent)',
+              rows: officialTech,
+              startIndex: officialNonTech.length + 1,
+            },
+          ].map((group) => (
+            <div
+              key={group.key}
+              className="rounded-2xl border overflow-hidden"
+              style={{ background: 'var(--bg-raised)', borderColor: 'var(--line)' }}
+            >
+              <div
+                className="px-4 py-3 border-b flex items-center justify-between gap-2"
+                style={{ background: 'var(--bg-sunken)', borderColor: 'var(--line)' }}
+              >
+                <h3 className="font-bold text-sm" style={{ color: group.badgeColor }}>
+                  {group.title}
+                </h3>
+                <span className="text-[11px] font-mono" style={{ color: 'var(--fg-faint)' }}>
+                  {group.rows.filter((r) => r.linked).length}/{group.rows.length}{' '}
+                  {isVi ? 'đã liên kết' : 'linked'}
+                </span>
+              </div>
+              <div className="overflow-x-auto">
+                <table className="w-full text-left border-collapse text-xs">
+                  <thead>
+                    <tr className="border-b" style={{ borderColor: 'var(--line)', color: 'var(--fg-faint)' }}>
+                      <th className="py-2.5 px-3">#</th>
+                      <th className="py-2.5 px-3">{isVi ? 'Họ và tên' : 'Full Name'}</th>
+                      <th className="py-2.5 px-3">{isVi ? 'Lớp · Mã HS' : 'Class · ID'}</th>
+                      <th className="py-2.5 px-3">{isVi ? 'Tài khoản liên kết' : 'Linked Account'}</th>
+                      <th className="py-2.5 px-3">{isVi ? 'Khuôn mặt AI' : 'Face AI'}</th>
+                      <th className="py-2.5 px-3">Passkey</th>
+                      <th className="py-2.5 px-3 text-right">{isVi ? 'Giờ công' : 'Hours'}</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {group.rows.map((m, idx) => (
+                      <tr key={m.studentCode} className="border-b" style={{ borderColor: 'var(--line)' }}>
+                        <td className="py-2.5 px-3 font-mono" style={{ color: 'var(--fg-faint)' }}>
+                          {group.startIndex + idx}
+                        </td>
+                        <td className="py-2.5 px-3">
+                          <div className="font-semibold flex items-center gap-1.5">
+                            <span>{m.fullName}</span>
+                            {m.isActiveNow && (
+                              <span
+                                className="px-1.5 py-0.5 rounded-full text-[9px] font-mono font-bold"
+                                style={{ background: 'rgba(125,211,176,0.18)', color: 'var(--green)' }}
+                              >
+                                LIVE
+                              </span>
+                            )}
+                          </div>
+                          {m.subteam && (
+                            <div className="text-[10px]" style={{ color: 'var(--fg-faint)' }}>
+                              {getSubteamLabel(m.department, m.subteam, isVi)}
+                            </div>
+                          )}
+                        </td>
+                        <td className="py-2.5 px-3 font-mono whitespace-nowrap">
+                          <span
+                            className="px-2 py-0.5 rounded-full border text-[11px]"
+                            style={{
+                              background: 'var(--bg-sunken)',
+                              borderColor: 'var(--line-strong)',
+                              color: 'var(--fg)',
+                            }}
+                          >
+                            {m.className} · {m.studentCode}
+                          </span>
+                        </td>
+                        <td className="py-2.5 px-3 whitespace-nowrap">
+                          {m.linked ? (
+                            <span
+                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-mono font-semibold"
+                              style={{ background: 'rgba(125,211,176,0.16)', color: 'var(--green)' }}
+                            >
+                              ✓ @{m.linkedUsername}
+                            </span>
+                          ) : (
+                            <span
+                              className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-mono"
+                              style={{ background: 'var(--bg-sunken)', color: 'var(--fg-faint)' }}
+                            >
+                              {isVi ? 'Chưa liên kết' : 'Not linked'}
+                            </span>
+                          )}
+                        </td>
+                        <td className="py-2.5 px-3 whitespace-nowrap">
+                          <span
+                            className="px-2 py-0.5 rounded-full text-[10px] font-mono font-semibold"
+                            style={{
+                              background:
+                                m.hasFace && m.faceStatus === 'approved'
+                                  ? 'rgba(125,211,176,0.16)'
+                                  : m.hasFace && m.faceStatus === 'pending'
+                                    ? 'rgba(240,207,133,0.16)'
+                                    : m.faceStatus === 'rejected'
+                                      ? 'rgba(242,139,130,0.16)'
+                                      : 'var(--bg-sunken)',
+                              color:
+                                m.hasFace && m.faceStatus === 'approved'
+                                  ? 'var(--green)'
+                                  : m.hasFace && m.faceStatus === 'pending'
+                                    ? 'var(--amber)'
+                                    : m.faceStatus === 'rejected'
+                                      ? 'var(--danger)'
+                                      : 'var(--fg-faint)',
+                            }}
+                          >
+                            {m.hasFace
+                              ? m.faceStatus === 'approved'
+                                ? isVi
+                                  ? '✓ Đã đăng ký'
+                                  : '✓ Ready'
+                                : m.faceStatus === 'pending'
+                                  ? isVi
+                                    ? 'Chờ duyệt'
+                                    : 'Pending'
+                                  : m.faceStatus === 'rejected'
+                                    ? isVi
+                                      ? 'Bị từ chối'
+                                      : 'Rejected'
+                                    : m.faceStatus
+                              : isVi
+                                ? 'Chưa có'
+                                : 'None'}
+                          </span>
+                        </td>
+                        <td className="py-2.5 px-3 whitespace-nowrap">
+                          {m.hasPasskey ? (
+                            <span
+                              className="px-2 py-0.5 rounded-full text-[10px] font-mono font-semibold"
+                              style={{ background: 'rgba(125,211,176,0.16)', color: 'var(--green)' }}
+                            >
+                              ✓ {m.passkeysCount} {isVi ? 'thiết bị' : 'keys'}
+                            </span>
+                          ) : (
+                            <span
+                              className="px-2 py-0.5 rounded-full text-[10px] font-mono"
+                              style={{ background: 'var(--bg-sunken)', color: 'var(--fg-faint)' }}
+                            >
+                              {isVi ? 'Chưa có' : 'None'}
+                            </span>
+                          )}
+                        </td>
+                        <td className="py-2.5 px-3 text-right font-mono whitespace-nowrap">
+                          {formatHours(m.totalMinutes)}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+
       {/* TAB 2: Standard Sessions */}
       {subTab === 'sessions' && (
         <div className="grid grid-cols-1 lg:grid-cols-[1fr_1.3fr] gap-5">
@@ -731,6 +968,11 @@ export const AdminAttendancePanel: React.FC<AdminAttendancePanelProps> = ({
                     <div className="font-semibold">{m.displayName}</div>
                     <div style={{ color: 'var(--fg-faint)' }}>
                       @{m.username} · {m.uid}
+                      {(m.profile?.className || m.profile?.studentCode) && (
+                        <span className="ml-1.5 font-mono" style={{ color: 'var(--accent)' }}>
+                          · {[m.profile.className, m.profile.studentCode].filter(Boolean).join(' · ')}
+                        </span>
+                      )}
                     </div>
                   </td>
                   <td className="py-3 px-3">

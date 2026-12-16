@@ -270,6 +270,8 @@ export interface AttendanceMemberProfile {
   userId: string;
   department: AttendanceDepartment;
   subteam: string;
+  className?: string;
+  studentCode?: string;
   memberRole?: string;
   faceDescriptor?: number[];
   faceStatus: AttendanceFaceStatus;

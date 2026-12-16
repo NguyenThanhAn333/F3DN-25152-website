@@ -109,6 +109,13 @@ export const CommandPalette: React.FC = () => {
         run: () => closeAnd(() => navigate('games')),
       },
       {
+        id: 'go-attendance',
+        label: lang === 'Vietnamese' ? 'Chấm công & Nhật ký công việc' : 'Attendance & Worklog',
+        hint: '#/attendance',
+        keywords: 'attendance cham cong van tay khuon mat kiosk worklog tech non-tech checkin checkout',
+        run: () => closeAnd(() => navigate('attendance')),
+      },
+      {
         id: 'open-ftc-ai',
         label:
           lang === 'Vietnamese'

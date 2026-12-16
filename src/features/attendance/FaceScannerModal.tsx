@@ -1,0 +1,401 @@
+import React, { useEffect, useRef, useState } from 'react';
+import {
+  analyzeVideoFrame,
+  createLivenessTracker,
+  euclideanDistance,
+  loadFaceModels,
+} from './faceEngine';
+
+export interface FaceScanResult {
+  descriptor: number[];
+  livenessPassed: boolean;
+  distance?: number;
+}
+
+interface FaceScannerModalProps {
+  open: boolean;
+  mode: 'enroll' | 'verify';
+  isVi: boolean;
+  referenceDescriptor?: number[] | null;
+  threshold?: number;
+  title?: string;
+  onSuccess: (result: FaceScanResult) => void;
+  onClose: () => void;
+}
+
+export const FaceScannerModal: React.FC<FaceScannerModalProps> = ({
+  open,
+  mode,
+  isVi,
+  referenceDescriptor,
+  threshold = 0.52,
+  title,
+  onSuccess,
+  onClose,
+}) => {
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const streamRef = useRef<MediaStream | null>(null);
+  const runningRef = useRef(false);
+  const completedRef = useRef(false);
+  const onSuccessRef = useRef(onSuccess);
+  useEffect(() => {
+    onSuccessRef.current = onSuccess;
+  }, [onSuccess]);
+
+  const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading');
+  const [errorMsg, setErrorMsg] = useState<string>('');
+  const [faceDetected, setFaceDetected] = useState(false);
+  const [livenessProgress, setLivenessProgress] = useState(0);
+  const [livenessPassed, setLivenessPassed] = useState(false);
+  const [liveDistance, setLiveDistance] = useState<number | null>(null);
+  const [hintText, setHintText] = useState('');
+
+  useEffect(() => {
+    if (!open) return undefined;
+    runningRef.current = true;
+    completedRef.current = false;
+    setStatus('loading');
+    setErrorMsg('');
+    setFaceDetected(false);
+    setLivenessProgress(0);
+    setLivenessPassed(false);
+    setLiveDistance(null);
+    setHintText(isVi ? 'Đang tải mô hình AI khuôn mặt trên thiết bị...' : 'Loading on-device face AI models...');
+
+    const tracker = createLivenessTracker();
+    let timerId = 0;
+
+    const stopAll = () => {
+      runningRef.current = false;
+      if (timerId) window.clearTimeout(timerId);
+      if (streamRef.current) {
+        streamRef.current.getTracks().forEach((t) => t.stop());
+        streamRef.current = null;
+      }
+      if (videoRef.current) {
+        videoRef.current.srcObject = null;
+      }
+    };
+
+    const start = async () => {
+      if (!navigator.mediaDevices?.getUserMedia) {
+        setStatus('error');
+        setErrorMsg(
+          isVi
+            ? 'Trình duyệt không hỗ trợ truy cập Camera (cần HTTPS hoặc localhost).'
+            : 'Camera access is not supported in this browser (requires HTTPS or localhost).'
+        );
+        return;
+      }
+
+      try {
+        await loadFaceModels();
+        if (!runningRef.current) return;
+
+        setHintText(isVi ? 'Đang mở camera...' : 'Opening camera...');
+        const stream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 } },
+          audio: false,
+        });
+        if (!runningRef.current) {
+          stream.getTracks().forEach((t) => t.stop());
+          return;
+        }
+        streamRef.current = stream;
+        if (videoRef.current) {
+          videoRef.current.srcObject = stream;
+          await videoRef.current.play();
+        }
+        setStatus('ready');
+        setHintText(
+          isVi
+            ? 'Đưa khuôn mặt vào khung, sau đó chớp mắt hoặc quay nhẹ đầu.'
+            : 'Center your face, then blink or gently turn your head.'
+        );
+
+        const loop = async () => {
+          if (!runningRef.current || completedRef.current) return;
+          const video = videoRef.current;
+          const canvas = canvasRef.current;
+          if (video && video.readyState >= 2) {
+            try {
+              const frame = await analyzeVideoFrame(video, tracker);
+              if (!runningRef.current) return;
+
+              setFaceDetected(frame.detected);
+              setLivenessProgress(frame.livenessProgress);
+              setLivenessPassed(frame.livenessPassed);
+
+              // Draw overlay box
+              if (canvas) {
+                if (canvas.width !== video.videoWidth || canvas.height !== video.videoHeight) {
+                  canvas.width = video.videoWidth;
+                  canvas.height = video.videoHeight;
+                }
+                const ctx = canvas.getContext('2d');
+                if (ctx) {
+                  ctx.clearRect(0, 0, canvas.width, canvas.height);
+                  if (frame.box) {
+                    ctx.strokeStyle = frame.livenessPassed ? '#7dd3b0' : '#8ba3c5';
+                    ctx.lineWidth = 3;
+                    ctx.strokeRect(frame.box.x, frame.box.y, frame.box.width, frame.box.height);
+                  }
+                }
+              }
+
+              if (!frame.detected) {
+                setHintText(
+                  isVi
+                    ? 'Chưa thấy khuôn mặt — hãy nhìn thẳng vào camera ở nơi đủ sáng.'
+                    : 'No face detected — please face the camera in good lighting.'
+                );
+              } else if (!frame.livenessPassed) {
+                setHintText(
+                  isVi
+                    ? 'Kiểm tra người thật: hãy chớp mắt hoặc quay nhẹ đầu sang trái/phải.'
+                    : 'Liveness check: please blink or gently turn your head.'
+                );
+              } else if (frame.descriptor) {
+                if (mode === 'enroll') {
+                  completedRef.current = true;
+                  stopAll();
+                  onSuccessRef.current({ descriptor: frame.descriptor, livenessPassed: true });
+                  return;
+                }
+
+                if (mode === 'verify' && referenceDescriptor && referenceDescriptor.length === 128) {
+                  const dist = euclideanDistance(frame.descriptor, referenceDescriptor);
+                  setLiveDistance(dist);
+                  if (dist <= threshold) {
+                    completedRef.current = true;
+                    stopAll();
+                    onSuccessRef.current({
+                      descriptor: frame.descriptor,
+                      livenessPassed: true,
+                      distance: Number(dist.toFixed(4)),
+                    });
+                    return;
+                  } else {
+                    setHintText(
+                      isVi
+                        ? `Độ lệch khuôn mặt ${dist.toFixed(2)} (cần ≤ ${threshold}). Hãy nhìn thẳng hơn vào camera.`
+                        : `Face distance ${dist.toFixed(2)} (needs ≤ ${threshold}). Look directly at the camera.`
+                    );
+                  }
+                }
+              }
+            } catch {
+              // ignore transient frame errors
+            }
+          }
+          if (runningRef.current && !completedRef.current) {
+            timerId = window.setTimeout(loop, 180);
+          }
+        };
+
+        timerId = window.setTimeout(loop, 240);
+      } catch (err) {
+        if (!runningRef.current) return;
+        setStatus('error');
+        const msg = err instanceof Error ? err.message : '';
+        if (/Permission|NotAllowed/i.test(msg)) {
+          setErrorMsg(
+            isVi
+              ? 'Bạn đã từ chối quyền Camera. Hãy cấp quyền Camera trong thanh địa chỉ trình duyệt rồi thử lại.'
+              : 'Camera permission was denied. Please allow camera access in your browser settings and retry.'
+          );
+        } else if (/NotFound|DevicesNotFound/i.test(msg)) {
+          setErrorMsg(
+            isVi
+              ? 'Không tìm thấy thiết bị Camera trên máy này.'
+              : 'No camera device was found on this machine.'
+          );
+        } else {
+          setErrorMsg(
+            isVi
+              ? `Không thể khởi động Camera / AI khuôn mặt: ${msg || 'Lỗi không xác định'}`
+              : `Could not start Camera / Face AI: ${msg || 'Unknown error'}`
+          );
+        }
+      }
+    };
+
+    void start();
+
+    return () => {
+      stopAll();
+    };
+  }, [open, mode, isVi, referenceDescriptor, threshold]);
+
+  if (!open) return null;
+
+  return (
+    <div
+      className="fixed inset-0 z-[110] flex items-center justify-center p-4"
+      style={{ background: 'rgba(2, 18, 47, 0.78)', backdropFilter: 'blur(10px)' }}
+      role="dialog"
+      aria-modal="true"
+    >
+      <div
+        className="w-full max-w-lg rounded-2xl border p-5 shadow-2xl"
+        style={{
+          background: 'var(--bg-raised)',
+          borderColor: 'var(--line-strong)',
+          color: 'var(--fg)',
+        }}
+      >
+        <div className="flex items-center justify-between gap-3 mb-4">
+          <div>
+            <div className="font-mono text-[11px] uppercase tracking-widest" style={{ color: 'var(--fg-faint)' }}>
+              {mode === 'enroll'
+                ? isVi
+                  ? 'ĐĂNG KÝ MẪU 128-D · ON-DEVICE AI'
+                  : 'ENROLL 128-D TEMPLATE · ON-DEVICE AI'
+                : isVi
+                  ? 'XÁC THỰC KHUÔN MẶT 1:1 + LIVENESS'
+                  : '1:1 FACE VERIFICATION + LIVENESS'}
+            </div>
+            <h3 className="text-lg font-bold mt-0.5">
+              {title ||
+                (mode === 'enroll'
+                  ? isVi
+                    ? 'Quét khuôn mặt đăng ký'
+                    : 'Enroll Face Template'
+                  : isVi
+                    ? 'Xác thực khuôn mặt'
+                    : 'Verify Face')}
+            </h3>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="h-9 w-9 rounded-full border flex items-center justify-center cursor-pointer"
+            style={{ background: 'var(--bg-glass)', borderColor: 'var(--line)', color: 'var(--fg)' }}
+            aria-label={isVi ? 'Đóng' : 'Close'}
+          >
+            ✕
+          </button>
+        </div>
+
+        {status === 'error' ? (
+          <div
+            className="rounded-xl border p-4 text-sm space-y-3"
+            style={{ borderColor: 'var(--danger)', background: 'rgba(242, 139, 130, 0.08)' }}
+          >
+            <div className="font-semibold" style={{ color: 'var(--danger)' }}>
+              {isVi ? 'Không thể mở Camera' : 'Camera Unavailable'}
+            </div>
+            <p style={{ color: 'var(--fg-muted)' }}>{errorMsg}</p>
+            <div className="flex justify-end">
+              <button
+                type="button"
+                onClick={onClose}
+                className="px-4 py-2 rounded-full text-xs font-semibold border cursor-pointer"
+                style={{ background: 'var(--bg-high)', borderColor: 'var(--line-strong)', color: 'var(--fg)' }}
+              >
+                {isVi ? 'Đóng' : 'Close'}
+              </button>
+            </div>
+          </div>
+        ) : (
+          <div className="space-y-4">
+            <div
+              className="relative w-full aspect-[4/3] rounded-xl overflow-hidden border"
+              style={{ borderColor: 'var(--line-strong)', background: '#010b1f' }}
+            >
+              <video
+                ref={videoRef}
+                muted
+                playsInline
+                className="w-full h-full object-cover scale-x-[-1]"
+              />
+              <canvas
+                ref={canvasRef}
+                className="absolute inset-0 w-full h-full object-cover scale-x-[-1] pointer-events-none"
+              />
+              {status === 'loading' && (
+                <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-black/60 text-xs font-mono text-white">
+                  <div className="h-6 w-6 rounded-full border-2 border-white/30 border-t-white animate-spin" />
+                  <span>{hintText}</span>
+                </div>
+              )}
+              {status === 'ready' && (
+                <div className="absolute top-3 left-3 flex items-center gap-2">
+                  <span
+                    className="px-2.5 py-1 rounded-full text-[11px] font-mono font-semibold"
+                    style={{
+                      background: faceDetected ? 'rgba(125, 211, 176, 0.22)' : 'rgba(13, 32, 62, 0.78)',
+                      color: faceDetected ? '#7dd3b0' : '#f0ecdd',
+                      border: '1px solid rgba(255,255,255,0.16)',
+                    }}
+                  >
+                    {faceDetected
+                      ? isVi
+                        ? 'Đã thấy khuôn mặt'
+                        : 'Face detected'
+                      : isVi
+                        ? 'Đang tìm khuôn mặt...'
+                        : 'Searching face...'}
+                  </span>
+                  {liveDistance !== null && (
+                    <span
+                      className="px-2.5 py-1 rounded-full text-[11px] font-mono"
+                      style={{
+                        background: 'rgba(13, 32, 62, 0.8)',
+                        color: liveDistance <= threshold ? '#7dd3b0' : '#f0cf85',
+                        border: '1px solid rgba(255,255,255,0.16)',
+                      }}
+                    >
+                      Δ {liveDistance.toFixed(2)}
+                    </span>
+                  )}
+                </div>
+              )}
+            </div>
+
+            {/* Liveness progress bar */}
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between text-xs">
+                <span style={{ color: 'var(--fg-muted)' }}>
+                  {isVi ? 'Kiểm tra người thật (Liveness)' : 'Liveness Verification'}
+                </span>
+                <span className="font-mono font-semibold" style={{ color: livenessPassed ? 'var(--green)' : 'var(--accent)' }}>
+                  {livenessPassed ? (isVi ? 'Đã đạt ✓' : 'Passed ✓') : `${livenessProgress}%`}
+                </span>
+              </div>
+              <div className="h-2 w-full rounded-full overflow-hidden" style={{ background: 'var(--bg-sunken)' }}>
+                <div
+                  className="h-full transition-all duration-200 rounded-full"
+                  style={{
+                    width: `${livenessProgress}%`,
+                    background: livenessPassed ? 'var(--green)' : 'var(--accent)',
+                  }}
+                />
+              </div>
+              <p className="text-xs" style={{ color: 'var(--fg-faint)' }}>
+                {hintText}
+              </p>
+            </div>
+
+            <div className="flex items-center justify-between pt-1">
+              <span className="text-[11px]" style={{ color: 'var(--fg-faint)' }}>
+                {isVi
+                  ? '🔒 Xử lý 100% trên trình duyệt — không gửi ảnh lên máy chủ.'
+                  : '🔒 100% on-device AI — no raw photo leaves your browser.'}
+              </span>
+              <button
+                type="button"
+                onClick={onClose}
+                className="px-4 py-1.5 rounded-full text-xs font-semibold border cursor-pointer"
+                style={{ background: 'var(--bg-glass)', borderColor: 'var(--line-strong)', color: 'var(--fg)' }}
+              >
+                {isVi ? 'Hủy' : 'Cancel'}
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+};

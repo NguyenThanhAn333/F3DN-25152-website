@@ -33,6 +33,9 @@ const MiniNekoBot = lazy(() =>
 const FtcAiAssistant = lazy(() =>
   import('./features/ai/FtcAiAssistant').then((m) => ({ default: m.FtcAiAssistant }))
 );
+const AttendancePage = lazy(() =>
+  import('./pages/AttendancePage').then((m) => ({ default: m.AttendancePage }))
+);
 
 const AppShell: React.FC = () => {
   const { route, content, theme, navigate, pushToast, lang } = useAppStore();
@@ -80,6 +83,7 @@ const AppShell: React.FC = () => {
       faq: `${content.nav.faq} — FPT 3 Da Nang`,
       community: `${content.nav.community} — FPT 3 Da Nang`,
       games: `${content.nav.games} — FPT 3 Da Nang`,
+      attendance: `${content.nav.attendance} — FPT 3 Da Nang`,
       terms: `Điều khoản sử dụng — FPT 3 Da Nang`,
       privacy: `Chính sách bảo mật — FPT 3 Da Nang`,
       owner: `Quản trị Web (Owner) — FPT 3 Da Nang`,
@@ -147,6 +151,7 @@ const AppShell: React.FC = () => {
               {route === 'faq' && <FaqPage />}
               {route === 'community' && <CommunityPage />}
               {route === 'games' && <GamesPage />}
+              {route === 'attendance' && <AttendancePage />}
               {route === 'terms' && <LegalPage doc="terms" />}
               {route === 'privacy' && <LegalPage doc="privacy" />}
               {route === 'owner' && <OwnerDashboardPage />}

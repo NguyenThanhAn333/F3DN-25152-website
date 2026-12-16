@@ -186,8 +186,27 @@ export const AppNavbar: React.FC = () => {
           <TactileSearchBar />
         </div>
 
-        {/* Right Controls: Theme, Lang, Login */}
+        {/* Right Controls: Attendance shortcut, Theme, Lang, Login */}
         <div className="flex items-center gap-1.5 sm:gap-2 shrink-0 justify-self-end">
+          <button
+            type="button"
+            onClick={() => navigate('attendance')}
+            className="hidden sm:inline-flex h-9 items-center gap-1.5 px-3 rounded-full text-xs font-semibold border cursor-pointer transition hover:brightness-110"
+            style={{
+              background: route === 'attendance' ? 'var(--accent-fill)' : 'var(--bg-glass)',
+              borderColor: route === 'attendance' ? 'var(--accent)' : 'var(--line-strong)',
+              color: route === 'attendance' ? 'var(--on-accent)' : 'var(--fg)',
+            }}
+            aria-current={route === 'attendance' ? 'page' : undefined}
+          >
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M12 11a4 4 0 0 0-4 4v2" />
+              <path d="M16 17v-2a4 4 0 0 0-1-2.6" />
+              <path d="M8 7.5A6.5 6.5 0 0 1 18.5 12v5" />
+              <path d="M5.5 17v-5A6.5 6.5 0 0 1 12 5.5" />
+            </svg>
+            <span>{content.nav.attendance}</span>
+          </button>
           {/* Theme toggle — Lucian #219 circular ripple + spring icon */}
           <button
             type="button"
@@ -354,6 +373,24 @@ export const AppNavbar: React.FC = () => {
                     <span>{isVi ? 'Quản trị Web (Owner)' : 'Web Owner Panel'}</span>
                   </button>
                 )}
+
+                <button
+                  type="button"
+                  className="f3-u408-it"
+                  role="menuitem"
+                  tabIndex={-1}
+                  style={{ ['--i' as string]: 1 }}
+                  onClick={() => {
+                    closeAccount(true);
+                    navigate('attendance');
+                  }}
+                >
+                  <svg viewBox="0 0 18 18" aria-hidden="true">
+                    <circle cx="9" cy="9" r="6.5" />
+                    <path d="M9 5.5v3.8l2.5 1.5" />
+                  </svg>
+                  <span>{isVi ? 'Chấm công & Worklog' : 'Attendance & Worklog'}</span>
+                </button>
 
                 <button
                   ref={(el) => {

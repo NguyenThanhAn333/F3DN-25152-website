@@ -104,6 +104,15 @@ export const FullScreenMenuSheet: React.FC<FullScreenMenuSheetProps> = ({ onOpen
     },
     {
       num: '05',
+      label: isVi ? 'Chấm công & Worklog' : 'Attendance & Worklog',
+      desc: isVi
+        ? 'Vân tay Passkey + Khuôn mặt AI · Ban Tech & Non-Tech'
+        : 'Passkey + On-Device Face AI · Tech & Non-Tech',
+      targetRoute: 'attendance',
+      active: route === 'attendance',
+    },
+    {
+      num: '06',
       label: isVi ? 'Đấu trường F3Sim 1.0' : 'F3Sim 1.0 Arena',
       desc: isVi
         ? 'Mô phỏng robot & luyện tập chiến thuật'
@@ -113,7 +122,7 @@ export const FullScreenMenuSheet: React.FC<FullScreenMenuSheetProps> = ({ onOpen
       active: route === 'games',
     },
     {
-      num: '06',
+      num: '07',
       label: isVi ? 'FAQ & Liên hệ' : 'FAQ & Contact',
       desc: isVi
         ? 'Giải đáp thắc mắc & kết nối cùng đội tuyển'

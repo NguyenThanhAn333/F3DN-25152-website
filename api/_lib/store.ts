@@ -1,7 +1,14 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import type { ClientCommunityPost, DatabaseState, DbUser, SiteConfig, StoredCommunityPost } from './types.js';
+import type {
+  AttendanceState,
+  ClientCommunityPost,
+  DatabaseState,
+  DbUser,
+  SiteConfig,
+  StoredCommunityPost,
+} from './types.js';
 
 export const F3DN_OWNER_EMAILS = [
   'vunguyen4490@gmail.com',
@@ -22,6 +29,64 @@ const LOCAL_DB_PATH = IS_VERCEL
 
 export function getStorageMode(): 'kv' | 'file' {
   return KV_URL && KV_TOKEN ? 'kv' : 'file';
+}
+
+export const DEFAULT_KIOSK_PIN = '25152';
+
+export function hashAttendancePin(pin: string): string {
+  return crypto.createHash('sha256').update(`f3dn:att:pin:v1:${pin.trim()}`).digest('hex');
+}
+
+export function createDefaultAttendanceState(): AttendanceState {
+  return {
+    profilesByUserId: {},
+    sessions: [],
+    records: [],
+    config: {
+      kioskPinHash: hashAttendancePin(DEFAULT_KIOSK_PIN),
+      hasCustomKioskPin: false,
+      requireFaceApproval: false,
+      faceMatchThreshold: 0.52,
+      defaultGraceMinutes: 10,
+    },
+  };
+}
+
+export function normalizeAttendanceState(raw: Partial<AttendanceState> | null | undefined): AttendanceState {
+  const def = createDefaultAttendanceState();
+  if (!raw || typeof raw !== 'object') return def;
+  const rawCfg = raw.config && typeof raw.config === 'object' ? raw.config : undefined;
+  return {
+    profilesByUserId:
+      raw.profilesByUserId && typeof raw.profilesByUserId === 'object' && !Array.isArray(raw.profilesByUserId)
+        ? raw.profilesByUserId
+        : {},
+    sessions: Array.isArray(raw.sessions) ? raw.sessions : [],
+    records: Array.isArray(raw.records) ? raw.records : [],
+    config: {
+      kioskPinHash:
+        typeof rawCfg?.kioskPinHash === 'string' && rawCfg.kioskPinHash.length >= 32
+          ? rawCfg.kioskPinHash
+          : def.config.kioskPinHash,
+      kioskPinUpdatedAt: typeof rawCfg?.kioskPinUpdatedAt === 'string' ? rawCfg.kioskPinUpdatedAt : undefined,
+      hasCustomKioskPin: Boolean(rawCfg?.hasCustomKioskPin),
+      requireFaceApproval: typeof rawCfg?.requireFaceApproval === 'boolean' ? rawCfg.requireFaceApproval : false,
+      faceMatchThreshold:
+        typeof rawCfg?.faceMatchThreshold === 'number' &&
+        Number.isFinite(rawCfg.faceMatchThreshold) &&
+        rawCfg.faceMatchThreshold >= 0.3 &&
+        rawCfg.faceMatchThreshold <= 0.75
+          ? rawCfg.faceMatchThreshold
+          : 0.52,
+      defaultGraceMinutes:
+        typeof rawCfg?.defaultGraceMinutes === 'number' &&
+        Number.isFinite(rawCfg.defaultGraceMinutes) &&
+        rawCfg.defaultGraceMinutes >= 0 &&
+        rawCfg.defaultGraceMinutes <= 120
+          ? Math.round(rawCfg.defaultGraceMinutes)
+          : 10,
+    },
+  };
 }
 
 export function createDefaultSiteConfig(): SiteConfig {
@@ -170,6 +235,7 @@ backRight.setPower((rotY + rotX - rx) / denom);`,
     aiHistoryByActor: {},
     activityLog: [],
     siteConfig: createDefaultSiteConfig(),
+    attendance: createDefaultAttendanceState(),
   };
 }
 
@@ -248,6 +314,7 @@ function normalizeState(raw: Partial<DatabaseState> | null | undefined): Databas
     activityLog: Array.isArray(raw.activityLog) ? raw.activityLog : [],
     siteConfig: normalizeSiteConfig(raw.siteConfig),
     emailOtps: Array.isArray(raw.emailOtps) ? raw.emailOtps.filter((o) => o && o.expiresAt > Date.now()) : [],
+    attendance: normalizeAttendanceState(raw.attendance),
   };
   ensureRootAdminAccount(state);
   // Backfill immutable UIDs for any existing users who don't have one yet

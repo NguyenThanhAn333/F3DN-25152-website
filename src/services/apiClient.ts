@@ -12,6 +12,16 @@ import type {
 } from '../types';
 import type { GamesProgressState } from '../features/games/ftcDeckData';
 import type { AiChatMessage } from '../features/ai/types';
+import type {
+  AttendanceAdminOverviewResponse,
+  AttendanceBootstrapResponse,
+  AttendanceDepartment,
+  AttendancePublicProfile,
+  AttendanceRecordItem,
+  AttendanceSessionItem,
+  AttendanceWorkMode,
+  KioskMemberItem,
+} from '../types/attendance';
 
 const CLIENT_ID_KEY = 'f3dn_client_id_v1';
 
@@ -492,6 +502,185 @@ export const apiClient = {
     requestJson<{ ok: boolean; user: CommunityUser; followedHandles?: string[] }>('/api/auth/otp/login', {
       method: 'POST',
       body: JSON.stringify({ email, code }),
+    }),
+
+  // Attendance & Biometric Worklog
+  getAttendanceBootstrap: () =>
+    requestJson<AttendanceBootstrapResponse>('/api/attendance/bootstrap'),
+  updateAttendanceProfile: (payload: {
+    department: AttendanceDepartment;
+    subteam: string;
+    memberRole?: string;
+    personalPin?: string;
+  }) =>
+    requestJson<{ ok: boolean; profile: AttendancePublicProfile }>('/api/attendance/profile', {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    }),
+  enrollAttendanceFace: (descriptor: number[], livenessPassed: boolean) =>
+    requestJson<{ ok: boolean; profile: AttendancePublicProfile }>('/api/attendance/face/enroll', {
+      method: 'POST',
+      body: JSON.stringify({ descriptor, livenessPassed }),
+    }),
+  deleteAttendanceFace: () =>
+    requestJson<{ ok: boolean; profile: AttendancePublicProfile | null }>('/api/attendance/face', {
+      method: 'DELETE',
+    }),
+  getAttendancePasskeyOptions: (userId?: string, kioskToken?: string) =>
+    requestJson<{ options: unknown }>('/api/attendance/verify-passkey/options', {
+      method: 'POST',
+      headers: kioskToken ? { 'X-Kiosk-Token': kioskToken } : undefined,
+      body: JSON.stringify(userId ? { userId } : {}),
+    }),
+  verifyAttendancePasskey: (response: unknown) =>
+    requestJson<{
+      ok: boolean;
+      biometricToken: string;
+      verifiedUser: { id: string; username: string; displayName: string };
+    }>('/api/attendance/verify-passkey/verify', {
+      method: 'POST',
+      body: JSON.stringify({ response }),
+    }),
+  attendanceCheckIn: (
+    payload: {
+      verificationMode?: 'byod' | 'kiosk';
+      userId?: string;
+      department?: AttendanceDepartment;
+      subteam?: string;
+      workMode: AttendanceWorkMode;
+      sessionId?: string;
+      goal: string;
+      biometricToken?: string;
+      faceDescriptor?: number[];
+      livenessPassed?: boolean;
+      personalPin?: string;
+    },
+    kioskToken?: string
+  ) =>
+    requestJson<{ ok: boolean; record: AttendanceRecordItem }>('/api/attendance/check-in', {
+      method: 'POST',
+      headers: kioskToken ? { 'X-Kiosk-Token': kioskToken } : undefined,
+      body: JSON.stringify(payload),
+    }),
+  attendanceCheckOut: (
+    payload: {
+      verificationMode?: 'byod' | 'kiosk';
+      userId?: string;
+      worklog: string;
+      biometricToken?: string;
+      faceDescriptor?: number[];
+      livenessPassed?: boolean;
+      personalPin?: string;
+    },
+    kioskToken?: string
+  ) =>
+    requestJson<{ ok: boolean; record: AttendanceRecordItem }>('/api/attendance/check-out', {
+      method: 'POST',
+      headers: kioskToken ? { 'X-Kiosk-Token': kioskToken } : undefined,
+      body: JSON.stringify(payload),
+    }),
+  unlockAttendanceKiosk: (pin: string) =>
+    requestJson<{ ok: boolean; kioskToken: string; faceMatchThreshold: number }>(
+      '/api/attendance/kiosk/unlock',
+      {
+        method: 'POST',
+        body: JSON.stringify({ pin }),
+      }
+    ),
+  verifyAttendanceKioskPin: (pin: string) =>
+    requestJson<{ ok: boolean }>('/api/attendance/kiosk/verify-pin', {
+      method: 'POST',
+      body: JSON.stringify({ pin }),
+    }),
+  verifyAttendanceKioskMemberPin: (userId: string, personalPin: string, kioskToken?: string) =>
+    requestJson<{ ok: boolean }>('/api/attendance/kiosk/verify-member-pin', {
+      method: 'POST',
+      headers: kioskToken ? { 'X-Kiosk-Token': kioskToken } : undefined,
+      body: JSON.stringify({ userId, personalPin }),
+    }),
+  getAttendanceKioskRoster: (kioskToken?: string) =>
+    requestJson<{
+      members: KioskMemberItem[];
+      sessions: AttendanceSessionItem[];
+      faceMatchThreshold: number;
+    }>('/api/attendance/kiosk/roster', {
+      headers: kioskToken ? { 'X-Kiosk-Token': kioskToken } : undefined,
+    }),
+
+  // Attendance Admin
+  getAttendanceAdminOverview: (params?: { department?: string; from?: string; to?: string }) => {
+    const qs = new URLSearchParams();
+    if (params?.department) qs.set('department', params.department);
+    if (params?.from) qs.set('from', params.from);
+    if (params?.to) qs.set('to', params.to);
+    const suffix = qs.toString() ? `?${qs.toString()}` : '';
+    return requestJson<AttendanceAdminOverviewResponse>(`/api/attendance/admin/overview${suffix}`);
+  },
+  createAttendanceSession: (payload: {
+    title: string;
+    description?: string;
+    departmentScope: 'all' | AttendanceDepartment;
+    startTime: string;
+    endTime: string;
+    lateGraceMinutes: number;
+  }) =>
+    requestJson<{ ok: boolean; session: AttendanceSessionItem }>('/api/attendance/admin/sessions', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  deleteAttendanceSession: (id: string) =>
+    requestJson<{ ok: boolean }>(`/api/attendance/admin/sessions/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    }),
+  adminAdjustAttendanceRecord: (
+    id: string,
+    payload: {
+      checkInAt?: string;
+      checkOutAt?: string | null;
+      workMode?: AttendanceWorkMode;
+      punctuality?: 'on-time' | 'late' | 'free';
+      goal?: string;
+      worklog?: string;
+      editNote?: string;
+    }
+  ) =>
+    requestJson<{ ok: boolean; record: AttendanceRecordItem }>(
+      `/api/attendance/admin/records/${encodeURIComponent(id)}`,
+      {
+        method: 'PATCH',
+        body: JSON.stringify(payload),
+      }
+    ),
+  adminDeleteAttendanceRecord: (id: string) =>
+    requestJson<{ ok: boolean }>(`/api/attendance/admin/records/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    }),
+  adminReviewAttendanceFace: (userId: string, action: 'approve' | 'reject' | 'reset') =>
+    requestJson<{ ok: boolean; profile: AttendancePublicProfile }>(
+      `/api/attendance/admin/face/${encodeURIComponent(userId)}`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ action }),
+      }
+    ),
+  adminUpdateAttendanceConfig: (payload: {
+    newKioskPin?: string;
+    requireFaceApproval?: boolean;
+    faceMatchThreshold?: number;
+    defaultGraceMinutes?: number;
+  }) =>
+    requestJson<{
+      ok: boolean;
+      config: {
+        faceMatchThreshold: number;
+        requireFaceApproval: boolean;
+        defaultGraceMinutes: number;
+        hasCustomKioskPin: boolean;
+        kioskPinUpdatedAt?: string;
+      };
+    }>('/api/attendance/admin/config', {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
     }),
 };
 

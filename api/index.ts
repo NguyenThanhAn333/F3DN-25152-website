@@ -39,6 +39,7 @@ import {
   sanitizeString,
   sendJson,
 } from './_lib/http.js';
+import { handleAttendanceRoutes } from './_lib/attendance.js';
 import { moderateTextServer } from './_lib/moderation.js';
 import {
   createDefaultSiteConfig,
@@ -259,7 +260,7 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
   if (method === 'OPTIONS') {
     res.writeHead(204, {
       'Access-Control-Allow-Methods': 'GET, POST, PUT, PATCH, DELETE, OPTIONS',
-      'Access-Control-Allow-Headers': 'Content-Type, X-F3DN-Client, X-Admin-Key',
+      'Access-Control-Allow-Headers': 'Content-Type, X-F3DN-Client, X-Admin-Key, X-Kiosk-Token',
     });
     res.end();
     return;
@@ -2879,6 +2880,17 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
     } finally {
       clearTimeout(timer);
     }
+  }
+
+  // ---------------------------------------------------------------------------
+  // 11. Attendance & Biometric Worklog (/api/attendance/*)
+  // ---------------------------------------------------------------------------
+  if (path.startsWith('/api/attendance')) {
+    const handled = await handleAttendanceRoutes(req, res, path, method, {
+      isAdminIdentity,
+      pushActivity,
+    });
+    if (handled) return;
   }
 
   return sendJson(res, 404, { error: 'API endpoint not found' });

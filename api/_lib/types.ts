@@ -186,7 +186,7 @@ export interface StoredAiMessage {
 export interface ActivityEvent {
   id: string;
   actorId: string;
-  type: 'like' | 'unlike' | 'bookmark' | 'unbookmark' | 'repost' | 'unrepost' | 'reaction' | 'comment' | 'post' | 'follow' | 'unfollow' | 'chat' | 'owner' | 'security';
+  type: 'like' | 'unlike' | 'bookmark' | 'unbookmark' | 'repost' | 'unrepost' | 'reaction' | 'comment' | 'post' | 'follow' | 'unfollow' | 'chat' | 'owner' | 'security' | 'attendance';
   targetId?: string;
   summary: string;
   createdAt: string;
@@ -260,6 +260,88 @@ export interface EmailOtpRecord {
   createdAt: number;
 }
 
+export type AttendanceDepartment = 'tech' | 'non-tech';
+export type AttendanceWorkMode = 'lab' | 'online';
+export type AttendancePunctuality = 'on-time' | 'late' | 'free';
+export type AttendanceFaceStatus = 'none' | 'pending' | 'approved' | 'rejected';
+export type AttendanceAuthMethod = 'passkey' | 'face' | 'kiosk-face' | 'kiosk-pin' | 'account';
+
+export interface AttendanceMemberProfile {
+  userId: string;
+  department: AttendanceDepartment;
+  subteam: string;
+  memberRole?: string;
+  faceDescriptor?: number[];
+  faceStatus: AttendanceFaceStatus;
+  faceEnrolledAt?: string;
+  faceReviewedAt?: string;
+  faceReviewedBy?: string;
+  kioskPinHash?: string;
+  updatedAt: string;
+}
+
+export interface AttendanceSession {
+  id: string;
+  title: string;
+  description?: string;
+  departmentScope: 'all' | AttendanceDepartment;
+  startTime: string;
+  endTime: string;
+  lateGraceMinutes: number;
+  createdBy: string;
+  createdAt: string;
+  archived?: boolean;
+}
+
+export interface AttendanceEditEntry {
+  editedAt: string;
+  editedBy: string;
+  note: string;
+}
+
+export interface AttendanceRecord {
+  id: string;
+  userId: string;
+  username: string;
+  displayName: string;
+  department: AttendanceDepartment;
+  subteam: string;
+  workMode: AttendanceWorkMode;
+  sessionId?: string;
+  sessionTitle?: string;
+  punctuality: AttendancePunctuality;
+  lateMinutes?: number;
+  checkInAt: string;
+  checkOutAt?: string;
+  durationMinutes?: number;
+  goal: string;
+  worklog?: string;
+  authMethods: AttendanceAuthMethod[];
+  verificationMode: 'byod' | 'kiosk';
+  faceDistance?: number;
+  livenessPassed?: boolean;
+  status: 'active' | 'completed' | 'adjusted';
+  editHistory?: AttendanceEditEntry[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface AttendanceConfig {
+  kioskPinHash: string;
+  kioskPinUpdatedAt?: string;
+  hasCustomKioskPin?: boolean;
+  requireFaceApproval: boolean;
+  faceMatchThreshold: number;
+  defaultGraceMinutes: number;
+}
+
+export interface AttendanceState {
+  profilesByUserId: Record<string, AttendanceMemberProfile>;
+  sessions: AttendanceSession[];
+  records: AttendanceRecord[];
+  config: AttendanceConfig;
+}
+
 export interface DatabaseState {
   visitors: number;
   nextUidSeq?: number;
@@ -274,4 +356,5 @@ export interface DatabaseState {
   activityLog: ActivityEvent[];
   siteConfig?: SiteConfig;
   emailOtps?: EmailOtpRecord[];
+  attendance?: AttendanceState;
 }

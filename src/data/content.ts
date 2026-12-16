@@ -27,6 +27,7 @@ export const CONTENT: Record<Language, LocalizedContent> = {
       faq: 'Hỏi đáp',
       community: 'Cộng đồng',
       games: 'Trò chơi',
+      attendance: 'Chấm công',
       homeSubtitle: 'Chào mừng bạn đến với đội',
     },
     hero: {
@@ -307,6 +308,7 @@ export const CONTENT: Record<Language, LocalizedContent> = {
       faq: 'FAQ',
       community: 'Community',
       games: 'Games',
+      attendance: 'Attendance',
       homeSubtitle: 'Welcome to team',
     },
     hero: {

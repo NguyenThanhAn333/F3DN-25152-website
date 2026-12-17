@@ -1,0 +1,567 @@
+/* Lucian #063 Progressive 3-Step Setup Card — F3DN Attendance (Moonlight & Oxford Dark/Light) */
+
+.u063-card {
+  position: relative;
+  width: 100%;
+  max-width: 780px;
+  margin: 0 auto;
+  border-radius: 26px;
+  padding: 24px 24px 26px;
+  background: var(--bg-raised);
+  border: 1px solid var(--line-strong);
+  box-shadow: var(--shadow-2);
+  overflow: hidden;
+}
+
+.u063-card::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 120px;
+  background: radial-gradient(70% 100% at 50% 0%, var(--accent-soft), transparent 72%);
+  pointer-events: none;
+}
+
+html[data-theme='light'] .u063-card {
+  background: var(--bg-raised);
+  box-shadow: var(--shadow-2);
+}
+
+/* Header row */
+.u063-head {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.u063-kicker {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  padding: 4px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--line-strong);
+  background: var(--bg-sunken);
+  color: var(--accent);
+}
+
+.u063-kicker.is-done {
+  border-color: var(--green);
+  background: rgba(125, 211, 176, 0.14);
+  color: var(--green);
+}
+
+html[data-theme='light'] .u063-kicker.is-done {
+  background: rgba(22, 101, 52, 0.1);
+}
+
+.u063-kicker.is-warn {
+  border-color: var(--amber);
+  background: rgba(240, 207, 133, 0.12);
+  color: var(--amber);
+}
+
+html[data-theme='light'] .u063-kicker.is-warn {
+  background: rgba(146, 64, 14, 0.09);
+}
+
+.u063-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: currentColor;
+  flex-shrink: 0;
+}
+
+.u063-manage-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 7px 14px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 700;
+  background: var(--bg-sunken);
+  border: 1px solid var(--line-strong);
+  color: var(--fg);
+  cursor: pointer;
+  transition: background-color 0.18s ease, border-color 0.18s ease, transform 0.15s ease;
+}
+
+.u063-manage-btn:hover {
+  border-color: var(--accent);
+  background: var(--bg-high);
+}
+
+/* 3-Segment Progress Bar (.u063-bar) */
+.u063-bar {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  margin-bottom: 16px;
+}
+
+.u063-bar-seg {
+  position: relative;
+  display: flex;
+  align-items: center;
+  height: 18px;
+  background: transparent;
+  border: 0;
+  padding: 6px 0;
+  cursor: pointer;
+}
+
+.u063-bar-track {
+  position: relative;
+  width: 100%;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--line);
+  overflow: hidden;
+}
+
+.u063-bar-fill {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  transform-origin: left center;
+  transform: scaleX(0);
+  transition: transform 0.45s cubic-bezier(0.22, 1, 0.36, 1), background 0.3s ease;
+  background: linear-gradient(90deg, var(--accent-fill), var(--accent));
+}
+
+.u063-bar-seg.is-active .u063-bar-fill {
+  transform: scaleX(0.55);
+  background: linear-gradient(90deg, var(--accent-fill), var(--accent));
+}
+
+.u063-bar-seg.is-done .u063-bar-fill {
+  transform: scaleX(1);
+  background: linear-gradient(90deg, var(--accent), var(--green));
+}
+
+.u063-bar-seg.is-pending .u063-bar-fill {
+  transform: scaleX(0.75);
+  background: linear-gradient(90deg, var(--accent), var(--amber));
+}
+
+.u063-bar-seg.is-rejected .u063-bar-fill {
+  transform: scaleX(0.75);
+  background: linear-gradient(90deg, var(--amber), var(--danger));
+}
+
+/* Completed & Navigable Step Chips (.u063-chips) */
+.u063-chips {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 22px;
+}
+
+.u063-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 12px 6px 7px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  background: var(--bg-sunken);
+  border: 1px solid var(--line);
+  color: var(--fg-muted);
+  cursor: pointer;
+  transition:
+    border-color 0.2s ease,
+    background-color 0.2s ease,
+    color 0.2s ease,
+    transform 0.16s ease,
+    box-shadow 0.2s ease;
+}
+
+.u063-chip:hover {
+  border-color: var(--line-strong);
+  color: var(--fg);
+  transform: translateY(-1px);
+}
+
+.u063-chip.is-active {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--fg);
+  box-shadow: 0 0 0 1px var(--accent-soft);
+}
+
+.u063-chip.is-done {
+  border-color: rgba(125, 211, 176, 0.45);
+  color: var(--fg);
+}
+
+html[data-theme='light'] .u063-chip.is-done {
+  border-color: rgba(22, 101, 52, 0.35);
+}
+
+.u063-chip.is-rejected {
+  border-color: var(--danger);
+  color: var(--danger);
+}
+
+.u063-chip.is-pending {
+  border-color: var(--amber);
+  color: var(--amber);
+}
+
+.u063-chip-badge {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 800;
+  background: var(--bg-raised);
+  border: 1px solid var(--line-strong);
+  color: var(--fg-faint);
+  flex-shrink: 0;
+  transition: background-color 0.25s ease, color 0.25s ease, border-color 0.25s ease, transform 0.28s var(--ease-spring);
+}
+
+.u063-chip.is-active .u063-chip-badge {
+  background: var(--accent-fill);
+  border-color: var(--accent);
+  color: var(--on-accent);
+}
+
+.u063-chip.is-done .u063-chip-badge {
+  background: var(--green);
+  border-color: var(--green);
+  color: var(--fg-inverse);
+}
+
+.u063-chip.is-pending .u063-chip-badge {
+  background: var(--amber);
+  border-color: var(--amber);
+  color: var(--fg-inverse);
+}
+
+.u063-chip.is-rejected .u063-chip-badge {
+  background: var(--danger);
+  border-color: var(--danger);
+  color: var(--fg-inverse);
+}
+
+.u063-chip-sub {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  color: var(--fg-faint);
+}
+
+.u063-chip.is-done .u063-chip-sub {
+  color: var(--green);
+}
+
+/* Vertical Sliding Stage (.u063-stage & .u063-q) */
+.u063-stage {
+  position: relative;
+  z-index: 1;
+  min-height: 260px;
+}
+
+.u063-q {
+  transition:
+    opacity 0.34s cubic-bezier(0.22, 1, 0.36, 1),
+    transform 0.4s cubic-bezier(0.22, 1, 0.36, 1),
+    visibility 0s linear 0.34s;
+  will-change: transform, opacity;
+}
+
+.u063-q.is-active {
+  position: relative;
+  opacity: 1;
+  transform: translateY(0);
+  pointer-events: auto;
+  visibility: visible;
+  transition:
+    opacity 0.36s cubic-bezier(0.22, 1, 0.36, 1),
+    transform 0.42s cubic-bezier(0.22, 1, 0.36, 1),
+    visibility 0s linear 0s;
+}
+
+.u063-q.out {
+  position: absolute;
+  inset: 0 0 auto 0;
+  opacity: 0;
+  transform: translateY(-22px);
+  pointer-events: none;
+  visibility: hidden;
+  user-select: none;
+}
+
+.u063-q.wait {
+  position: absolute;
+  inset: 0 0 auto 0;
+  opacity: 0;
+  transform: translateY(22px);
+  pointer-events: none;
+  visibility: hidden;
+  user-select: none;
+}
+
+.u063-step-eyebrow {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--accent);
+}
+
+.u063-step-title {
+  margin-top: 4px;
+  font-size: 1.2rem;
+  font-weight: 800;
+  letter-spacing: -0.015em;
+  color: var(--fg);
+}
+
+.u063-step-desc {
+  margin-top: 4px;
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--fg-muted);
+}
+
+/* Primary Action Button (.u063-next) */
+.u063-next {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 12px 22px;
+  border-radius: 14px;
+  border: 0;
+  background: var(--accent-fill);
+  color: var(--on-accent);
+  font-size: 13.5px;
+  font-weight: 700;
+  cursor: pointer;
+  box-shadow: 0 10px 24px -12px rgba(2, 18, 47, 0.65);
+  transition:
+    transform 0.18s var(--ease-ux),
+    filter 0.18s ease,
+    background-color 0.2s ease,
+    box-shadow 0.2s ease;
+}
+
+.u063-next:hover:not(:disabled) {
+  filter: brightness(1.1);
+  transform: translateY(-1px);
+}
+
+.u063-next:active:not(:disabled) {
+  transform: translateY(0) scale(0.99);
+}
+
+.u063-next:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.u063-next.is-mint {
+  background: var(--green);
+  color: var(--fg-inverse);
+}
+
+.u063-secondary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding: 11px 16px;
+  border-radius: 14px;
+  border: 1px solid var(--line-strong);
+  background: var(--bg-sunken);
+  color: var(--fg);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: border-color 0.18s ease, background-color 0.18s ease;
+}
+
+.u063-secondary:hover:not(:disabled) {
+  border-color: var(--accent);
+  background: var(--bg-high);
+}
+
+.u063-secondary:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.u063-danger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 10px 14px;
+  border-radius: 14px;
+  border: 1px solid var(--danger);
+  background: transparent;
+  color: var(--danger);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.18s ease;
+}
+
+.u063-danger:hover:not(:disabled) {
+  background: rgba(242, 139, 130, 0.12);
+}
+
+/* Completion Stage (.u063-done) with stroke-dashoffset checkmark */
+.u063-done {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  padding: 18px 10px 8px;
+  gap: 14px;
+}
+
+.u063-done-ring {
+  width: 76px;
+  height: 76px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: rgba(125, 211, 176, 0.12);
+  box-shadow: 0 12px 32px -12px rgba(125, 211, 176, 0.45);
+}
+
+html[data-theme='light'] .u063-done-ring {
+  background: rgba(22, 101, 52, 0.1);
+  box-shadow: 0 12px 28px -12px rgba(22, 101, 52, 0.25);
+}
+
+.u063-done-svg {
+  width: 64px;
+  height: 64px;
+  overflow: visible;
+}
+
+.u063-done-circle {
+  fill: none;
+  stroke: var(--green);
+  stroke-width: 2.5;
+  stroke-linecap: round;
+  stroke-dasharray: 166;
+  stroke-dashoffset: 166;
+  animation: u063-draw-circle 0.65s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.u063-done-check {
+  fill: none;
+  stroke: var(--green);
+  stroke-width: 3;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-dasharray: 48;
+  stroke-dashoffset: 48;
+  animation: u063-draw-check 0.4s cubic-bezier(0.22, 1, 0.36, 1) 0.38s forwards;
+}
+
+@keyframes u063-draw-circle {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes u063-draw-check {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+/* Compact Top Readiness Strip (synced with Lucian #063 language) */
+.u063-strip {
+  border-radius: 20px;
+  padding: 14px 16px;
+  background: var(--bg-raised);
+  border: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.u063-strip-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.u063-strip-bars {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(28px, 46px));
+  gap: 5px;
+  align-items: center;
+}
+
+.u063-strip-seg {
+  height: 4px;
+  border-radius: 999px;
+  background: var(--line);
+  overflow: hidden;
+}
+
+.u063-strip-seg > span {
+  display: block;
+  height: 100%;
+  width: 100%;
+  border-radius: inherit;
+  transform-origin: left center;
+  transition: transform 0.38s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* Reduced motion support */
+@media (prefers-reduced-motion: reduce) {
+  .u063-bar-fill,
+  .u063-chip,
+  .u063-chip-badge,
+  .u063-q,
+  .u063-next,
+  .u063-secondary,
+  .u063-strip-seg > span {
+    transition: none !important;
+    animation: none !important;
+  }
+
+  .u063-done-circle,
+  .u063-done-check {
+    stroke-dashoffset: 0 !important;
+    animation: none !important;
+  }
+}
+
+@media (max-width: 640px) {
+  .u063-card {
+    padding: 18px 16px 20px;
+    border-radius: 22px;
+  }
+}

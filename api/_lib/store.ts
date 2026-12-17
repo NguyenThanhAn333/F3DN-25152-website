@@ -7,6 +7,8 @@ import type {
   ClientCommunityPost,
   DatabaseState,
   DbUser,
+  ReminderBotConfig,
+  ReminderDeliveryLog,
   SiteConfig,
   StoredCommunityPost,
   TeamManagementState,
@@ -248,12 +250,94 @@ export function normalizeAttendanceState(raw: Partial<AttendanceState> | null | 
   };
 }
 
+export function createDefaultReminderBotConfig(): ReminderBotConfig {
+  return {
+    enabled: false,
+    gmailEnabled: true,
+    zaloEnabled: false,
+    zaloMode: 'webhook',
+    zaloWebhookUrl: '',
+    zaloWebhookSecret: '',
+    zaloOaAccessToken: '',
+    zaloUserIdByMemberId: {},
+    daysBefore: 3,
+    sendHourVn: 7,
+    sendMinuteVn: 30,
+    includeTeamTasks: true,
+    includeSheetDeadlines: true,
+  };
+}
+
+export function normalizeReminderBotConfig(
+  raw: Partial<ReminderBotConfig> | null | undefined
+): ReminderBotConfig {
+  const def = createDefaultReminderBotConfig();
+  if (!raw || typeof raw !== 'object') return def;
+
+  const daysBefore =
+    typeof raw.daysBefore === 'number' && Number.isFinite(raw.daysBefore)
+      ? Math.max(1, Math.min(14, Math.round(raw.daysBefore)))
+      : def.daysBefore;
+  const sendHourVn =
+    typeof raw.sendHourVn === 'number' && Number.isFinite(raw.sendHourVn)
+      ? Math.max(0, Math.min(23, Math.round(raw.sendHourVn)))
+      : def.sendHourVn;
+  const sendMinuteVn =
+    typeof raw.sendMinuteVn === 'number' && Number.isFinite(raw.sendMinuteVn)
+      ? Math.max(0, Math.min(59, Math.round(raw.sendMinuteVn)))
+      : def.sendMinuteVn;
+
+  const zaloUserIdByMemberId: Record<string, string> = {};
+  if (
+    raw.zaloUserIdByMemberId &&
+    typeof raw.zaloUserIdByMemberId === 'object' &&
+    !Array.isArray(raw.zaloUserIdByMemberId)
+  ) {
+    for (const [k, v] of Object.entries(raw.zaloUserIdByMemberId)) {
+      if (typeof k === 'string' && typeof v === 'string') {
+        const cleanK = k.trim().slice(0, 80);
+        const cleanV = v.trim().slice(0, 120);
+        if (cleanK && cleanV) {
+          zaloUserIdByMemberId[cleanK] = cleanV;
+        }
+      }
+    }
+  }
+
+  return {
+    enabled: typeof raw.enabled === 'boolean' ? raw.enabled : def.enabled,
+    gmailEnabled: typeof raw.gmailEnabled === 'boolean' ? raw.gmailEnabled : def.gmailEnabled,
+    zaloEnabled: typeof raw.zaloEnabled === 'boolean' ? raw.zaloEnabled : def.zaloEnabled,
+    zaloMode: raw.zaloMode === 'oa' ? 'oa' : 'webhook',
+    zaloWebhookUrl: typeof raw.zaloWebhookUrl === 'string' ? raw.zaloWebhookUrl.trim().slice(0, 500) : '',
+    zaloWebhookSecret:
+      typeof raw.zaloWebhookSecret === 'string' ? raw.zaloWebhookSecret.trim().slice(0, 256) : '',
+    zaloOaAccessToken:
+      typeof raw.zaloOaAccessToken === 'string' ? raw.zaloOaAccessToken.trim().slice(0, 1024) : '',
+    zaloUserIdByMemberId,
+    daysBefore,
+    sendHourVn,
+    sendMinuteVn,
+    includeTeamTasks:
+      typeof raw.includeTeamTasks === 'boolean' ? raw.includeTeamTasks : def.includeTeamTasks,
+    includeSheetDeadlines:
+      typeof raw.includeSheetDeadlines === 'boolean'
+        ? raw.includeSheetDeadlines
+        : def.includeSheetDeadlines,
+    lastRunAt: typeof raw.lastRunAt === 'string' ? raw.lastRunAt : undefined,
+    lastAutoRunDateVn:
+      typeof raw.lastAutoRunDateVn === 'string' ? raw.lastAutoRunDateVn : undefined,
+  };
+}
+
 export function createDefaultTeamManagementState(): TeamManagementState {
   return {
     mentors: [],
     scheduleSlots: {},
     tasks: [],
     notifications: [],
+    reminderBot: createDefaultReminderBotConfig(),
+    reminderLogs: [],
   };
 }
 
@@ -338,11 +422,30 @@ export function normalizeTeamManagementState(
         .slice(0, 1000)
     : [];
 
+  const reminderBot = normalizeReminderBotConfig(raw.reminderBot);
+
+  const reminderLogs: ReminderDeliveryLog[] = Array.isArray(raw.reminderLogs)
+    ? raw.reminderLogs
+        .filter(
+          (l): l is ReminderDeliveryLog =>
+            Boolean(
+              l &&
+                typeof l === 'object' &&
+                typeof l.id === 'string' &&
+                typeof l.memberId === 'string' &&
+                (l.channel === 'gmail' || l.channel === 'zalo')
+            )
+        )
+        .slice(0, 300)
+    : [];
+
   return {
     mentors,
     scheduleSlots,
     tasks,
     notifications,
+    reminderBot,
+    reminderLogs,
   };
 }
 

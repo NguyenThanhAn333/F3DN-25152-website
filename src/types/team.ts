@@ -240,3 +240,151 @@ export function getParticipantDeptLabel(dept: TeamParticipantDepartment, isVi: b
   if (dept === 'non-tech') return isVi ? 'Non-Tech' : 'Non-Tech';
   return isVi ? 'Tech' : 'Tech';
 }
+
+export type ReminderZaloMode = 'webhook' | 'oa';
+export type ReminderChannel = 'gmail' | 'zalo';
+export type ReminderDeliveryStatus = 'sent' | 'failed' | 'skipped';
+
+export interface PublicReminderBotConfig {
+  enabled: boolean;
+  gmailEnabled: boolean;
+  zaloEnabled: boolean;
+  zaloMode: ReminderZaloMode;
+  zaloWebhookUrl: string;
+  hasZaloWebhookSecret: boolean;
+  zaloWebhookSecretPreview: string;
+  hasZaloOaToken: boolean;
+  zaloOaTokenPreview: string;
+  zaloUserIdByMemberId: Record<string, string>;
+  daysBefore: number;
+  sendHourVn: number;
+  sendMinuteVn: number;
+  includeTeamTasks: boolean;
+  includeSheetDeadlines: boolean;
+  lastRunAt?: string;
+  lastAutoRunDateVn?: string;
+}
+
+export interface ReminderBotMemberRow {
+  id: string;
+  displayName: string;
+  email: string;
+  className: string;
+  studentCode: string;
+  department: 'tech' | 'non-tech';
+  zaloUserId: string;
+}
+
+export interface ReminderDeliveryLog {
+  id: string;
+  dateKey: string;
+  memberId: string;
+  memberName: string;
+  memberEmail: string;
+  channel: ReminderChannel;
+  status: ReminderDeliveryStatus;
+  itemCount: number;
+  fingerprint: string;
+  provider?: string;
+  error?: string;
+  triggeredBy: 'cron' | 'manual' | 'scheduler';
+  sentAt: string;
+}
+
+export interface ReminderConfigResponse {
+  ok: boolean;
+  config: PublicReminderBotConfig;
+  mailConfigured: boolean;
+  cronConfigured: boolean;
+  members: ReminderBotMemberRow[];
+  logs: ReminderDeliveryLog[];
+}
+
+export interface ReminderDigestItem {
+  id: string;
+  source: 'team-task' | 'sheet-deadline';
+  category?: 'task' | 'photo-duty';
+  code?: string;
+  title: string;
+  dueDate: string;
+  dueDateDisplay: string;
+  daysLeft: number;
+  urgency: 'overdue' | 'today' | 'upcoming';
+  priority?: string;
+  statusLabel: string;
+  sourceTab?: string;
+  docUrl?: string;
+}
+
+export interface MemberReminderDigest {
+  member: {
+    id: string;
+    displayName: string;
+    email: string;
+    className: string;
+    studentCode: string;
+    department: 'tech' | 'non-tech';
+    zaloUserId: string;
+  };
+  dateKey: string;
+  fingerprint: string;
+  summary: {
+    total: number;
+    overdue: number;
+    today: number;
+    upcoming: number;
+  };
+  items: ReminderDigestItem[];
+  messageText: string;
+  alreadySentToday: {
+    gmail: boolean;
+    zalo: boolean;
+  };
+}
+
+export interface ReminderPreviewResponse {
+  ok: boolean;
+  dateKey: string;
+  daysBefore: number;
+  sheetSync: {
+    enabled: boolean;
+    ok: boolean;
+    fetchedAt?: string;
+    itemCount: number;
+    error?: string;
+    errorCode?: string;
+  };
+  mailConfigured: boolean;
+  summary: {
+    membersWithDeadlines: number;
+    totalItems: number;
+    overdue: number;
+    today: number;
+    upcoming: number;
+  };
+  digests: MemberReminderDigest[];
+}
+
+export interface ReminderSendResponse {
+  ok: boolean;
+  dateKey: string;
+  lastRunAt?: string;
+  skipped?: boolean;
+  reason?: string;
+  summary: {
+    targetedMembers: number;
+    sent: number;
+    failed: number;
+    skipped: number;
+  };
+  results: Array<{
+    memberId: string;
+    memberName: string;
+    channel: ReminderChannel;
+    status: ReminderDeliveryStatus;
+    itemCount: number;
+    provider?: string;
+    error?: string;
+  }>;
+  logs: ReminderDeliveryLog[];
+}

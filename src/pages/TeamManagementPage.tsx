@@ -11,6 +11,7 @@ import {
 } from '../types/team';
 import {
   TeamBellIllust,
+  TeamBotIllust,
   TeamHubIllust,
   TeamLockShieldIllust,
   TeamScheduleIllust,
@@ -19,8 +20,9 @@ import {
 import { WeeklySchedulePanel } from '../features/team/WeeklySchedulePanel';
 import { TeamTasksPanel } from '../features/team/TeamTasksPanel';
 import { MentorsAndRosterPanel } from '../features/team/MentorsAndRosterPanel';
+import { DeadlineBotPanel } from '../features/team/DeadlineBotPanel';
 
-type TeamTab = 'schedule' | 'tasks' | 'team';
+type TeamTab = 'schedule' | 'tasks' | 'team' | 'bot';
 
 function formatNotifTime(iso: string): string {
   const dt = new Date(iso);
@@ -499,6 +501,16 @@ export const TeamManagementPage: React.FC = () => {
               icon: <TeamHubIllust size={16} />,
               badge: 0,
             },
+            ...(data.me.canManage
+              ? [
+                  {
+                    id: 'bot' as TeamTab,
+                    label: isVi ? 'Bot Nhắc Deadline' : 'Deadline Bot',
+                    icon: <TeamBotIllust size={16} />,
+                    badge: 0,
+                  },
+                ]
+              : []),
           ] as Array<{ id: TeamTab; label: string; icon: React.ReactNode; badge: number }>
         ).map((t) => {
           const active = tab === t.id;
@@ -569,6 +581,14 @@ export const TeamManagementPage: React.FC = () => {
           roster={data.roster}
           mentors={data.mentors}
           onMentorsChanged={() => void loadBootstrap(selectedWeekStart || undefined, true)}
+          onToast={pushToast}
+        />
+      )}
+
+      {tab === 'bot' && data.me.canManage && (
+        <DeadlineBotPanel
+          isVi={isVi}
+          me={data.me}
           onToast={pushToast}
         />
       )}

@@ -2,11 +2,19 @@ import crypto from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { getSessionFromRequest } from './auth.js';
 import { readJsonBody, sanitizeString, sendJson } from './http.js';
+import { isMailConfigured } from './mailer.js';
+import {
+  buildMemberReminderDigests,
+  runDeadlineReminders,
+  sanitizeReminderConfigForClient,
+  validateExternalWebhookUrl,
+} from './reminderBot.js';
 import {
   createDefaultAllowedMembers,
   createDefaultAttendanceState,
   createDefaultTeamManagementState,
   mutateDb,
+  normalizeReminderBotConfig,
   readDb,
 } from './store.js';
 import type {
@@ -14,6 +22,7 @@ import type {
   AttendanceAllowedMember,
   DatabaseState,
   DbUser,
+  ReminderChannel,
   TeamDepartmentScope,
   TeamManagementState,
   TeamMemberRole,
@@ -584,6 +593,25 @@ function parseSlotId(slotId: string): { date: string; slotKey: TeamSlotKey } | n
   return { date, slotKey };
 }
 
+function verifyCronSecret(req: IncomingMessage): boolean {
+  const expected = (process.env.CRON_SECRET || '').trim();
+  if (!expected) return false;
+
+  const authHeader =
+    typeof req.headers.authorization === 'string' ? req.headers.authorization.trim() : '';
+  const bearerToken = authHeader.toLowerCase().startsWith('bearer ')
+    ? authHeader.slice(7).trim()
+    : '';
+  const headerToken =
+    typeof req.headers['x-cron-secret'] === 'string' ? req.headers['x-cron-secret'].trim() : '';
+  const candidate = bearerToken || headerToken;
+  if (!candidate) return false;
+
+  const a = crypto.createHash('sha256').update(expected).digest();
+  const b = crypto.createHash('sha256').update(candidate).digest();
+  return crypto.timingSafeEqual(a, b);
+}
+
 export async function handleTeamRoutes(
   req: IncomingMessage,
   res: ServerResponse,
@@ -592,6 +620,64 @@ export async function handleTeamRoutes(
   helpers: TeamHandlerHelpers
 ): Promise<boolean> {
   if (!path.startsWith('/api/team')) return false;
+
+  // ---------------------------------------------------------------------------
+  // 0. GET / POST /api/team/reminders/cron (CRON_SECRET or Admin/Owner session)
+  // ---------------------------------------------------------------------------
+  if (path === '/api/team/reminders/cron' && (method === 'GET' || method === 'POST')) {
+    const cronAuthorized = verifyCronSecret(req);
+    let adminAuthorized = false;
+    let isLoggedInNonAdmin = false;
+
+    if (!cronAuthorized) {
+      const cronSession = getSessionFromRequest(req);
+      if (cronSession) {
+        const dbForCron = await readDb();
+        const dbUserForCron = dbForCron.users.find((u) => u.id === cronSession.id);
+        const cronIdentity = resolveTeamIdentity(dbUserForCron, dbForCron, helpers);
+        if (cronIdentity?.canManageMentors) {
+          adminAuthorized = true;
+        } else if (cronIdentity) {
+          isLoggedInNonAdmin = true;
+        }
+      }
+    }
+
+    if (!cronAuthorized && !adminAuthorized) {
+      sendJson(
+        res,
+        isLoggedInNonAdmin ? 403 : 401,
+        {
+          error: isLoggedInNonAdmin
+            ? 'Chỉ Admin/Owner hoặc Cron Secret hợp lệ mới được chạy endpoint cron.'
+            : 'Thiếu xác thực Cron Secret hoặc phiên Admin/Owner hợp lệ.',
+          code: isLoggedInNonAdmin ? 'ADMIN_ONLY' : 'CRON_UNAUTHORIZED',
+        }
+      );
+      return true;
+    }
+
+    const cronUrl = new URL(req.url || path, 'http://localhost');
+    let force = cronUrl.searchParams.get('force') === '1';
+    if (method === 'POST') {
+      try {
+        const rawBody = await readJsonBody(req);
+        if (rawBody && typeof rawBody === 'object' && (rawBody as Record<string, unknown>).force === true) {
+          force = true;
+        }
+      } catch {
+        // empty body is valid for cron POST
+      }
+    }
+
+    const runResult = await runDeadlineReminders({
+      triggeredBy: 'cron',
+      force,
+      respectEnabledFlag: !force,
+    });
+    sendJson(res, 200, runResult);
+    return true;
+  }
 
   // Strict auth gate for ALL /api/team/* endpoints
   const session = getSessionFromRequest(req);
@@ -1750,6 +1836,224 @@ export async function handleTeamRoutes(
       return true;
     }
     sendJson(res, 200, { ok: true });
+    return true;
+  }
+
+  // ---------------------------------------------------------------------------
+  // 13. GET /api/team/reminders/config (Mentor / Admin / Owner)
+  // ---------------------------------------------------------------------------
+  if (path === '/api/team/reminders/config' && method === 'GET') {
+    if (!identity.canManage) {
+      sendJson(res, 403, { error: MANAGER_ONLY_ERROR, code: 'MANAGER_ONLY' });
+      return true;
+    }
+    const team = ensureTeamState(dbSnapshot);
+    const cfg = normalizeReminderBotConfig(team.reminderBot);
+    const allowedMembers = getAllowedMembers(dbSnapshot)
+      .filter((m) => m.enabled)
+      .map((m) => ({
+        id: m.id,
+        displayName: m.displayName,
+        email: m.email,
+        className: m.className,
+        studentCode: m.studentCode,
+        department: m.department,
+        zaloUserId: cfg.zaloUserIdByMemberId[m.id] || '',
+      }));
+
+    sendJson(res, 200, {
+      ok: true,
+      config: sanitizeReminderConfigForClient(cfg),
+      mailConfigured: isMailConfigured(),
+      cronConfigured: Boolean(process.env.CRON_SECRET?.trim()),
+      members: allowedMembers,
+      logs: Array.isArray(team.reminderLogs) ? team.reminderLogs.slice(0, 120) : [],
+    });
+    return true;
+  }
+
+  // ---------------------------------------------------------------------------
+  // 14. PUT /api/team/reminders/config (Mentor / Admin / Owner)
+  // ---------------------------------------------------------------------------
+  if (path === '/api/team/reminders/config' && method === 'PUT') {
+    if (!identity.canManage) {
+      sendJson(res, 403, { error: MANAGER_ONLY_ERROR, code: 'MANAGER_ONLY' });
+      return true;
+    }
+    const body = await parseJsonOrError(req, res);
+    if (!body) return true;
+
+    const rawWebhookUrl =
+      typeof body.zaloWebhookUrl === 'string' ? body.zaloWebhookUrl.trim() : undefined;
+    if (rawWebhookUrl) {
+      const check = await validateExternalWebhookUrl(rawWebhookUrl, { resolveDns: false });
+      if (!check.valid) {
+        sendJson(res, 400, {
+          error: check.error || 'Zalo Webhook URL không hợp lệ.',
+          code: 'INVALID_WEBHOOK_URL',
+        });
+        return true;
+      }
+    }
+
+    let updatedConfig = normalizeReminderBotConfig(undefined);
+    await mutateDb((db) => {
+      const team = ensureTeamState(db);
+      const current = normalizeReminderBotConfig(team.reminderBot);
+
+      if (typeof body.enabled === 'boolean') current.enabled = body.enabled;
+      if (typeof body.gmailEnabled === 'boolean') current.gmailEnabled = body.gmailEnabled;
+      if (typeof body.zaloEnabled === 'boolean') current.zaloEnabled = body.zaloEnabled;
+      if (body.zaloMode === 'webhook' || body.zaloMode === 'oa') {
+        current.zaloMode = body.zaloMode;
+      }
+      if (rawWebhookUrl !== undefined) {
+        current.zaloWebhookUrl = rawWebhookUrl.slice(0, 500);
+      }
+
+      if (body.clearZaloWebhookSecret === true) {
+        current.zaloWebhookSecret = '';
+      } else if (typeof body.zaloWebhookSecret === 'string' && body.zaloWebhookSecret.trim()) {
+        current.zaloWebhookSecret = body.zaloWebhookSecret.trim().slice(0, 256);
+      }
+
+      if (body.clearZaloOaToken === true) {
+        current.zaloOaAccessToken = '';
+      } else if (typeof body.zaloOaAccessToken === 'string' && body.zaloOaAccessToken.trim()) {
+        current.zaloOaAccessToken = body.zaloOaAccessToken.trim().slice(0, 1024);
+      }
+
+      if (typeof body.daysBefore === 'number' && Number.isFinite(body.daysBefore)) {
+        current.daysBefore = Math.max(1, Math.min(14, Math.round(body.daysBefore)));
+      }
+      if (typeof body.sendHourVn === 'number' && Number.isFinite(body.sendHourVn)) {
+        current.sendHourVn = Math.max(0, Math.min(23, Math.round(body.sendHourVn)));
+      }
+      if (typeof body.sendMinuteVn === 'number' && Number.isFinite(body.sendMinuteVn)) {
+        current.sendMinuteVn = Math.max(0, Math.min(59, Math.round(body.sendMinuteVn)));
+      }
+      if (typeof body.includeTeamTasks === 'boolean') {
+        current.includeTeamTasks = body.includeTeamTasks;
+      }
+      if (typeof body.includeSheetDeadlines === 'boolean') {
+        current.includeSheetDeadlines = body.includeSheetDeadlines;
+      }
+
+      if (
+        body.zaloUserIdByMemberId &&
+        typeof body.zaloUserIdByMemberId === 'object' &&
+        !Array.isArray(body.zaloUserIdByMemberId)
+      ) {
+        const nextMap: Record<string, string> = {};
+        for (const [k, v] of Object.entries(body.zaloUserIdByMemberId as Record<string, unknown>)) {
+          if (typeof k === 'string' && typeof v === 'string') {
+            const cleanK = k.trim().slice(0, 80);
+            const cleanV = v.trim().slice(0, 120);
+            if (cleanK && cleanV) nextMap[cleanK] = cleanV;
+          }
+        }
+        current.zaloUserIdByMemberId = nextMap;
+      }
+
+      team.reminderBot = current;
+      updatedConfig = current;
+      helpers.pushActivity(
+        db,
+        identity.user.id,
+        'team',
+        'Cập nhật cấu hình F3DN Deadline Reminder Bot'
+      );
+    });
+
+    sendJson(res, 200, {
+      ok: true,
+      config: sanitizeReminderConfigForClient(updatedConfig),
+    });
+    return true;
+  }
+
+  // ---------------------------------------------------------------------------
+  // 15. GET /api/team/reminders/preview?forceSheet=1 (Mentor / Admin / Owner)
+  // ---------------------------------------------------------------------------
+  if (path === '/api/team/reminders/preview' && method === 'GET') {
+    if (!identity.canManage) {
+      sendJson(res, 403, { error: MANAGER_ONLY_ERROR, code: 'MANAGER_ONLY' });
+      return true;
+    }
+    const team = ensureTeamState(dbSnapshot);
+    const cfg = normalizeReminderBotConfig(team.reminderBot);
+    const forceSheetSync = url.searchParams.get('forceSheet') === '1';
+    const preview = await buildMemberReminderDigests(dbSnapshot, cfg, { forceSheetSync });
+    sendJson(res, 200, { ok: true, ...preview });
+    return true;
+  }
+
+  // ---------------------------------------------------------------------------
+  // 16. POST /api/team/reminders/send (Mentor / Admin / Owner)
+  // ---------------------------------------------------------------------------
+  if (path === '/api/team/reminders/send' && method === 'POST') {
+    if (!identity.canManage) {
+      sendJson(res, 403, { error: MANAGER_ONLY_ERROR, code: 'MANAGER_ONLY' });
+      return true;
+    }
+    const body = await parseJsonOrError(req, res);
+    if (!body) return true;
+
+    let channels: ReminderChannel[] | undefined;
+    if (body.channels !== undefined) {
+      if (!Array.isArray(body.channels)) {
+        sendJson(res, 400, {
+          error: 'Trường channels phải là mảng gồm gmail và/hoặc zalo.',
+          code: 'INVALID_CHANNELS',
+        });
+        return true;
+      }
+      const filtered = body.channels.filter(
+        (c): c is ReminderChannel => c === 'gmail' || c === 'zalo'
+      );
+      if (filtered.length === 0) {
+        sendJson(res, 400, {
+          error: 'Vui lòng chọn ít nhất một kênh gửi hợp lệ (gmail hoặc zalo).',
+          code: 'INVALID_CHANNELS',
+        });
+        return true;
+      }
+      channels = Array.from(new Set(filtered));
+    }
+    const memberId =
+      typeof body.memberId === 'string' && body.memberId.trim()
+        ? body.memberId.trim().slice(0, 80)
+        : undefined;
+    const force = body.force === true;
+    const forceSheetSync = body.forceSheet === true;
+
+    const runRes = await runDeadlineReminders({
+      channels,
+      memberId,
+      force,
+      forceSheetSync,
+      triggeredBy: 'manual',
+      respectEnabledFlag: false,
+    });
+
+    await mutateDb((db) => {
+      helpers.pushActivity(
+        db,
+        identity.user.id,
+        'team',
+        `Chạy Bot nhắc deadline (${runRes.summary.sent} thành công, ${runRes.summary.failed} lỗi, ${runRes.summary.skipped} bỏ qua)`
+      );
+    });
+
+    const latestDb = await readDb();
+    const latestLogs = Array.isArray(latestDb.teamManagement?.reminderLogs)
+      ? latestDb.teamManagement.reminderLogs.slice(0, 120)
+      : [];
+
+    sendJson(res, 200, {
+      ...runRes,
+      logs: latestLogs,
+    });
     return true;
   }
 

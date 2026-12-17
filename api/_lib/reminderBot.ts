@@ -1,0 +1,1226 @@
+import crypto from 'node:crypto';
+import dns from 'node:dns/promises';
+import net from 'node:net';
+import { fetchAttendanceDeadlines, normalizeViText } from './deadlines.js';
+import { isMailConfigured, sendCustomEmail } from './mailer.js';
+import {
+  createDefaultAllowedMembers,
+  createDefaultAttendanceState,
+  createDefaultReminderBotConfig,
+  createDefaultTeamManagementState,
+  mutateDb,
+  normalizeReminderBotConfig,
+  readDb,
+} from './store.js';
+import type {
+  AttendanceAllowedMember,
+  AttendanceDepartment,
+  DatabaseState,
+  DbUser,
+  ReminderBotConfig,
+  ReminderChannel,
+  ReminderDeliveryLog,
+  ReminderDeliveryStatus,
+  TeamTask,
+} from './types.js';
+
+export interface ReminderDigestItem {
+  id: string;
+  source: 'team-task' | 'sheet-deadline';
+  category?: 'task' | 'photo-duty';
+  code?: string;
+  title: string;
+  dueDate: string; // YYYY-MM-DD
+  dueDateDisplay: string; // DD/MM/YYYY
+  daysLeft: number;
+  urgency: 'overdue' | 'today' | 'upcoming';
+  priority?: string;
+  statusLabel: string;
+  sourceTab?: string;
+  docUrl?: string;
+}
+
+export interface MemberReminderDigest {
+  member: {
+    id: string;
+    displayName: string;
+    email: string;
+    className: string;
+    studentCode: string;
+    department: AttendanceDepartment;
+    zaloUserId: string;
+  };
+  dateKey: string;
+  fingerprint: string;
+  summary: {
+    total: number;
+    overdue: number;
+    today: number;
+    upcoming: number;
+  };
+  items: ReminderDigestItem[];
+  messageText: string;
+  alreadySentToday: {
+    gmail: boolean;
+    zalo: boolean;
+  };
+}
+
+export interface PublicReminderBotConfig {
+  enabled: boolean;
+  gmailEnabled: boolean;
+  zaloEnabled: boolean;
+  zaloMode: 'webhook' | 'oa';
+  zaloWebhookUrl: string;
+  hasZaloWebhookSecret: boolean;
+  zaloWebhookSecretPreview: string;
+  hasZaloOaToken: boolean;
+  zaloOaTokenPreview: string;
+  zaloUserIdByMemberId: Record<string, string>;
+  daysBefore: number;
+  sendHourVn: number;
+  sendMinuteVn: number;
+  includeTeamTasks: boolean;
+  includeSheetDeadlines: boolean;
+  lastRunAt?: string;
+  lastAutoRunDateVn?: string;
+}
+
+export interface SheetSyncMeta {
+  enabled: boolean;
+  ok: boolean;
+  fetchedAt?: string;
+  itemCount: number;
+  error?: string;
+  errorCode?: string;
+}
+
+export interface ReminderPreviewResult {
+  dateKey: string;
+  daysBefore: number;
+  sheetSync: SheetSyncMeta;
+  mailConfigured: boolean;
+  summary: {
+    membersWithDeadlines: number;
+    totalItems: number;
+    overdue: number;
+    today: number;
+    upcoming: number;
+  };
+  digests: MemberReminderDigest[];
+}
+
+export interface ReminderSendEntryResult {
+  memberId: string;
+  memberName: string;
+  channel: ReminderChannel;
+  status: ReminderDeliveryStatus;
+  itemCount: number;
+  provider?: string;
+  error?: string;
+}
+
+export interface ReminderRunResult {
+  ok: boolean;
+  dateKey: string;
+  lastRunAt?: string;
+  skipped?: boolean;
+  reason?: string;
+  sheetSync: SheetSyncMeta;
+  summary: {
+    targetedMembers: number;
+    sent: number;
+    failed: number;
+    skipped: number;
+  };
+  results: ReminderSendEntryResult[];
+}
+
+const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+const OUTBOUND_TIMEOUT_MS = 12_000;
+const MAX_REMINDER_LOGS = 300;
+
+export function getNowVnParts(nowMs = Date.now()): {
+  dateKey: string;
+  displayDate: string;
+  hour: number;
+  minute: number;
+} {
+  const vn = new Date(nowMs + 7 * 60 * 60 * 1000);
+  const y = vn.getUTCFullYear();
+  const m = String(vn.getUTCMonth() + 1).padStart(2, '0');
+  const d = String(vn.getUTCDate()).padStart(2, '0');
+  return {
+    dateKey: `${y}-${m}-${d}`,
+    displayDate: `${d}/${m}/${y}`,
+    hour: vn.getUTCHours(),
+    minute: vn.getUTCMinutes(),
+  };
+}
+
+export function diffDaysIso(dueIso: string, todayIso: string): number | null {
+  if (!ISO_DATE_RE.test(dueIso) || !ISO_DATE_RE.test(todayIso)) return null;
+  const dueMs = Date.parse(`${dueIso}T00:00:00Z`);
+  const todayMs = Date.parse(`${todayIso}T00:00:00Z`);
+  if (!Number.isFinite(dueMs) || !Number.isFinite(todayMs)) return null;
+  return Math.round((dueMs - todayMs) / 86_400_000);
+}
+
+function formatIsoToDmy(iso: string): string {
+  if (!ISO_DATE_RE.test(iso)) return iso;
+  const [y, m, d] = iso.split('-');
+  return `${d}/${m}/${y}`;
+}
+
+function maskSecret(secret: string): string {
+  const trimmed = (secret || '').trim();
+  if (!trimmed) return '';
+  if (trimmed.length <= 6) return '••••••';
+  return `••••${trimmed.slice(-4)}`;
+}
+
+export function sanitizeReminderConfigForClient(cfg: ReminderBotConfig): PublicReminderBotConfig {
+  const normalized = normalizeReminderBotConfig(cfg);
+  return {
+    enabled: normalized.enabled,
+    gmailEnabled: normalized.gmailEnabled,
+    zaloEnabled: normalized.zaloEnabled,
+    zaloMode: normalized.zaloMode,
+    zaloWebhookUrl: normalized.zaloWebhookUrl,
+    hasZaloWebhookSecret: Boolean(normalized.zaloWebhookSecret),
+    zaloWebhookSecretPreview: maskSecret(normalized.zaloWebhookSecret),
+    hasZaloOaToken: Boolean(normalized.zaloOaAccessToken),
+    zaloOaTokenPreview: maskSecret(normalized.zaloOaAccessToken),
+    zaloUserIdByMemberId: { ...normalized.zaloUserIdByMemberId },
+    daysBefore: normalized.daysBefore,
+    sendHourVn: normalized.sendHourVn,
+    sendMinuteVn: normalized.sendMinuteVn,
+    includeTeamTasks: normalized.includeTeamTasks,
+    includeSheetDeadlines: normalized.includeSheetDeadlines,
+    lastRunAt: normalized.lastRunAt,
+    lastAutoRunDateVn: normalized.lastAutoRunDateVn,
+  };
+}
+
+function isPrivateIpv4(ip: string): boolean {
+  const parts = ip.split('.').map(Number);
+  if (parts.length !== 4 || parts.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) {
+    return true;
+  }
+  const [a, b] = parts;
+  if (a === 0 || a === 10 || a === 127) return true;
+  if (a === 169 && b === 254) return true;
+  if (a === 172 && b >= 16 && b <= 31) return true;
+  if (a === 192 && b === 168) return true;
+  if (a === 100 && b >= 64 && b <= 127) return true; // CGNAT
+  if (a >= 224) return true; // multicast / reserved
+  return false;
+}
+
+function isPrivateIp(ip: string): boolean {
+  const cleaned = ip.trim().toLowerCase();
+  if (!cleaned) return true;
+  if (net.isIPv4(cleaned)) return isPrivateIpv4(cleaned);
+  if (net.isIPv6(cleaned)) {
+    if (cleaned === '::1' || cleaned === '::') return true;
+    if (cleaned.startsWith('fc') || cleaned.startsWith('fd')) return true; // ULA fc00::/7
+    if (
+      cleaned.startsWith('fe8') ||
+      cleaned.startsWith('fe9') ||
+      cleaned.startsWith('fea') ||
+      cleaned.startsWith('feb')
+    ) {
+      return true; // link-local fe80::/10
+    }
+    if (cleaned.startsWith('ff')) return true; // multicast ff00::/8
+    if (cleaned.startsWith('64:ff9b:')) return true; // NAT64 well-known prefix
+    if (cleaned.startsWith('100::')) return true; // discard-only prefix
+    const v4MappedDotted = cleaned.match(/^(?:::ffff:|(?:0:){5}ffff:)(\d+\.\d+\.\d+\.\d+)$/);
+    if (v4MappedDotted) return isPrivateIpv4(v4MappedDotted[1]);
+    // WHATWG URL normalizes ::ffff:127.0.0.1 -> ::ffff:7f00:1
+    const v4MappedHex = cleaned.match(/^(?:::ffff:|(?:0:){5}ffff:)([0-9a-f]{1,4}):([0-9a-f]{1,4})$/);
+    if (v4MappedHex) {
+      const hi = parseInt(v4MappedHex[1], 16);
+      const lo = parseInt(v4MappedHex[2], 16);
+      const ipv4 = `${(hi >> 8) & 0xff}.${hi & 0xff}.${(lo >> 8) & 0xff}.${lo & 0xff}`;
+      return isPrivateIpv4(ipv4);
+    }
+    return false;
+  }
+  return true;
+}
+
+export async function validateExternalWebhookUrl(
+  rawUrl: string,
+  opts?: { resolveDns?: boolean }
+): Promise<{ valid: boolean; normalizedUrl?: string; error?: string }> {
+  const trimmed = (rawUrl || '').trim();
+  if (!trimmed) {
+    return { valid: false, error: 'Chưa cấu hình Zalo Webhook URL.' };
+  }
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    return { valid: false, error: 'Zalo Webhook URL không hợp lệ.' };
+  }
+
+  const allowLoopbackForTest = process.env.F3DN_TEST_ALLOW_LOOPBACK_WEBHOOK === '1';
+
+  if (parsed.protocol !== 'https:' && !(allowLoopbackForTest && parsed.protocol === 'http:')) {
+    return { valid: false, error: 'Zalo Webhook URL bắt buộc dùng giao thức HTTPS.' };
+  }
+  if (parsed.username || parsed.password) {
+    return { valid: false, error: 'Webhook URL không được chứa thông tin đăng nhập (user:pass).' };
+  }
+
+  const host = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, '');
+  if (!host) {
+    return { valid: false, error: 'Webhook URL thiếu tên miền.' };
+  }
+
+  if (!allowLoopbackForTest) {
+    if (
+      host === 'localhost' ||
+      host.endsWith('.localhost') ||
+      host.endsWith('.local') ||
+      host.endsWith('.internal') ||
+      host.endsWith('.arpa')
+    ) {
+      return { valid: false, error: 'Không cho phép gọi Webhook tới địa chỉ nội bộ hoặc localhost.' };
+    }
+
+    if (net.isIP(host)) {
+      if (isPrivateIp(host)) {
+        return { valid: false, error: 'Không cho phép gọi Webhook tới IP nội bộ (SSRF protection).' };
+      }
+    } else if (opts?.resolveDns) {
+      try {
+        const records = await dns.lookup(host, { all: true });
+        if (!records.length) {
+          return { valid: false, error: 'Không phân giải được DNS của Webhook URL.' };
+        }
+        for (const rec of records) {
+          if (isPrivateIp(rec.address)) {
+            return { valid: false, error: 'Tên miền Webhook trỏ tới IP nội bộ (SSRF protection).' };
+          }
+        }
+      } catch {
+        return { valid: false, error: 'Không thể phân giải DNS cho Webhook URL.' };
+      }
+    }
+  }
+
+  return { valid: true, normalizedUrl: parsed.toString() };
+}
+
+/**
+ * Matches a Google Sheet assignee string against an F3DN team member using
+ * Vietnamese word-boundary matching so "An" does NOT match "Lê Bá Thiện Nhân".
+ */
+export function matchesSheetAssignee(assignee: string, member: AttendanceAllowedMember): boolean {
+  const normAssignee = normalizeViText(assignee);
+  const normMemberName = normalizeViText(member.displayName);
+  if (!normAssignee || !normMemberName) return false;
+
+  if (
+    normAssignee.includes('toan doi') ||
+    normAssignee === 'all' ||
+    normAssignee.includes('ca doi')
+  ) {
+    return true;
+  }
+
+  if (normAssignee === normMemberName) return true;
+
+  const memberEmail = (member.email || '').trim().toLowerCase();
+  const memberCode = (member.studentCode || '').trim().toLowerCase();
+  const memberTokens = normMemberName.split(' ').filter(Boolean);
+
+  const rawParts = normAssignee
+    .split(/[,;/&+\n]+/)
+    .map((p) => p.trim())
+    .filter(Boolean);
+
+  const paddedMe = ` ${normMemberName} `;
+  return rawParts.some((rawPart) => {
+    const trimmedRaw = rawPart.replace(/^[^a-z0-9]+|[^a-z0-9]+$/g, '').trim();
+    if (!trimmedRaw) return false;
+    if (trimmedRaw === normMemberName) return true;
+    if (memberEmail && trimmedRaw === memberEmail) return true;
+    if (memberCode && trimmedRaw === memberCode) return true;
+
+    // Strip parenthetical annotations such as "An (Tech)" or "Nguyễn Thành An (10A1)"
+    const cleanPart = rawPart
+      .replace(/\([^)]*\)/g, ' ')
+      .replace(/^[^a-z0-9]+|[^a-z0-9]+$/g, '')
+      .replace(/\s+/g, ' ')
+      .trim();
+    if (cleanPart.length < 2) return false;
+    if (cleanPart === normMemberName) return true;
+
+    // Full member name contained as whole words (e.g. "Leader Nguyễn Thành An")
+    if (` ${cleanPart} `.includes(paddedMe)) return true;
+
+    // Suffix match on word boundary: matches given name ("An") or middle+given ("Thành An"),
+    // while preventing middle-name ("Thành" -> "Nguyễn Thành An") or surname ("Nguyễn") collisions.
+    if (normMemberName.endsWith(` ${cleanPart}`)) return true;
+
+    // Surname + given name shorthand (e.g. "Nguyễn An" -> "Nguyễn Thành An")
+    const partTokens = cleanPart.split(' ').filter(Boolean);
+    if (
+      partTokens.length === 2 &&
+      memberTokens.length >= 2 &&
+      partTokens[0] === memberTokens[0] &&
+      partTokens[1] === memberTokens[memberTokens.length - 1]
+    ) {
+      return true;
+    }
+
+    return false;
+  });
+}
+
+function matchesTeamTaskAssignee(
+  task: TeamTask,
+  member: AttendanceAllowedMember,
+  matchedUser?: DbUser
+): boolean {
+  if (!Array.isArray(task.assignees) || task.assignees.length === 0) return false;
+  const memberEmail = member.email.trim().toLowerCase();
+  const normMemberName = normalizeViText(member.displayName);
+
+  return task.assignees.some((a) => {
+    if (!a) return false;
+    if (a.memberKey === member.id) return true;
+    if (matchedUser && a.userId && a.userId === matchedUser.id) return true;
+    if (matchedUser && a.memberKey === `user_${matchedUser.id}`) return true;
+    if (a.memberKey.trim().toLowerCase() === memberEmail) return true;
+    if (a.displayName && normalizeViText(a.displayName) === normMemberName) return true;
+    return false;
+  });
+}
+
+function teamTaskStatusLabel(status: TeamTask['status']): string {
+  switch (status) {
+    case 'todo':
+      return 'Chưa bắt đầu';
+    case 'in_progress':
+      return 'Đang làm';
+    case 'review_requested':
+      return 'Chờ Mentor duyệt';
+    case 'changes_requested':
+      return 'Cần chỉnh sửa';
+    case 'completed':
+      return 'Hoàn thành';
+    default:
+      return status;
+  }
+}
+
+function getSiteBaseUrl(): string {
+  return (process.env.PUBLIC_SITE_URL || 'https://25152.vn').replace(/\/+$/, '');
+}
+
+function computeDigestFingerprint(items: ReminderDigestItem[]): string {
+  const raw = items
+    .map((i) => `${i.source}:${i.id}:${i.dueDate}`)
+    .sort()
+    .join('|');
+  return crypto.createHash('sha256').update(raw).digest('hex').slice(0, 16);
+}
+
+function formatDaysLeftVi(daysLeft: number): string {
+  if (daysLeft < 0) return `Quá hạn ${Math.abs(daysLeft)} ngày`;
+  if (daysLeft === 0) return 'Hạn HÔM NAY';
+  if (daysLeft === 1) return 'Còn 1 ngày';
+  return `Còn ${daysLeft} ngày`;
+}
+
+export function buildZaloMessageText(
+  member: MemberReminderDigest['member'],
+  items: ReminderDigestItem[],
+  summary: MemberReminderDigest['summary'],
+  displayDate: string
+): string {
+  const siteBase = getSiteBaseUrl();
+  const overdue = items.filter((i) => i.urgency === 'overdue');
+  const today = items.filter((i) => i.urgency === 'today');
+  const upcoming = items.filter((i) => i.urgency === 'upcoming');
+
+  const lines: string[] = [
+    `[F3DN #25152] Nhắc deadline ngày ${displayDate}`,
+    `Chào ${member.displayName}${member.className ? ` (${member.className})` : ''},`,
+    `Bạn có ${summary.total} nhiệm vụ cần chú ý (${summary.overdue} quá hạn · ${summary.today} hôm nay · ${summary.upcoming} sắp đến hạn):`,
+  ];
+
+  const appendGroup = (header: string, list: ReminderDigestItem[]) => {
+    if (list.length === 0) return;
+    lines.push('', header);
+    for (const item of list) {
+      const tag = item.source === 'team-task' ? '[Team]' : `[Sheet${item.code ? ` ${item.code}` : ''}]`;
+      lines.push(
+        `• ${tag} ${item.title} — Hạn ${item.dueDateDisplay} (${formatDaysLeftVi(item.daysLeft)})`
+      );
+    }
+  };
+
+  appendGroup('🔴 QUÁ HẠN:', overdue);
+  appendGroup('🟠 HẠN HÔM NAY:', today);
+  appendGroup('🔵 SẮP ĐẾN HẠN:', upcoming);
+
+  lines.push(
+    '',
+    `Cập nhật tiến độ & nộp báo cáo tại:`,
+    `• Quản lý đội: ${siteBase}/#/team`,
+    `• Điểm danh & Deadlines: ${siteBase}/#/attendance`,
+    `— F3DN Deadline Reminder Bot`
+  );
+
+  return lines.join('\n');
+}
+
+function escapeHtml(raw: string): string {
+  return (raw || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+export function buildReminderEmailSubject(digest: MemberReminderDigest): string {
+  const { summary, member } = digest;
+  if (summary.overdue > 0) {
+    return `[F3DN #25152] ${summary.overdue} việc quá hạn (${summary.total} deadline) — ${member.displayName}`;
+  }
+  if (summary.today > 0) {
+    return `[F3DN #25152] ${summary.today} việc hạn hôm nay (${summary.total} deadline) — ${member.displayName}`;
+  }
+  return `[F3DN #25152] Nhắc ${summary.total} deadline sắp tới — ${member.displayName}`;
+}
+
+export function buildReminderEmailHtml(
+  digest: MemberReminderDigest,
+  displayDate: string
+): string {
+  const siteBase = getSiteBaseUrl();
+  const logoUrl = `${siteBase}/Images/Web%20images/F3DN%20logo.jpg`;
+  const subject = buildReminderEmailSubject(digest);
+
+  const overdue = digest.items.filter((i) => i.urgency === 'overdue');
+  const today = digest.items.filter((i) => i.urgency === 'today');
+  const upcoming = digest.items.filter((i) => i.urgency === 'upcoming');
+
+  const renderGroup = (
+    title: string,
+    accentBg: string,
+    accentColor: string,
+    borderColor: string,
+    list: ReminderDigestItem[]
+  ): string => {
+    if (list.length === 0) return '';
+    const rows = list
+      .map((item) => {
+        const sourceBadge =
+          item.source === 'team-task'
+            ? 'Team Task'
+            : item.code
+              ? `Sheet · ${escapeHtml(item.code)}`
+              : 'Google Sheet';
+        const safeDocUrl =
+          item.docUrl && /^https?:\/\//i.test(item.docUrl.trim()) ? item.docUrl.trim() : '';
+        const docLink = safeDocUrl
+          ? ` &nbsp;·&nbsp; <a href="${escapeHtml(safeDocUrl)}" target="_blank" rel="noopener noreferrer" style="color: #1d4ed8; text-decoration: underline;">Tài liệu</a>`
+          : '';
+        return `
+          <tr>
+            <td style="padding: 10px 12px; border-bottom: 1px solid #e2e8f0;">
+              <div style="font-size: 13.5px; font-weight: 700; color: #0f172a; line-height: 1.4;">
+                ${escapeHtml(item.title)}
+              </div>
+              <div style="margin-top: 4px; font-size: 11.5px; color: #475569; line-height: 1.5;">
+                <span style="display: inline-block; padding: 1px 7px; border-radius: 999px; background-color: #e2e8f0; color: #1e293b; font-weight: 600; font-size: 10.5px;">${sourceBadge}</span>
+                &nbsp;·&nbsp;
+                <strong style="color: ${accentColor};">${escapeHtml(item.dueDateDisplay)} (${escapeHtml(formatDaysLeftVi(item.daysLeft))})</strong>
+                &nbsp;·&nbsp;
+                <span>${escapeHtml(item.statusLabel)}</span>${docLink}
+              </div>
+            </td>
+          </tr>
+        `;
+      })
+      .join('');
+
+    return `
+      <tr>
+        <td style="padding: 0 20px 14px;">
+          <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="background-color: #ffffff; border-radius: 16px; border: 1px solid ${borderColor}; overflow: hidden;">
+            <tr>
+              <td style="background-color: ${accentBg}; padding: 10px 14px; font-size: 12px; font-weight: 800; letter-spacing: 0.04em; color: ${accentColor};">
+                ${title} (${list.length})
+              </td>
+            </tr>
+            ${rows}
+          </table>
+        </td>
+      </tr>
+    `;
+  };
+
+  return `<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>${escapeHtml(subject)}</title>
+</head>
+<body style="margin: 0; padding: 20px 12px; background-color: #040a1f; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;">
+  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="max-width: 580px; margin: 0 auto;">
+    <tr>
+      <td style="border-radius: 28px; overflow: hidden; background-color: #07133a; background-image: radial-gradient(circle at 50% 10%, #1d4ed8 0%, #0b1e5a 46%, #050d29 100%); box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);">
+        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0">
+          <!-- Brand Header -->
+          <tr>
+            <td align="center" style="padding: 28px 24px 12px;">
+              <table role="presentation" cellspacing="0" cellpadding="0" border="0">
+                <tr>
+                  <td style="vertical-align: middle; padding-right: 10px;">
+                    <img src="${logoUrl}" alt="F3DN #25152" width="34" height="34" style="display: block; width: 34px; height: 34px; border-radius: 50%; background-color: #ffffff; border: 2px solid #5b9dff; object-fit: cover;" />
+                  </td>
+                  <td style="vertical-align: middle; font-size: 19px; font-weight: 800; letter-spacing: 0.02em; color: #f4f8ff;">
+                    F3DN <span style="font-weight: 600; color: #93c5fd; font-size: 13px;">#25152 · DEADLINE BOT</span>
+                  </td>
+                </tr>
+              </table>
+            </td>
+          </tr>
+
+          <!-- Headline -->
+          <tr>
+            <td align="center" style="padding: 4px 24px 16px;">
+              <h1 style="margin: 0; font-size: 26px; line-height: 1.25; font-weight: 800; color: #eef4ff;">
+                Nhắc Deadline Cá Nhân
+              </h1>
+              <p style="margin: 8px 0 0; font-size: 13.5px; color: #bfdbfe;">
+                Xin chào <strong>${escapeHtml(digest.member.displayName)}</strong>${digest.member.className ? ` · Lớp ${escapeHtml(digest.member.className)}` : ''} · Ngày ${escapeHtml(displayDate)}
+              </p>
+            </td>
+          </tr>
+
+          <!-- Summary Strip -->
+          <tr>
+            <td align="center" style="padding: 0 20px 18px;">
+              <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="background-color: #dce8ff; border-radius: 18px; padding: 14px 16px;">
+                <tr>
+                  <td align="center" width="33%" style="padding: 4px;">
+                    <div style="font-size: 22px; font-weight: 900; color: #b91c1c;">${digest.summary.overdue}</div>
+                    <div style="font-size: 11px; font-weight: 700; color: #1e3a8a; text-transform: uppercase;">🔴 Quá hạn</div>
+                  </td>
+                  <td align="center" width="33%" style="padding: 4px; border-left: 1px solid #bfdbfe; border-right: 1px solid #bfdbfe;">
+                    <div style="font-size: 22px; font-weight: 900; color: #c2410c;">${digest.summary.today}</div>
+                    <div style="font-size: 11px; font-weight: 700; color: #1e3a8a; text-transform: uppercase;">🟠 Hôm nay</div>
+                  </td>
+                  <td align="center" width="33%" style="padding: 4px;">
+                    <div style="font-size: 22px; font-weight: 900; color: #1d4ed8;">${digest.summary.upcoming}</div>
+                    <div style="font-size: 11px; font-weight: 700; color: #1e3a8a; text-transform: uppercase;">🔵 Sắp đến hạn</div>
+                  </td>
+                </tr>
+              </table>
+            </td>
+          </tr>
+
+          <!-- Task Groups -->
+          ${renderGroup('🔴 QUÁ HẠN CẦN XỬ LÝ NGAY', '#fee2e2', '#b91c1c', '#fecaca', overdue)}
+          ${renderGroup('🟠 HẠN CHÓT HÔM NAY', '#ffedd5', '#c2410c', '#fed7aa', today)}
+          ${renderGroup('🔵 SẮP ĐẾN HẠN', '#dbeafe', '#1d4ed8', '#bfdbfe', upcoming)}
+
+          <!-- Action Buttons -->
+          <tr>
+            <td align="center" style="padding: 6px 20px 24px;">
+              <a href="${siteBase}/#/team" target="_blank" rel="noopener noreferrer" style="display: inline-block; margin: 4px 6px; background-color: #2563eb; color: #ffffff; font-size: 13px; font-weight: 700; text-decoration: none; padding: 11px 22px; border-radius: 999px;">
+                Mở Quản lý đội (#/team)
+              </a>
+              <a href="${siteBase}/#/attendance" target="_blank" rel="noopener noreferrer" style="display: inline-block; margin: 4px 6px; background-color: #e0ecff; color: #0f256e; font-size: 13px; font-weight: 700; text-decoration: none; padding: 11px 22px; border-radius: 999px;">
+                Xem Deadlines (#/attendance)
+              </a>
+            </td>
+          </tr>
+
+          <!-- Footer -->
+          <tr>
+            <td align="center" style="background-color: #ffffff; border-radius: 26px 26px 0 0; padding: 18px 24px 22px;">
+              <p style="margin: 0; font-size: 11.5px; line-height: 1.6; color: #64748b;">
+                Email nhắc deadline tự động dành riêng cho <strong>${escapeHtml(digest.member.displayName)}</strong>.<br />
+                Đội tuyển Robotics FPT 3 Da Nang · FIRST Tech Challenge #25152 · <a href="${siteBase}" style="color: #1d4ed8; text-decoration: none; font-weight: 700;">25152.vn</a>
+              </p>
+            </td>
+          </tr>
+        </table>
+      </td>
+    </tr>
+  </table>
+</body>
+</html>`.trim();
+}
+
+export async function buildMemberReminderDigests(
+  db: DatabaseState,
+  config: ReminderBotConfig,
+  opts?: { forceSheetSync?: boolean; memberId?: string; todayIso?: string }
+): Promise<ReminderPreviewResult> {
+  const vnNow = getNowVnParts();
+  const dateKey = opts?.todayIso && ISO_DATE_RE.test(opts.todayIso) ? opts.todayIso : vnNow.dateKey;
+  const displayDate = formatIsoToDmy(dateKey);
+  const cfg = normalizeReminderBotConfig(config);
+
+  const allowedMembers =
+    db.attendance && Array.isArray(db.attendance.allowedMembers)
+      ? db.attendance.allowedMembers
+      : createDefaultAllowedMembers();
+  const enabledMembers = allowedMembers.filter(
+    (m) => m.enabled && (!opts?.memberId || m.id === opts.memberId)
+  );
+
+  const usersByEmail = new Map<string, DbUser>();
+  for (const u of db.users || []) {
+    const em = (u.email || '').trim().toLowerCase();
+    if (em) usersByEmail.set(em, u);
+  }
+
+  const teamTasks = cfg.includeTeamTasks
+    ? (db.teamManagement?.tasks || []).filter(
+        (t) => t.status !== 'completed' && Boolean(t.dueDate && ISO_DATE_RE.test(t.dueDate))
+      )
+    : [];
+
+  let sheetSync: SheetSyncMeta = {
+    enabled: cfg.includeSheetDeadlines,
+    ok: true,
+    itemCount: 0,
+  };
+  let sheetItems: Awaited<ReturnType<typeof fetchAttendanceDeadlines>>['items'] = [];
+
+  if (cfg.includeSheetDeadlines) {
+    try {
+      const snap = await fetchAttendanceDeadlines(
+        db.attendance?.config?.deadlineSheetUrl,
+        allowedMembers,
+        { force: opts?.forceSheetSync }
+      );
+      sheetItems = snap.items.filter((i) => i.status !== 'completed' && Boolean(i.dueDate));
+      sheetSync = {
+        enabled: true,
+        ok: snap.ok,
+        fetchedAt: snap.fetchedAt,
+        itemCount: sheetItems.length,
+        error: snap.error,
+        errorCode: snap.errorCode,
+      };
+    } catch (err) {
+      sheetSync = {
+        enabled: true,
+        ok: false,
+        itemCount: 0,
+        error: err instanceof Error ? err.message : 'Failed to fetch Google Sheet deadlines',
+        errorCode: 'FETCH_FAILED',
+      };
+    }
+  }
+
+  const existingLogs = db.teamManagement?.reminderLogs || [];
+  const digests: MemberReminderDigest[] = [];
+
+  for (const member of enabledMembers) {
+    const matchedUser = usersByEmail.get(member.email.trim().toLowerCase());
+    const items: ReminderDigestItem[] = [];
+
+    // Source 1: Team Management Tasks
+    for (const task of teamTasks) {
+      if (!task.dueDate) continue;
+      if (!matchesTeamTaskAssignee(task, member, matchedUser)) continue;
+      const daysLeft = diffDaysIso(task.dueDate, dateKey);
+      if (daysLeft === null || daysLeft > cfg.daysBefore) continue;
+
+      const urgency: ReminderDigestItem['urgency'] =
+        daysLeft < 0 ? 'overdue' : daysLeft === 0 ? 'today' : 'upcoming';
+
+      items.push({
+        id: task.id,
+        source: 'team-task',
+        title: task.title,
+        dueDate: task.dueDate,
+        dueDateDisplay: formatIsoToDmy(task.dueDate),
+        daysLeft,
+        urgency,
+        priority: task.priority,
+        statusLabel: teamTaskStatusLabel(task.status),
+      });
+    }
+
+    // Source 2: Google Sheet Deadlines
+    for (const dl of sheetItems) {
+      if (!matchesSheetAssignee(dl.assignee, member)) continue;
+      const daysLeft = diffDaysIso(dl.dueDate, dateKey);
+      if (daysLeft === null || daysLeft > cfg.daysBefore) continue;
+
+      const urgency: ReminderDigestItem['urgency'] =
+        daysLeft < 0 ? 'overdue' : daysLeft === 0 ? 'today' : 'upcoming';
+
+      items.push({
+        id: dl.id,
+        source: 'sheet-deadline',
+        category: dl.category,
+        code: dl.code,
+        title: dl.title,
+        dueDate: dl.dueDate,
+        dueDateDisplay: dl.dueDateDisplay || formatIsoToDmy(dl.dueDate),
+        daysLeft,
+        urgency,
+        priority: dl.priority,
+        statusLabel: dl.rawStatus || 'Chưa hoàn thành',
+        sourceTab: dl.sourceTab,
+        docUrl: dl.docUrl,
+      });
+    }
+
+    if (items.length === 0) continue;
+
+    // Sort: most overdue first, then today, then soonest upcoming
+    items.sort((a, b) => {
+      if (a.daysLeft !== b.daysLeft) return a.daysLeft - b.daysLeft;
+      if (a.source !== b.source) return a.source === 'team-task' ? -1 : 1;
+      return a.title.localeCompare(b.title);
+    });
+
+    const summary = {
+      total: items.length,
+      overdue: items.filter((i) => i.urgency === 'overdue').length,
+      today: items.filter((i) => i.urgency === 'today').length,
+      upcoming: items.filter((i) => i.urgency === 'upcoming').length,
+    };
+
+    const fingerprint = computeDigestFingerprint(items);
+    const memberInfo: MemberReminderDigest['member'] = {
+      id: member.id,
+      displayName: member.displayName,
+      email: member.email,
+      className: member.className,
+      studentCode: member.studentCode,
+      department: member.department,
+      zaloUserId: cfg.zaloUserIdByMemberId[member.id] || '',
+    };
+
+    const alreadySentGmail = existingLogs.some(
+      (l) =>
+        l.dateKey === dateKey &&
+        l.memberId === member.id &&
+        l.channel === 'gmail' &&
+        l.status === 'sent' &&
+        l.fingerprint === fingerprint
+    );
+    const alreadySentZalo = existingLogs.some(
+      (l) =>
+        l.dateKey === dateKey &&
+        l.memberId === member.id &&
+        l.channel === 'zalo' &&
+        l.status === 'sent' &&
+        l.fingerprint === fingerprint
+    );
+
+    digests.push({
+      member: memberInfo,
+      dateKey,
+      fingerprint,
+      summary,
+      items,
+      messageText: buildZaloMessageText(memberInfo, items, summary, displayDate),
+      alreadySentToday: {
+        gmail: alreadySentGmail,
+        zalo: alreadySentZalo,
+      },
+    });
+  }
+
+  // Sort members: most overdue first, then most total tasks, then name
+  digests.sort((a, b) => {
+    if (a.summary.overdue !== b.summary.overdue) return b.summary.overdue - a.summary.overdue;
+    if (a.summary.today !== b.summary.today) return b.summary.today - a.summary.today;
+    if (a.summary.total !== b.summary.total) return b.summary.total - a.summary.total;
+    return a.member.displayName.localeCompare(b.member.displayName);
+  });
+
+  const overallSummary = {
+    membersWithDeadlines: digests.length,
+    totalItems: digests.reduce((sum, d) => sum + d.summary.total, 0),
+    overdue: digests.reduce((sum, d) => sum + d.summary.overdue, 0),
+    today: digests.reduce((sum, d) => sum + d.summary.today, 0),
+    upcoming: digests.reduce((sum, d) => sum + d.summary.upcoming, 0),
+  };
+
+  return {
+    dateKey,
+    daysBefore: cfg.daysBefore,
+    sheetSync,
+    mailConfigured: isMailConfigured(),
+    summary: overallSummary,
+    digests,
+  };
+}
+
+async function sendGmailForDigest(
+  digest: MemberReminderDigest
+): Promise<{ sent: boolean; provider?: string; error?: string }> {
+  if (!digest.member.email) {
+    return { sent: false, error: 'Thành viên chưa có địa chỉ email.' };
+  }
+  const displayDate = formatIsoToDmy(digest.dateKey);
+  const subject = buildReminderEmailSubject(digest);
+  const html = buildReminderEmailHtml(digest, displayDate);
+  const text = digest.messageText;
+  const res = await sendCustomEmail({
+    to: digest.member.email,
+    subject,
+    html,
+    text,
+  });
+  return {
+    sent: res.sent,
+    provider: res.provider,
+    error: res.error,
+  };
+}
+
+async function sendZaloForDigest(
+  digest: MemberReminderDigest,
+  config: ReminderBotConfig
+): Promise<{ sent: boolean; provider?: string; error?: string }> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), OUTBOUND_TIMEOUT_MS);
+
+  try {
+    if (config.zaloMode === 'oa') {
+      const token = (config.zaloOaAccessToken || '').trim();
+      const zaloUserId = (digest.member.zaloUserId || '').trim();
+      if (!token) {
+        return { sent: false, provider: 'zalo-oa', error: 'Chưa cấu hình Zalo OA Access Token.' };
+      }
+      if (!zaloUserId) {
+        return {
+          sent: false,
+          provider: 'zalo-oa',
+          error: `Chưa gắn Zalo User ID cho ${digest.member.displayName}.`,
+        };
+      }
+
+      const resp = await fetch('https://openapi.zalo.me/v3.0/oa/message/cs', {
+        method: 'POST',
+        redirect: 'manual',
+        signal: controller.signal,
+        headers: {
+          access_token: token,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          recipient: { user_id: zaloUserId },
+          message: { text: digest.messageText.slice(0, 2000) },
+        }),
+      });
+      const rawText = await resp.text().catch(() => '');
+      if (!resp.ok) {
+        return {
+          sent: false,
+          provider: 'zalo-oa',
+          error: `Zalo OA HTTP ${resp.status}: ${rawText.slice(0, 160)}`,
+        };
+      }
+      try {
+        const parsed = JSON.parse(rawText) as { error?: number; message?: string };
+        if (typeof parsed.error === 'number' && parsed.error !== 0) {
+          return {
+            sent: false,
+            provider: 'zalo-oa',
+            error: `Zalo OA error ${parsed.error}: ${parsed.message || 'Unknown error'}`,
+          };
+        }
+      } catch {
+        // non-JSON 200 response
+      }
+      return { sent: true, provider: 'zalo-oa' };
+    }
+
+    // Webhook mode (n8n / Make / zca-js / custom bridge)
+    const validation = await validateExternalWebhookUrl(config.zaloWebhookUrl, { resolveDns: true });
+    if (!validation.valid || !validation.normalizedUrl) {
+      return {
+        sent: false,
+        provider: 'zalo-webhook',
+        error: validation.error || 'Zalo Webhook URL không hợp lệ.',
+      };
+    }
+
+    const headers: Record<string, string> = {
+      'Content-Type': 'application/json',
+      'User-Agent': 'F3DN-Deadline-Bot/1.0',
+    };
+    if (config.zaloWebhookSecret.trim()) {
+      headers['X-Webhook-Secret'] = config.zaloWebhookSecret.trim();
+    }
+
+    const resp = await fetch(validation.normalizedUrl, {
+      method: 'POST',
+      redirect: 'manual',
+      signal: controller.signal,
+      headers,
+      body: JSON.stringify({
+        event: 'deadline_reminder',
+        sentAt: new Date().toISOString(),
+        dateKey: digest.dateKey,
+        member: {
+          id: digest.member.id,
+          displayName: digest.member.displayName,
+          className: digest.member.className,
+          studentCode: digest.member.studentCode,
+          department: digest.member.department,
+          zaloUserId: digest.member.zaloUserId,
+        },
+        summary: digest.summary,
+        items: digest.items,
+        messageText: digest.messageText,
+      }),
+    });
+
+    if (resp.status >= 300 && resp.status < 400) {
+      return {
+        sent: false,
+        provider: 'zalo-webhook',
+        error: `Webhook không được phép chuyển hướng (HTTP ${resp.status}) để đảm bảo an toàn SSRF.`,
+      };
+    }
+
+    if (!resp.ok) {
+      const body = await resp.text().catch(() => '');
+      return {
+        sent: false,
+        provider: 'zalo-webhook',
+        error: `Webhook HTTP ${resp.status}: ${body.slice(0, 160)}`,
+      };
+    }
+
+    return { sent: true, provider: 'zalo-webhook' };
+  } catch (err) {
+    return {
+      sent: false,
+      provider: config.zaloMode === 'oa' ? 'zalo-oa' : 'zalo-webhook',
+      error: err instanceof Error ? err.message : 'Lỗi kết nối Zalo',
+    };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+let reminderRunQueue: Promise<unknown> = Promise.resolve();
+
+export function runDeadlineReminders(opts: {
+  channels?: ReminderChannel[];
+  memberId?: string;
+  force?: boolean;
+  triggeredBy: 'cron' | 'manual' | 'scheduler';
+  forceSheetSync?: boolean;
+  respectEnabledFlag?: boolean;
+}): Promise<ReminderRunResult> {
+  const task = reminderRunQueue.then(() => runDeadlineRemindersInternal(opts));
+  reminderRunQueue = task.then(
+    () => undefined,
+    () => undefined
+  );
+  return task;
+}
+
+async function runDeadlineRemindersInternal(opts: {
+  channels?: ReminderChannel[];
+  memberId?: string;
+  force?: boolean;
+  triggeredBy: 'cron' | 'manual' | 'scheduler';
+  forceSheetSync?: boolean;
+  respectEnabledFlag?: boolean;
+}): Promise<ReminderRunResult> {
+  const dbSnapshot = await readDb();
+  const teamSnap = dbSnapshot.teamManagement || createDefaultTeamManagementState();
+  const cfg = normalizeReminderBotConfig(teamSnap.reminderBot);
+  const vnNow = getNowVnParts();
+
+  if (opts.respectEnabledFlag && !cfg.enabled) {
+    return {
+      ok: true,
+      dateKey: vnNow.dateKey,
+      skipped: true,
+      reason: 'BOT_DISABLED',
+      sheetSync: { enabled: cfg.includeSheetDeadlines, ok: true, itemCount: 0 },
+      summary: { targetedMembers: 0, sent: 0, failed: 0, skipped: 0 },
+      results: [],
+    };
+  }
+
+  const activeChannels: ReminderChannel[] =
+    opts.channels && opts.channels.length > 0
+      ? Array.from(new Set(opts.channels))
+      : ([
+          ...(cfg.gmailEnabled ? (['gmail'] as const) : []),
+          ...(cfg.zaloEnabled ? (['zalo'] as const) : []),
+        ] as ReminderChannel[]);
+
+  if (activeChannels.length === 0) {
+    return {
+      ok: true,
+      dateKey: vnNow.dateKey,
+      skipped: true,
+      reason: 'NO_CHANNEL_ENABLED',
+      sheetSync: { enabled: cfg.includeSheetDeadlines, ok: true, itemCount: 0 },
+      summary: { targetedMembers: 0, sent: 0, failed: 0, skipped: 0 },
+      results: [],
+    };
+  }
+
+  const preview = await buildMemberReminderDigests(dbSnapshot, cfg, {
+    forceSheetSync: opts.forceSheetSync,
+    memberId: opts.memberId,
+  });
+
+  const results: ReminderSendEntryResult[] = [];
+  const newLogs: ReminderDeliveryLog[] = [];
+  let sentCount = 0;
+  let failedCount = 0;
+  let skippedCount = 0;
+
+  for (const digest of preview.digests) {
+    for (const channel of activeChannels) {
+      const alreadySent =
+        channel === 'gmail' ? digest.alreadySentToday.gmail : digest.alreadySentToday.zalo;
+
+      if (!opts.force && alreadySent) {
+        skippedCount += 1;
+        results.push({
+          memberId: digest.member.id,
+          memberName: digest.member.displayName,
+          channel,
+          status: 'skipped',
+          itemCount: digest.summary.total,
+        });
+        continue;
+      }
+
+      const sendRes =
+        channel === 'gmail'
+          ? await sendGmailForDigest(digest)
+          : await sendZaloForDigest(digest, cfg);
+
+      const status: ReminderDeliveryStatus = sendRes.sent ? 'sent' : 'failed';
+      if (status === 'sent') sentCount += 1;
+      else failedCount += 1;
+
+      results.push({
+        memberId: digest.member.id,
+        memberName: digest.member.displayName,
+        channel,
+        status,
+        itemCount: digest.summary.total,
+        provider: sendRes.provider,
+        error: sendRes.error,
+      });
+
+      newLogs.push({
+        id: `remlog_${crypto.randomBytes(6).toString('hex')}`,
+        dateKey: digest.dateKey,
+        memberId: digest.member.id,
+        memberName: digest.member.displayName,
+        memberEmail: digest.member.email,
+        channel,
+        status,
+        itemCount: digest.summary.total,
+        fingerprint: digest.fingerprint,
+        provider: sendRes.provider,
+        error: sendRes.error,
+        triggeredBy: opts.triggeredBy,
+        sentAt: new Date().toISOString(),
+      });
+    }
+  }
+
+  const nowIso = new Date().toISOString();
+  await mutateDb((db) => {
+    if (!db.teamManagement) {
+      db.teamManagement = createDefaultTeamManagementState();
+    }
+    if (!db.attendance) {
+      db.attendance = createDefaultAttendanceState();
+    }
+    const botCfg = normalizeReminderBotConfig(db.teamManagement.reminderBot);
+    botCfg.lastRunAt = nowIso;
+    if (opts.triggeredBy !== 'manual') {
+      botCfg.lastAutoRunDateVn = preview.dateKey;
+    }
+    db.teamManagement.reminderBot = botCfg;
+
+    const existing = Array.isArray(db.teamManagement.reminderLogs)
+      ? db.teamManagement.reminderLogs
+      : [];
+    db.teamManagement.reminderLogs = [...newLogs.reverse(), ...existing].slice(
+      0,
+      MAX_REMINDER_LOGS
+    );
+  });
+
+  return {
+    ok: true,
+    dateKey: preview.dateKey,
+    lastRunAt: nowIso,
+    sheetSync: preview.sheetSync,
+    summary: {
+      targetedMembers: preview.digests.length,
+      sent: sentCount,
+      failed: failedCount,
+      skipped: skippedCount,
+    },
+    results,
+  };
+}
+
+let schedulerRunning = false;
+
+/**
+ * Called periodically by api/dev-server.ts (VPS deployment) to trigger the
+ * daily reminder bot once per VN day once the configured VN hour:minute arrives.
+ */
+export async function checkAndRunScheduledReminders(): Promise<void> {
+  if (schedulerRunning) return;
+  schedulerRunning = true;
+  try {
+    const db = await readDb();
+    const cfg = normalizeReminderBotConfig(db.teamManagement?.reminderBot);
+    if (!cfg.enabled) return;
+    if (!cfg.gmailEnabled && !cfg.zaloEnabled) return;
+
+    const vn = getNowVnParts();
+    if (cfg.lastAutoRunDateVn === vn.dateKey) return;
+
+    const currentMinutes = vn.hour * 60 + vn.minute;
+    const targetMinutes = cfg.sendHourVn * 60 + cfg.sendMinuteVn;
+    if (currentMinutes < targetMinutes) return;
+
+    const res = await runDeadlineReminders({
+      triggeredBy: 'scheduler',
+      force: false,
+      respectEnabledFlag: true,
+    });
+    console.log(
+      `[F3DN Reminder Bot] Scheduled run (${res.dateKey}): sent=${res.summary.sent}, failed=${res.summary.failed}, skipped=${res.summary.skipped}`
+    );
+  } catch (err) {
+    console.error('[F3DN Reminder Bot] Scheduler error:', err);
+  } finally {
+    schedulerRunning = false;
+  }
+}
+
+export { createDefaultReminderBotConfig };

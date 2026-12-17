@@ -522,11 +522,51 @@ export interface TeamNotification {
   createdAt: string;
 }
 
+export type ReminderZaloMode = 'webhook' | 'oa';
+export type ReminderChannel = 'gmail' | 'zalo';
+export type ReminderDeliveryStatus = 'sent' | 'failed' | 'skipped';
+
+export interface ReminderBotConfig {
+  enabled: boolean;
+  gmailEnabled: boolean;
+  zaloEnabled: boolean;
+  zaloMode: ReminderZaloMode;
+  zaloWebhookUrl: string;
+  zaloWebhookSecret: string;
+  zaloOaAccessToken: string;
+  zaloUserIdByMemberId: Record<string, string>;
+  daysBefore: number;
+  sendHourVn: number;
+  sendMinuteVn: number;
+  includeTeamTasks: boolean;
+  includeSheetDeadlines: boolean;
+  lastRunAt?: string;
+  lastAutoRunDateVn?: string;
+}
+
+export interface ReminderDeliveryLog {
+  id: string;
+  dateKey: string;
+  memberId: string;
+  memberName: string;
+  memberEmail: string;
+  channel: ReminderChannel;
+  status: ReminderDeliveryStatus;
+  itemCount: number;
+  fingerprint: string;
+  provider?: string;
+  error?: string;
+  triggeredBy: 'cron' | 'manual' | 'scheduler';
+  sentAt: string;
+}
+
 export interface TeamManagementState {
   mentors: TeamMentor[];
   scheduleSlots: Record<string, TeamScheduleSlot>;
   tasks: TeamTask[];
   notifications: TeamNotification[];
+  reminderBot?: ReminderBotConfig;
+  reminderLogs?: ReminderDeliveryLog[];
 }
 
 export interface DatabaseState {

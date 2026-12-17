@@ -1,0 +1,555 @@
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import fs from 'node:fs/promises';
+import http from 'node:http';
+import os from 'node:os';
+import path from 'node:path';
+
+const ROOT_DIR = process.cwd();
+const SERVER_ENTRY = path.join(ROOT_DIR, 'dist-api', 'server.mjs');
+
+function getTodayIsoVn(offsetDays = 0) {
+  const vnMs = Date.now() + 7 * 60 * 60 * 1000 + offsetDays * 86_400_000;
+  return new Date(vnMs).toISOString().slice(0, 10);
+}
+
+async function waitForServer(baseUrl, timeoutMs = 10_000) {
+  const start = Date.now();
+  while (Date.now() - start < timeoutMs) {
+    try {
+      const res = await fetch(`${baseUrl}/api/health`);
+      if (res.ok) return;
+    } catch {
+      // retry
+    }
+    await new Promise((r) => setTimeout(r, 150));
+  }
+  throw new Error(`API server at ${baseUrl} did not become ready within ${timeoutMs}ms`);
+}
+
+async function startIsolatedApiServer({ port, cwd, envOverrides = {} }) {
+  const child = spawn(process.execPath, [SERVER_ENTRY], {
+    cwd,
+    env: {
+      ...process.env,
+      API_PORT: String(port),
+      API_HOST: '127.0.0.1',
+      F3DN_DISABLE_SCHEDULER: '1',
+      // Ensure no real email or KV is touched during E2E tests
+      RESEND_API_KEY: '',
+      BREVO_API_KEY: '',
+      SMTP_USER: '',
+      SMTP_PASS: '',
+      UPSTASH_REDIS_REST_URL: '',
+      UPSTASH_REDIS_REST_TOKEN: '',
+      KV_REST_API_URL: '',
+      KV_REST_API_TOKEN: '',
+      ...envOverrides,
+    },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+
+  let logs = '';
+  child.stdout.on('data', (d) => {
+    logs += d.toString();
+  });
+  child.stderr.on('data', (d) => {
+    logs += d.toString();
+  });
+
+  const baseUrl = `http://127.0.0.1:${port}`;
+  try {
+    await waitForServer(baseUrl);
+  } catch (err) {
+    child.kill();
+    throw new Error(`${err.message}\nServer logs:\n${logs}`);
+  }
+
+  return {
+    baseUrl,
+    stop: () =>
+      new Promise((resolve) => {
+        child.once('exit', () => resolve());
+        child.kill();
+        setTimeout(() => resolve(), 2000);
+      }),
+  };
+}
+
+function extractSessionCookie(res) {
+  const setCookies =
+    typeof res.headers.getSetCookie === 'function'
+      ? res.headers.getSetCookie()
+      : [res.headers.get('set-cookie')].filter(Boolean);
+  for (const c of setCookies) {
+    const first = c.split(';')[0];
+    if (first && first.includes('=')) return first;
+  }
+  return '';
+}
+
+async function registerAndGetCookie(baseUrl, { username, email, displayName, password }) {
+  const res = await fetch(`${baseUrl}/api/auth/register`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ username, email, displayName, password }),
+  });
+  const data = await res.json();
+  assert.equal(res.status, 201, `Register ${email} failed (${res.status}): ${JSON.stringify(data)}`);
+  const cookie = extractSessionCookie(res);
+  assert.ok(cookie, `Missing session cookie for ${email}`);
+  return { cookie, user: data.user };
+}
+
+async function apiReq(baseUrl, endpoint, { method = 'GET', cookie = '', headers = {}, body } = {}) {
+  const res = await fetch(`${baseUrl}${endpoint}`, {
+    method,
+    headers: {
+      ...(cookie ? { Cookie: cookie } : {}),
+      ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
+      ...headers,
+    },
+    body: body !== undefined ? JSON.stringify(body) : undefined,
+  });
+  const text = await res.text();
+  let json = null;
+  try {
+    json = JSON.parse(text);
+  } catch {
+    json = { raw: text };
+  }
+  return { status: res.status, json };
+}
+
+async function startMockWebhookServer() {
+  const received = [];
+  let redirectHits = 0;
+  const server = http.createServer((req, res) => {
+    if (req.url === '/redirect-trap') {
+      res.writeHead(307, { Location: '/secret-internal-target' });
+      res.end();
+      return;
+    }
+    if (req.url === '/secret-internal-target') {
+      redirectHits += 1;
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ leaked: true }));
+      return;
+    }
+    let raw = '';
+    req.on('data', (chunk) => {
+      raw += chunk.toString('utf8');
+    });
+    req.on('end', () => {
+      let body = null;
+      try {
+        body = JSON.parse(raw);
+      } catch {
+        body = raw;
+      }
+      received.push({
+        method: req.method,
+        url: req.url,
+        secret: req.headers['x-webhook-secret'] || '',
+        body,
+      });
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ ok: true }));
+    });
+  });
+
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const addr = server.address();
+  return {
+    url: `http://127.0.0.1:${addr.port}/zalo-hook`,
+    redirectTrapUrl: `http://127.0.0.1:${addr.port}/redirect-trap`,
+    getRedirectHits: () => redirectHits,
+    received,
+    stop: () => new Promise((resolve) => server.close(resolve)),
+  };
+}
+
+async function runTests() {
+  const tmpDir1 = await fs.mkdtemp(path.join(os.tmpdir(), 'f3dn-bot-test-ssrf-'));
+  const tmpDir2 = await fs.mkdtemp(path.join(os.tmpdir(), 'f3dn-bot-test-e2e-'));
+  const webhook = await startMockWebhookServer();
+
+  let srv1 = null;
+  let srv2 = null;
+
+  try {
+    console.log('1) Booting isolated API server (strict SSRF mode, no loopback bypass)...');
+    srv1 = await startIsolatedApiServer({
+      port: 3391,
+      cwd: tmpDir1,
+      envOverrides: { CRON_SECRET: 'cron-secret-25152' },
+    });
+
+    // Unauthenticated checks
+    const unauthCfg = await apiReq(srv1.baseUrl, '/api/team/reminders/config');
+    assert.equal(unauthCfg.status, 401, 'Unauthenticated config GET must return 401');
+
+    const unauthCron = await apiReq(srv1.baseUrl, '/api/team/reminders/cron');
+    assert.equal(unauthCron.status, 401, 'Unauthenticated cron GET must return 401');
+
+    const badCron = await apiReq(srv1.baseUrl, '/api/team/reminders/cron', {
+      headers: { Authorization: 'Bearer wrong-secret' },
+    });
+    assert.equal(badCron.status, 401, 'Wrong CRON_SECRET must return 401');
+
+    // Register normal team member (Nguyễn Thành An) and verify 403 RBAC
+    const memberAuth = await registerAndGetCookie(srv1.baseUrl, {
+      username: 'thanhan_test',
+      email: 'bolego0406@gmail.com',
+      displayName: 'Nguyễn Thành An',
+      password: 'TestPassword123!',
+    });
+
+    const memberCfg = await apiReq(srv1.baseUrl, '/api/team/reminders/config', {
+      cookie: memberAuth.cookie,
+    });
+    assert.equal(memberCfg.status, 403, 'Regular member must get 403 on reminder config');
+
+    const memberCron = await apiReq(srv1.baseUrl, '/api/team/reminders/cron', {
+      cookie: memberAuth.cookie,
+    });
+    assert.equal(memberCron.status, 403, 'Regular member must get 403 on cron endpoint');
+
+    // Register Owner (Lê Bá Thiện Nhân)
+    const ownerAuth = await registerAndGetCookie(srv1.baseUrl, {
+      username: 'thiennhan_owner',
+      email: 'lebathiennhan2010@gmail.com',
+      displayName: 'Lê Bá Thiện Nhân',
+      password: 'OwnerPassword123!',
+    });
+
+    // SSRF rejection tests (including IPv4-mapped IPv6 hex normalization & multicast)
+    for (const badUrl of [
+      'http://127.0.0.1:8080/hook',
+      'https://127.0.0.1/hook',
+      'https://[::1]/hook',
+      'https://[::ffff:127.0.0.1]/hook',
+      'https://[::ffff:169.254.169.254]/hook',
+      'https://[::ffff:10.0.0.1]/hook',
+      'https://[ff02::1]/hook',
+      'https://localhost/hook',
+      'https://169.254.169.254/latest/meta-data/',
+      'https://192.168.1.10/hook',
+      'https://10.0.0.5/hook',
+      'http://example.com/non-https',
+    ]) {
+      const ssrfRes = await apiReq(srv1.baseUrl, '/api/team/reminders/config', {
+        method: 'PUT',
+        cookie: ownerAuth.cookie,
+        body: { zaloWebhookUrl: badUrl },
+      });
+      assert.equal(
+        ssrfRes.status,
+        400,
+        `SSRF/invalid URL ${badUrl} must be rejected with 400, got ${ssrfRes.status}`
+      );
+    }
+
+    // Secret masking test
+    const saveSecrets = await apiReq(srv1.baseUrl, '/api/team/reminders/config', {
+      method: 'PUT',
+      cookie: ownerAuth.cookie,
+      body: {
+        zaloWebhookUrl: 'https://hooks.example.com/f3dn-zalo',
+        zaloWebhookSecret: 'my-ultra-secret-xyz9',
+        zaloOaAccessToken: 'zalo-oa-live-token-7788',
+      },
+    });
+    assert.equal(saveSecrets.status, 200);
+    assert.equal(saveSecrets.json.config.hasZaloWebhookSecret, true);
+    assert.equal(saveSecrets.json.config.zaloWebhookSecretPreview, '••••xyz9');
+    assert.equal(saveSecrets.json.config.hasZaloOaToken, true);
+    assert.equal(saveSecrets.json.config.zaloOaTokenPreview, '••••7788');
+    assert.equal(saveSecrets.json.config.zaloWebhookSecret, undefined, 'Raw webhook secret MUST NOT leak');
+    assert.equal(saveSecrets.json.config.zaloOaAccessToken, undefined, 'Raw OA token MUST NOT leak');
+
+    const getCfg = await apiReq(srv1.baseUrl, '/api/team/reminders/config', {
+      cookie: ownerAuth.cookie,
+    });
+    assert.equal(getCfg.status, 200);
+    assert.equal(getCfg.json.config.zaloWebhookSecret, undefined);
+    assert.equal(getCfg.json.config.zaloOaAccessToken, undefined);
+
+    await srv1.stop();
+    srv1 = null;
+    console.log('   ✓ Auth, RBAC, SSRF protection, and secret masking passed.');
+
+    // -------------------------------------------------------------------------
+    console.log('2) Booting E2E API server with local mock Zalo webhook...');
+    srv2 = await startIsolatedApiServer({
+      port: 3392,
+      cwd: tmpDir2,
+      envOverrides: {
+        CRON_SECRET: 'cron-secret-25152',
+        F3DN_TEST_ALLOW_LOOPBACK_WEBHOOK: '1',
+      },
+    });
+
+    const owner2 = await registerAndGetCookie(srv2.baseUrl, {
+      username: 'owner_e2e',
+      email: 'lebathiennhan2010@gmail.com',
+      displayName: 'Lê Bá Thiện Nhân',
+      password: 'OwnerPassword123!',
+    });
+
+    // Fetch members list so we have real memberIds
+    const initCfg = await apiReq(srv2.baseUrl, '/api/team/reminders/config', {
+      cookie: owner2.cookie,
+    });
+    assert.equal(initCfg.status, 200);
+    const memberAn = initCfg.json.members.find((m) => m.email === 'bolego0406@gmail.com');
+    const memberNhan = initCfg.json.members.find((m) => m.email === 'lebathiennhan2010@gmail.com');
+    assert.ok(memberAn && memberNhan, 'Seeded members An and Nhan must exist');
+
+    // Configure bot: disable sheet deadlines so test is 100% deterministic offline, enable Team Tasks + Zalo webhook
+    const cfgUpdate = await apiReq(srv2.baseUrl, '/api/team/reminders/config', {
+      method: 'PUT',
+      cookie: owner2.cookie,
+      body: {
+        enabled: false,
+        gmailEnabled: false,
+        zaloEnabled: true,
+        zaloMode: 'webhook',
+        zaloWebhookUrl: webhook.url,
+        zaloWebhookSecret: 'hook-secret-25152',
+        daysBefore: 3,
+        includeTeamTasks: true,
+        includeSheetDeadlines: false,
+        zaloUserIdByMemberId: {
+          [memberAn.id]: 'zalo_uid_an_001',
+          [memberNhan.id]: 'zalo_uid_nhan_002',
+        },
+      },
+    });
+    assert.equal(cfgUpdate.status, 200);
+
+    // Create tasks for An (overdue, today, +2 days upcoming, +10 days far future) and Nhan (today)
+    const createTask = async (payload) => {
+      const r = await apiReq(srv2.baseUrl, '/api/team/tasks', {
+        method: 'POST',
+        cookie: owner2.cookie,
+        body: payload,
+      });
+      assert.equal(r.status, 201, `Create task failed: ${JSON.stringify(r.json)}`);
+      return r.json.task;
+    };
+
+    await createTask({
+      title: 'Hàn dây cảm biến màu',
+      description: 'Kiểm tra nối dây I2C',
+      department: 'tech',
+      assigneeKeys: [memberAn.id],
+      dueDate: getTodayIsoVn(-2),
+      priority: 'urgent',
+    });
+    await createTask({
+      title: 'Test intake mới',
+      description: 'Chạy thử trên sân',
+      department: 'tech',
+      assigneeKeys: [memberAn.id],
+      dueDate: getTodayIsoVn(0),
+      priority: 'high',
+    });
+    await createTask({
+      title: 'Cập nhật CAD cánh tay',
+      description: 'Export STEP',
+      department: 'tech',
+      assigneeKeys: [memberAn.id],
+      dueDate: getTodayIsoVn(2),
+      priority: 'medium',
+    });
+    await createTask({
+      title: 'Nhiệm vụ xa (không nhắc)',
+      description: 'Còn 10 ngày nữa',
+      department: 'tech',
+      assigneeKeys: [memberAn.id],
+      dueDate: getTodayIsoVn(10),
+      priority: 'low',
+    });
+    await createTask({
+      title: 'Review code Autonomous',
+      description: 'Kiểm tra PID heading',
+      department: 'tech',
+      assigneeKeys: [memberNhan.id],
+      dueDate: getTodayIsoVn(0),
+      priority: 'high',
+    });
+
+    // Verify Live Preview
+    const prev = await apiReq(srv2.baseUrl, '/api/team/reminders/preview', {
+      cookie: owner2.cookie,
+    });
+    assert.equal(prev.status, 200);
+    assert.equal(prev.json.summary.membersWithDeadlines, 2);
+    assert.equal(prev.json.summary.totalItems, 4); // 3 for An (excluding +10d), 1 for Nhan
+
+    const anDigest = prev.json.digests.find((d) => d.member.id === memberAn.id);
+    const nhanDigest = prev.json.digests.find((d) => d.member.id === memberNhan.id);
+    assert.ok(anDigest && nhanDigest);
+    assert.deepEqual(anDigest.summary, { total: 3, overdue: 1, today: 1, upcoming: 1 });
+    assert.deepEqual(nhanDigest.summary, { total: 1, overdue: 0, today: 1, upcoming: 0 });
+    assert.ok(anDigest.messageText.includes('🔴 QUÁ HẠN:'));
+    assert.ok(anDigest.messageText.includes('🟠 HẠN HÔM NAY:'));
+    assert.ok(anDigest.messageText.includes('🔵 SẮP ĐẾN HẠN:'));
+    assert.ok(!anDigest.messageText.includes('Review code Autonomous'), 'An must not see Nhan tasks');
+    assert.ok(!nhanDigest.messageText.includes('Hàn dây cảm biến màu'), 'Nhan must not see An tasks');
+    console.log('   ✓ Per-member digest aggregation, threshold filtering, and isolation passed.');
+
+    // Verify invalid/empty channels array is rejected with 400 (must not silently fall back)
+    const emptyChannels = await apiReq(srv2.baseUrl, '/api/team/reminders/send', {
+      method: 'POST',
+      cookie: owner2.cookie,
+      body: { channels: [] },
+    });
+    assert.equal(emptyChannels.status, 400, 'Empty channels array must return 400');
+
+    const invalidChannels = await apiReq(srv2.baseUrl, '/api/team/reminders/send', {
+      method: 'POST',
+      cookie: owner2.cookie,
+      body: { channels: ['sms'] },
+    });
+    assert.equal(invalidChannels.status, 400, 'Unknown channel must return 400');
+
+    // Verify Gmail graceful failure when SMTP/Resend not configured
+    const gmailSend = await apiReq(srv2.baseUrl, '/api/team/reminders/send', {
+      method: 'POST',
+      cookie: owner2.cookie,
+      body: { channels: ['gmail'], memberId: memberAn.id, force: false },
+    });
+    assert.equal(gmailSend.status, 200);
+    assert.ok(gmailSend.json.lastRunAt, 'Send response must include lastRunAt');
+    assert.equal(gmailSend.json.summary.sent, 0);
+    assert.equal(gmailSend.json.summary.failed, 1);
+    assert.ok(gmailSend.json.results[0].error.includes('chưa cấu hình'));
+    console.log('   ✓ Channel validation & Gmail unconfigured error handling passed.');
+
+    // Verify concurrent Zalo Webhook delivery is serialized so dedup prevents duplicate sends
+    const [zaloSend1, zaloConcurrent] = await Promise.all([
+      apiReq(srv2.baseUrl, '/api/team/reminders/send', {
+        method: 'POST',
+        cookie: owner2.cookie,
+        body: { channels: ['zalo'], force: false },
+      }),
+      apiReq(srv2.baseUrl, '/api/team/reminders/send', {
+        method: 'POST',
+        cookie: owner2.cookie,
+        body: { channels: ['zalo'], force: false },
+      }),
+    ]);
+    assert.equal(zaloSend1.status, 200);
+    assert.equal(zaloConcurrent.status, 200);
+    assert.equal(
+      zaloSend1.json.summary.sent + zaloConcurrent.json.summary.sent,
+      2,
+      'Concurrent non-force sends must deliver exactly once per member'
+    );
+    assert.equal(
+      zaloSend1.json.summary.skipped + zaloConcurrent.json.summary.skipped,
+      2,
+      'Second concurrent run must skip both members via dedup'
+    );
+    assert.equal(webhook.received.length, 2);
+    assert.equal(webhook.received[0].secret, 'hook-secret-25152');
+    assert.equal(webhook.received[0].body.event, 'deadline_reminder');
+    assert.ok(webhook.received.some((r) => r.body.member.zaloUserId === 'zalo_uid_an_001'));
+    assert.ok(webhook.received.some((r) => r.body.member.zaloUserId === 'zalo_uid_nhan_002'));
+    console.log('   ✓ Zalo webhook delivery + X-Webhook-Secret + concurrent dedup passed.');
+
+    // Verify Same-day Deduplication
+    const zaloSend2 = await apiReq(srv2.baseUrl, '/api/team/reminders/send', {
+      method: 'POST',
+      cookie: owner2.cookie,
+      body: { channels: ['zalo'], force: false },
+    });
+    assert.equal(zaloSend2.status, 200);
+    assert.equal(zaloSend2.json.summary.sent, 0);
+    assert.equal(zaloSend2.json.summary.skipped, 2);
+    assert.equal(webhook.received.length, 2, 'Dedup must prevent duplicate webhook calls');
+    console.log('   ✓ Same-day deduplication passed.');
+
+    // Verify Force Resend
+    const zaloForce = await apiReq(srv2.baseUrl, '/api/team/reminders/send', {
+      method: 'POST',
+      cookie: owner2.cookie,
+      body: { channels: ['zalo'], memberId: memberAn.id, force: true },
+    });
+    assert.equal(zaloForce.status, 200);
+    assert.equal(zaloForce.json.summary.sent, 1);
+    assert.equal(webhook.received.length, 3);
+    console.log('   ✓ Force resend for single member passed.');
+
+    // Verify Cron Endpoint when bot disabled vs enabled
+    const cronDisabled = await apiReq(srv2.baseUrl, '/api/team/reminders/cron', {
+      headers: { Authorization: 'Bearer cron-secret-25152' },
+    });
+    assert.equal(cronDisabled.status, 200);
+    assert.equal(cronDisabled.json.skipped, true);
+    assert.equal(cronDisabled.json.reason, 'BOT_DISABLED');
+
+    await apiReq(srv2.baseUrl, '/api/team/reminders/config', {
+      method: 'PUT',
+      cookie: owner2.cookie,
+      body: { enabled: true },
+    });
+
+    const cronEnabled = await apiReq(srv2.baseUrl, '/api/team/reminders/cron', {
+      headers: { 'x-cron-secret': 'cron-secret-25152' },
+    });
+    assert.equal(cronEnabled.status, 200);
+    assert.equal(cronEnabled.json.ok, true);
+    assert.equal(cronEnabled.json.summary.sent, 0);
+    assert.equal(cronEnabled.json.summary.skipped, 2, 'Cron must honor same-day dedup');
+    console.log('   ✓ Cron auth (Bearer + x-cron-secret), BOT_DISABLED guard, and dedup passed.');
+
+    // Verify webhook 3xx redirect is blocked (SSRF redirect protection)
+    await apiReq(srv2.baseUrl, '/api/team/reminders/config', {
+      method: 'PUT',
+      cookie: owner2.cookie,
+      body: { zaloMode: 'webhook', zaloWebhookUrl: webhook.redirectTrapUrl },
+    });
+    const redirectRes = await apiReq(srv2.baseUrl, '/api/team/reminders/send', {
+      method: 'POST',
+      cookie: owner2.cookie,
+      body: { channels: ['zalo'], memberId: memberAn.id, force: true },
+    });
+    assert.equal(redirectRes.status, 200);
+    assert.equal(redirectRes.json.summary.failed, 1);
+    assert.ok(redirectRes.json.results[0].error.includes('307'), '307 redirect must be refused');
+    assert.equal(webhook.getRedirectHits(), 0, 'Bot MUST NOT follow 3xx redirects');
+    console.log('   ✓ Webhook 3xx redirect SSRF refusal passed.');
+
+    // Verify Zalo OA error handling when token missing
+    await apiReq(srv2.baseUrl, '/api/team/reminders/config', {
+      method: 'PUT',
+      cookie: owner2.cookie,
+      body: { zaloMode: 'oa', clearZaloOaToken: true },
+    });
+    const oaFail = await apiReq(srv2.baseUrl, '/api/team/reminders/send', {
+      method: 'POST',
+      cookie: owner2.cookie,
+      body: { channels: ['zalo'], memberId: memberAn.id, force: true },
+    });
+    assert.equal(oaFail.status, 200);
+    assert.equal(oaFail.json.summary.failed, 1);
+    assert.ok(oaFail.json.results[0].error.includes('Zalo OA Access Token'));
+    console.log('   ✓ Zalo OA missing token error handling passed.');
+
+    console.log('\nALL REMINDER BOT E2E TESTS PASSED (0 ERRORS)!');
+  } finally {
+    if (srv1) await srv1.stop();
+    if (srv2) await srv2.stop();
+    await webhook.stop();
+    await fs.rm(tmpDir1, { recursive: true, force: true }).catch(() => {});
+    await fs.rm(tmpDir2, { recursive: true, force: true }).catch(() => {});
+  }
+}
+
+runTests().catch((err) => {
+  console.error('\nE2E TEST FAILED:', err);
+  process.exit(1);
+});

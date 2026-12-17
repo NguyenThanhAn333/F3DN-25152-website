@@ -161,6 +161,23 @@ async function sendViaGmailSmtp(opts: SendMailOptions): Promise<SendMailResult> 
   });
 }
 
+export async function sendCustomEmail(opts: SendMailOptions): Promise<SendMailResult> {
+  if (process.env.RESEND_API_KEY?.trim()) {
+    return sendViaResend(opts);
+  }
+  if (process.env.BREVO_API_KEY?.trim()) {
+    return sendViaBrevo(opts);
+  }
+  if (process.env.SMTP_USER?.trim() && process.env.SMTP_PASS?.trim()) {
+    return sendViaGmailSmtp(opts);
+  }
+  return {
+    sent: false,
+    provider: 'none',
+    error: 'Máy chủ chưa cấu hình SMTP/Resend/Brevo để gửi email.',
+  };
+}
+
 export async function sendOtpEmail(
   to: string,
   code: string,
@@ -332,18 +349,13 @@ export async function sendOtpEmail(
 </html>
   `.trim();
 
-  if (process.env.RESEND_API_KEY?.trim()) {
-    return sendViaResend({ to, subject, html, text });
+  const result = await sendCustomEmail({ to, subject, html, text });
+  if (!result.sent && result.provider === 'none') {
+    return {
+      sent: false,
+      provider: 'none',
+      error: 'Máy chủ chưa cấu hình SMTP/Resend để gửi email OTP.',
+    };
   }
-  if (process.env.BREVO_API_KEY?.trim()) {
-    return sendViaBrevo({ to, subject, html, text });
-  }
-  if (process.env.SMTP_USER?.trim() && process.env.SMTP_PASS?.trim()) {
-    return sendViaGmailSmtp({ to, subject, html, text });
-  }
-  return {
-    sent: false,
-    provider: 'none',
-    error: 'Máy chủ chưa cấu hình SMTP/Resend để gửi email OTP.',
-  };
+  return result;
 }

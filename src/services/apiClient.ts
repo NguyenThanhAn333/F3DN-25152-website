@@ -27,6 +27,12 @@ import type {
   KioskMemberItem,
 } from '../types/attendance';
 import type {
+  PublicReminderBotConfig,
+  ReminderChannel,
+  ReminderConfigResponse,
+  ReminderPreviewResponse,
+  ReminderSendResponse,
+  ReminderZaloMode,
   TeamBootstrapResponse,
   TeamDepartmentScope,
   TeamMentorItem,
@@ -990,6 +996,45 @@ export const apiClient = {
   deleteTeamMentor: (mentorId: string) =>
     requestJson<{ ok: boolean }>(`/api/team/mentors/${encodeURIComponent(mentorId)}`, {
       method: 'DELETE',
+    }),
+
+  // Deadline Reminder Bot (/api/team/reminders/*)
+  getTeamReminderConfig: () =>
+    requestJson<ReminderConfigResponse>('/api/team/reminders/config'),
+  updateTeamReminderConfig: (payload: {
+    enabled?: boolean;
+    gmailEnabled?: boolean;
+    zaloEnabled?: boolean;
+    zaloMode?: ReminderZaloMode;
+    zaloWebhookUrl?: string;
+    zaloWebhookSecret?: string;
+    clearZaloWebhookSecret?: boolean;
+    zaloOaAccessToken?: string;
+    clearZaloOaToken?: boolean;
+    zaloUserIdByMemberId?: Record<string, string>;
+    daysBefore?: number;
+    sendHourVn?: number;
+    sendMinuteVn?: number;
+    includeTeamTasks?: boolean;
+    includeSheetDeadlines?: boolean;
+  }) =>
+    requestJson<{ ok: boolean; config: PublicReminderBotConfig }>('/api/team/reminders/config', {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    }),
+  getTeamReminderPreview: (forceSheet = false) =>
+    requestJson<ReminderPreviewResponse>(
+      `/api/team/reminders/preview${forceSheet ? '?forceSheet=1' : ''}`
+    ),
+  sendTeamReminders: (payload: {
+    channels?: ReminderChannel[];
+    memberId?: string;
+    force?: boolean;
+    forceSheet?: boolean;
+  }) =>
+    requestJson<ReminderSendResponse>('/api/team/reminders/send', {
+      method: 'POST',
+      body: JSON.stringify(payload),
     }),
 };
 

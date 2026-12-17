@@ -24,6 +24,7 @@ for (const filename of ['.env', '.env.local']) {
 }
 
 const { default: handler } = await import('./index.js');
+const { checkAndRunScheduledReminders } = await import('./_lib/reminderBot.js');
 
 const PORT = Number(process.env.API_PORT || 3001);
 const HOST = process.env.API_HOST || '127.0.0.1';
@@ -40,4 +41,17 @@ const server = http.createServer((req, res) => {
 
 server.listen(PORT, HOST, () => {
   console.log(`[F3DN API] Backend running at http://${HOST}:${PORT}`);
+  if (process.env.F3DN_DISABLE_SCHEDULER !== '1') {
+    const SCHEDULER_INTERVAL_MS = 15 * 60 * 1000;
+    const timer = setInterval(() => {
+      void checkAndRunScheduledReminders();
+    }, SCHEDULER_INTERVAL_MS);
+    timer.unref();
+    // Run one initial check 15s after boot so a VPS restart around sendHourVn does not miss the window
+    const bootTimer = setTimeout(() => {
+      void checkAndRunScheduledReminders();
+    }, 15_000);
+    bootTimer.unref();
+    console.log('[F3DN Reminder Bot] Background scheduler active (interval: 15m)');
+  }
 });

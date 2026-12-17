@@ -47,6 +47,19 @@ export const TeamBellIllust: React.FC<IconProps> = ({ size = 20, className }) =>
   </svg>
 );
 
+export const TeamBotIllust: React.FC<IconProps> = ({ size = 20, className }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" className={className} aria-hidden="true">
+    <path d="M12 3.2v2.5" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" />
+    <circle cx="12" cy="2.6" r="1.1" fill="currentColor" />
+    <rect x="4" y="6" width="16" height="12.5" rx="3.5" stroke="currentColor" strokeWidth="1.7" />
+    <circle cx="9.2" cy="11.5" r="1.25" fill="currentColor" />
+    <circle cx="14.8" cy="11.5" r="1.25" fill="currentColor" />
+    <path d="M9.2 15.2h5.6" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+    <path d="M2.5 11.2v2.4M21.5 11.2v2.4" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" />
+    <path d="M9 20.8h6" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+  </svg>
+);
+
 export const TeamLockShieldIllust: React.FC<IconProps> = ({ size = 56, className }) => (
   <svg width={size} height={size} viewBox="0 0 64 64" fill="none" className={className} aria-hidden="true">
     <circle cx="32" cy="32" r="28" stroke="currentColor" strokeWidth="1.4" opacity="0.22" strokeDasharray="4 4" />

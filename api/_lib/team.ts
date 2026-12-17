@@ -5,8 +5,10 @@ import { readJsonBody, sanitizeString, sendJson } from './http.js';
 import { isMailConfigured } from './mailer.js';
 import {
   buildMemberReminderDigests,
+  MAX_CUSTOM_MESSAGE_LEN,
   runDeadlineReminders,
   sanitizeReminderConfigForClient,
+  truncateUtf16Safe,
   validateExternalWebhookUrl,
 } from './reminderBot.js';
 import {
@@ -2031,6 +2033,20 @@ export async function handleTeamRoutes(
         : undefined;
     const target: 'all' | 'group' | undefined =
       body.target === 'group' ? 'group' : body.target === 'all' ? 'all' : undefined;
+    let customMessageText: string | undefined;
+    if (body.customMessageText !== undefined) {
+      if (typeof body.customMessageText !== 'string') {
+        sendJson(res, 400, {
+          error: 'Nội dung tin nhắn tùy chỉnh (customMessageText) phải là chuỗi văn bản.',
+          code: 'INVALID_CUSTOM_MESSAGE',
+        });
+        return true;
+      }
+      const trimmedCustom = body.customMessageText.trim();
+      if (trimmedCustom) {
+        customMessageText = truncateUtf16Safe(trimmedCustom, MAX_CUSTOM_MESSAGE_LEN);
+      }
+    }
     const force = body.force === true;
     const forceSheetSync = body.forceSheet === true;
 
@@ -2038,6 +2054,7 @@ export async function handleTeamRoutes(
       channels,
       memberId,
       target,
+      customMessageText,
       force,
       forceSheetSync,
       triggeredBy: 'manual',

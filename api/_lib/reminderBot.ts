@@ -1,7 +1,12 @@
 import crypto from 'node:crypto';
 import dns from 'node:dns/promises';
 import net from 'node:net';
-import { fetchAttendanceDeadlines, normalizeViText } from './deadlines.js';
+import {
+  FEEDBACK_WEB_FORM_URL,
+  fetchAttendanceDeadlines,
+  normalizeViText,
+  resolveAutoDocUrl,
+} from './deadlines.js';
 import { isMailConfigured, sendCustomEmail } from './mailer.js';
 import {
   createDefaultAllowedMembers,
@@ -163,6 +168,17 @@ export interface ReminderRunResult {
 const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const OUTBOUND_TIMEOUT_MS = 12_000;
 const MAX_REMINDER_LOGS = 300;
+export const MAX_CUSTOM_MESSAGE_LEN = 4000;
+
+export function truncateUtf16Safe(input: string, maxLen = MAX_CUSTOM_MESSAGE_LEN): string {
+  if (input.length <= maxLen) return input;
+  const sliced = input.slice(0, maxLen);
+  const lastCode = sliced.charCodeAt(sliced.length - 1);
+  if (lastCode >= 0xd800 && lastCode <= 0xdbff) {
+    return sliced.slice(0, -1);
+  }
+  return sliced;
+}
 
 export function getNowVnParts(nowMs = Date.now()): {
   dateKey: string;
@@ -478,6 +494,89 @@ function extractPersonalZaloUid(raw?: string): string {
   return trimmed;
 }
 
+const MENTION_WORD_CHAR_RE = /[\p{L}\p{N}\p{M}_]/u;
+
+function isMentionBoundaryOk(text: string, start: number, end: number): boolean {
+  const prevChar = start > 0 ? text[start - 1] : '';
+  const nextChar = end < text.length ? text[end] : '';
+  if (prevChar && MENTION_WORD_CHAR_RE.test(prevChar)) return false;
+  if (nextChar && MENTION_WORD_CHAR_RE.test(nextChar)) return false;
+  return true;
+}
+
+export function computeZaloMentionsForText(
+  text: string,
+  members: Array<
+    Pick<AttendanceAllowedMember, 'displayName'> & { id?: string; zaloUserId?: string }
+  >,
+  zaloUserIdByMemberId?: Record<string, string>
+): ZaloGroupMention[] {
+  if (!text || !Array.isArray(members) || members.length === 0) return [];
+
+  const seenTokens = new Set<string>();
+  const candidates: Array<{ token: string; displayName: string; uid: string }> = [];
+
+  for (const member of members) {
+    const displayName = (member.displayName || '').trim();
+    if (!displayName) continue;
+    const rawUid =
+      member.zaloUserId !== undefined
+        ? member.zaloUserId
+        : member.id && zaloUserIdByMemberId
+          ? zaloUserIdByMemberId[member.id]
+          : '';
+    const uid = extractPersonalZaloUid(rawUid);
+    if (!uid) continue;
+
+    const token = `@${displayName}`;
+    if (seenTokens.has(token)) continue;
+    seenTokens.add(token);
+    candidates.push({ token, displayName, uid });
+  }
+
+  // Match longer names first to prevent prefix collisions (e.g. "@Nguyễn Văn An Khang" vs "@Nguyễn Văn An")
+  candidates.sort((a, b) => b.token.length - a.token.length);
+
+  const occupied: Array<[number, number]> = [];
+  const mentions: ZaloGroupMention[] = [];
+
+  for (const cand of candidates) {
+    let from = 0;
+    while (from < text.length) {
+      const idx = text.indexOf(cand.token, from);
+      if (idx === -1) break;
+      const end = idx + cand.token.length;
+      const overlaps = occupied.some(([s, e]) => idx < e && end > s);
+      if (!overlaps && isMentionBoundaryOk(text, idx, end)) {
+        occupied.push([idx, end]);
+        mentions.push({
+          uid: cand.uid,
+          pos: idx,
+          len: cand.token.length,
+          displayName: cand.displayName,
+        });
+        from = end;
+      } else {
+        from = idx + 1;
+      }
+    }
+  }
+
+  mentions.sort((a, b) => a.pos - b.pos);
+  return mentions;
+}
+
+function findFeedbackWebFormUrl(items: ReminderDigestItem[]): string | undefined {
+  for (const item of items) {
+    if (item.docUrl === FEEDBACK_WEB_FORM_URL) return FEEDBACK_WEB_FORM_URL;
+    const normCode = (item.code || '').trim().toUpperCase();
+    if (normCode === 'FTC-001' || normalizeViText(item.title).includes('feedback web')) {
+      return item.docUrl || FEEDBACK_WEB_FORM_URL;
+    }
+  }
+  return undefined;
+}
+
 export function buildMemberReminderMessageText(
   member: MemberReminderDigest['member'],
   items: ReminderDigestItem[],
@@ -512,9 +611,12 @@ export function buildMemberReminderMessageText(
   appendGroup('🟠 HẠN HÔM NAY:', today);
   appendGroup('🔵 SẮP ĐẾN HẠN:', upcoming);
 
+  const feedbackFormUrl = findFeedbackWebFormUrl(items);
+
   lines.push(
     '',
     `────────────────────`,
+    ...(feedbackFormUrl ? [`📝 Form Feedback web: ${feedbackFormUrl}`] : []),
     `🔗 Quản lý đội: ${siteBase}/#/team`,
     `🔗 Điểm danh & Deadlines: ${siteBase}/#/attendance`,
     `— F3DN #25152 Deadline Bot`
@@ -593,10 +695,13 @@ export function buildGroupReminderMessageText(
     }
   }
 
+  const feedbackFormUrl = findFeedbackWebFormUrl(digests.flatMap((d) => d.items));
+
   text +=
     '\n\n' +
     [
       `━━━━━━━━━━━━━━━━━━━━`,
+      ...(feedbackFormUrl ? [`📝 Form Feedback web: ${feedbackFormUrl}`] : []),
       `🔗 Quản lý đội: ${siteBase}/#/team`,
       `🔗 Điểm danh & Deadlines: ${siteBase}/#/attendance`,
       `— F3DN #25152 Deadline Bot`,
@@ -896,6 +1001,7 @@ export async function buildMemberReminderDigests(
         urgency,
         priority: task.priority,
         statusLabel: teamTaskStatusLabel(task.status),
+        docUrl: resolveAutoDocUrl(undefined, task.title),
       });
     }
 
@@ -921,7 +1027,7 @@ export async function buildMemberReminderDigests(
         priority: dl.priority,
         statusLabel: dl.rawStatus || 'Chưa hoàn thành',
         sourceTab: dl.sourceTab,
-        docUrl: dl.docUrl,
+        docUrl: resolveAutoDocUrl(dl.docUrl, dl.title, dl.code),
       });
     }
 
@@ -1169,7 +1275,8 @@ const GROUP_DISPLAY_NAME = 'Nhóm Zalo F3DN';
 async function sendZaloForGroup(
   preview: ReminderPreviewResult,
   config: ReminderBotConfig,
-  normalizedGroupId: string
+  normalizedGroupId: string,
+  override?: { messageText: string; mentions: ZaloGroupMention[] }
 ): Promise<{ sent: boolean; provider?: string; error?: string }> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), OUTBOUND_TIMEOUT_MS);
@@ -1210,8 +1317,9 @@ async function sendZaloForGroup(
     }
 
     const groupPayload = preview.groupPreview;
-    const messageText = groupPayload.messageText;
-    const mentions = groupPayload.mentions.map(({ pos, uid, len }) => ({ pos, uid, len }));
+    const messageText = override ? override.messageText : groupPayload.messageText;
+    const rawMentions = override ? override.mentions : groupPayload.mentions;
+    const mentions = rawMentions.map(({ pos, uid, len }) => ({ pos, uid, len }));
     const groupItems = preview.digests.flatMap((d) =>
       d.items.map((item) => ({
         ...item,
@@ -1280,6 +1388,7 @@ export function runDeadlineReminders(opts: {
   channels?: ReminderChannel[];
   memberId?: string;
   target?: 'all' | 'group';
+  customMessageText?: string;
   force?: boolean;
   triggeredBy: 'cron' | 'manual' | 'scheduler';
   forceSheetSync?: boolean;
@@ -1297,6 +1406,7 @@ async function runDeadlineRemindersInternal(opts: {
   channels?: ReminderChannel[];
   memberId?: string;
   target?: 'all' | 'group';
+  customMessageText?: string;
   force?: boolean;
   triggeredBy: 'cron' | 'manual' | 'scheduler';
   forceSheetSync?: boolean;
@@ -1321,6 +1431,10 @@ async function runDeadlineRemindersInternal(opts: {
 
   const isGroupOnly = opts.target === 'group' || opts.memberId === '__group__';
   const effectiveMemberId = isGroupOnly ? undefined : opts.memberId;
+  const customMessage =
+    typeof opts.customMessageText === 'string'
+      ? truncateUtf16Safe(opts.customMessageText.trim(), MAX_CUSTOM_MESSAGE_LEN)
+      : '';
 
   const activeChannels: ReminderChannel[] =
     opts.channels && opts.channels.length > 0
@@ -1375,8 +1489,27 @@ async function runDeadlineRemindersInternal(opts: {
           continue;
         }
 
-        const alreadySent =
-          channel === 'gmail' ? digest.alreadySentToday.gmail : digest.alreadySentToday.zalo;
+        const isCustomSingle = Boolean(effectiveMemberId && customMessage);
+        const effectiveFingerprint = isCustomSingle
+          ? crypto
+              .createHash('sha256')
+              .update(`${digest.fingerprint}|${customMessage}`)
+              .digest('hex')
+              .slice(0, 16)
+          : digest.fingerprint;
+        const existingMemberLogs = dbSnapshot.teamManagement?.reminderLogs || [];
+        const alreadySent = isCustomSingle
+          ? existingMemberLogs.some(
+              (l) =>
+                l.dateKey === digest.dateKey &&
+                l.memberId === digest.member.id &&
+                l.channel === channel &&
+                l.status === 'sent' &&
+                l.fingerprint === effectiveFingerprint
+            )
+          : channel === 'gmail'
+            ? digest.alreadySentToday.gmail
+            : digest.alreadySentToday.zalo;
 
         if (!opts.force && alreadySent) {
           skippedCount += 1;
@@ -1390,10 +1523,14 @@ async function runDeadlineRemindersInternal(opts: {
           continue;
         }
 
+        const effectiveDigest = isCustomSingle
+          ? { ...digest, messageText: customMessage }
+          : digest;
+
         const sendRes =
           channel === 'gmail'
-            ? await sendGmailForDigest(digest)
-            : await sendZaloForDigest(digest, cfg);
+            ? await sendGmailForDigest(effectiveDigest)
+            : await sendZaloForDigest(effectiveDigest, cfg);
 
         const status: ReminderDeliveryStatus = sendRes.sent ? 'sent' : 'failed';
         if (status === 'sent') sentCount += 1;
@@ -1418,7 +1555,7 @@ async function runDeadlineRemindersInternal(opts: {
           channel,
           status,
           itemCount: digest.summary.total,
-          fingerprint: digest.fingerprint,
+          fingerprint: effectiveFingerprint,
           provider: sendRes.provider,
           error: sendRes.error,
           triggeredBy: opts.triggeredBy,
@@ -1461,8 +1598,16 @@ async function runDeadlineRemindersInternal(opts: {
         provider: cfg.zaloMode === 'oa' ? 'zalo-oa' : 'zalo-webhook',
         error: errMsg,
       });
-    } else if (preview.digests.length > 0 && normalizedGroupId) {
-      const groupFingerprint = computeGroupDigestFingerprint(preview.digests, normalizedGroupId);
+    } else if ((preview.digests.length > 0 || (isGroupOnly && Boolean(customMessage))) && normalizedGroupId) {
+      const baseFingerprint = computeGroupDigestFingerprint(preview.digests, normalizedGroupId);
+      const groupFingerprint =
+        isGroupOnly && customMessage
+          ? crypto
+              .createHash('sha256')
+              .update(`${baseFingerprint}|${customMessage}`)
+              .digest('hex')
+              .slice(0, 16)
+          : baseFingerprint;
       const existingLogs = dbSnapshot.teamManagement?.reminderLogs || [];
       const alreadySentGroupToday = existingLogs.some(
         (l) =>
@@ -1483,7 +1628,24 @@ async function runDeadlineRemindersInternal(opts: {
           itemCount: preview.summary.totalItems,
         });
       } else {
-        const sendRes = await sendZaloForGroup(preview, cfg, normalizedGroupId);
+        let groupOverride: { messageText: string; mentions: ZaloGroupMention[] } | undefined;
+        if (isGroupOnly && customMessage) {
+          const allowedMembers =
+            dbSnapshot.attendance && Array.isArray(dbSnapshot.attendance.allowedMembers)
+              ? dbSnapshot.attendance.allowedMembers
+              : createDefaultAllowedMembers();
+          const enabledAllowedMembers = allowedMembers.filter((m) => m.enabled);
+          const computedMentions = computeZaloMentionsForText(
+            customMessage,
+            enabledAllowedMembers,
+            cfg.zaloUserIdByMemberId
+          );
+          groupOverride = {
+            messageText: customMessage,
+            mentions: computedMentions,
+          };
+        }
+        const sendRes = await sendZaloForGroup(preview, cfg, normalizedGroupId, groupOverride);
         const status: ReminderDeliveryStatus = sendRes.sent ? 'sent' : 'failed';
         if (status === 'sent') sentCount += 1;
         else failedCount += 1;

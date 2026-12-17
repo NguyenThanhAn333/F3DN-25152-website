@@ -874,6 +874,174 @@ async function runTests() {
 
     console.log('   ✓ Zalo Group ID normalization, DM/Group toggles, @mentions filtering, dedup, and guards passed.');
 
+    // -------------------------------------------------------------------------
+    // Custom edited messageText + live @mentions recomputation E2E tests
+    const badCustomRes = await apiReq(srv2.baseUrl, '/api/team/reminders/send', {
+      method: 'POST',
+      cookie: owner2.cookie,
+      body: { target: 'group', customMessageText: 12345, force: true },
+    });
+    assert.equal(badCustomRes.status, 400, 'Non-string customMessageText must return 400');
+
+    // Note: At this point memberAn has zalo_uid_an_001, memberNhan has GROUP:999888777,
+    // memberThird has zalo_uid_third_003, memberFourth has no Zalo ID.
+    // Also include boundary collision traps: "@<An>h" and "contact@<An>.vn" must NOT match!
+    const customGroupBody = `  🚀🔥 Thông báo nhanh từ Mentor:\n• Nhắc @${memberAn.displayName} hoàn thành mạch (không tag @${memberAn.displayName}h hay contact@${memberAn.displayName}.vn).\n• Nhắc @${memberNhan.displayName} (group ID — không tag) và @${memberFourth.displayName} (chưa có ID).\n• Nhắc @${memberThird.displayName} chuẩn bị slide, và ping lại @${memberAn.displayName} lần 2!  `;
+    const customGroupSend = await apiReq(srv2.baseUrl, '/api/team/reminders/send', {
+      method: 'POST',
+      cookie: owner2.cookie,
+      body: {
+        channels: ['zalo'],
+        memberId: '__group__',
+        force: true,
+        customMessageText: customGroupBody,
+      },
+    });
+    assert.equal(customGroupSend.status, 200);
+    assert.equal(customGroupSend.json.summary.sent, 1);
+    const customGroupHook = webhook.received[webhook.received.length - 1];
+    assert.equal(customGroupHook.body.event, 'deadline_reminder_group');
+    assert.equal(
+      customGroupHook.body.messageText,
+      customGroupBody.trim(),
+      'Group webhook must receive trimmed customMessageText'
+    );
+    // 2 occurrences of memberAn + 1 occurrence of memberThird = 3 mentions (sorted by pos)
+    assert.equal(
+      customGroupHook.body.mentions.length,
+      3,
+      'Custom group text must recompute all valid personal @mentions and exclude group:/empty IDs'
+    );
+    for (let i = 0; i < customGroupHook.body.mentions.length; i += 1) {
+      const m = customGroupHook.body.mentions[i];
+      if (i > 0) {
+        assert.ok(
+          m.pos >= customGroupHook.body.mentions[i - 1].pos + customGroupHook.body.mentions[i - 1].len,
+          'Recomputed mentions must be sorted ascending and non-overlapping'
+        );
+      }
+      const expectedName =
+        m.uid === 'zalo_uid_an_001' ? memberAn.displayName : memberThird.displayName;
+      assert.equal(
+        customGroupHook.body.messageText.slice(m.pos, m.pos + m.len),
+        `@${expectedName}`,
+        `Recomputed mention slice at pos=${m.pos} len=${m.len} must exactly match @${expectedName}`
+      );
+    }
+
+    // Verify customMessageText > 4000 chars is truncated safely without splitting a UTF-16 surrogate pair
+    const oversizedCustom = `${'A'.repeat(3999)}🚀`;
+    const oversizedRes = await apiReq(srv2.baseUrl, '/api/team/reminders/send', {
+      method: 'POST',
+      cookie: owner2.cookie,
+      body: { target: 'group', force: true, customMessageText: oversizedCustom },
+    });
+    assert.equal(oversizedRes.status, 200);
+    assert.equal(oversizedRes.json.summary.sent, 1);
+    const truncatedMsg = webhook.received[webhook.received.length - 1].body.messageText;
+    assert.equal(
+      truncatedMsg.length,
+      3999,
+      'customMessageText truncation at 4000 must drop a split high surrogate instead of emitting invalid UTF-16'
+    );
+    const lastUnit = truncatedMsg.charCodeAt(truncatedMsg.length - 1);
+    assert.ok(
+      lastUnit < 0xd800 || lastUnit > 0xdbff,
+      'Truncated customMessageText must never end with a lone high surrogate'
+    );
+
+    // Individual member customMessageText (Zalo DM) + force:false custom dedup isolation
+    await apiReq(srv2.baseUrl, '/api/team/reminders/config', {
+      method: 'PUT',
+      cookie: owner2.cookie,
+      body: { zaloDmEnabled: true },
+    });
+    const customDmText = 'Chào An, nhớ kiểm tra lại cảm biến trước 18h hôm nay nhé!';
+    const customDmSend = await apiReq(srv2.baseUrl, '/api/team/reminders/send', {
+      method: 'POST',
+      cookie: owner2.cookie,
+      body: {
+        channels: ['zalo'],
+        memberId: memberAn.id,
+        force: false,
+        customMessageText: `  ${customDmText}  `,
+      },
+    });
+    assert.equal(customDmSend.status, 200);
+    assert.equal(
+      customDmSend.json.summary.sent,
+      1,
+      'Distinct custom DM with force:false must NOT be skipped by earlier default DM log'
+    );
+    const customDmHook = webhook.received[webhook.received.length - 1];
+    assert.equal(customDmHook.body.event, 'deadline_reminder');
+    assert.equal(customDmHook.body.member.id, memberAn.id);
+    assert.equal(
+      customDmHook.body.messageText,
+      customDmText,
+      'Individual Zalo DM webhook must receive trimmed customMessageText'
+    );
+    const customDmDedup = await apiReq(srv2.baseUrl, '/api/team/reminders/send', {
+      method: 'POST',
+      cookie: owner2.cookie,
+      body: {
+        channels: ['zalo'],
+        memberId: memberAn.id,
+        force: false,
+        customMessageText: customDmText,
+      },
+    });
+    assert.equal(customDmDedup.status, 200);
+    assert.equal(
+      customDmDedup.json.summary.skipped,
+      1,
+      'Identical custom DM sent twice on same day with force:false must dedup'
+    );
+    console.log('   ✓ Custom edited messageText (Group + boundary-safe @mentions, UTF-16-safe 4000 cap, Individual DM dedup) passed.');
+
+    // -------------------------------------------------------------------------
+    // Auto Google Form Feedback web link E2E test
+    const FEEDBACK_FORM_URL =
+      'https://docs.google.com/forms/d/1ZIQxk-XdUgD0RLunAlmb5Kc6YPWnbGu_UFJ1hgSHu_E/viewform';
+    await createTask({
+      title: 'Feedback web đội tuyển F3DN',
+      description: 'Mỗi thành viên điền form góp ý giao diện website',
+      department: 'all',
+      assigneeKeys: [memberAn.id, memberNhan.id],
+      dueDate: getTodayIsoVn(0),
+      priority: 'medium',
+    });
+
+    const prevFeedback = await apiReq(srv2.baseUrl, '/api/team/reminders/preview', {
+      cookie: owner2.cookie,
+    });
+    assert.equal(prevFeedback.status, 200);
+    const anFbDigest = prevFeedback.json.digests.find((d) => d.member.id === memberAn.id);
+    const fbTaskItem = anFbDigest?.items.find((i) => i.title.includes('Feedback web'));
+    assert.ok(fbTaskItem, 'Feedback web task must be present in member digest');
+    assert.equal(
+      fbTaskItem.docUrl,
+      FEEDBACK_FORM_URL,
+      'Feedback web task must automatically get the public Google Form docUrl'
+    );
+    const expectedFooterLine = `📝 Form Feedback web: ${FEEDBACK_FORM_URL}`;
+    assert.ok(
+      anFbDigest.messageText.includes(expectedFooterLine),
+      'Member reminder messageText must include Feedback web form link in footer'
+    );
+    const groupFbText = prevFeedback.json.groupPreview.messageText;
+    const occurrences = groupFbText.split(FEEDBACK_FORM_URL).length - 1;
+    assert.equal(
+      occurrences,
+      1,
+      'Group reminder messageText must include Feedback web form link exactly ONCE in footer'
+    );
+    assert.ok(
+      groupFbText.includes(expectedFooterLine),
+      'Group reminder footer must contain formatted Feedback web form line'
+    );
+    console.log('   ✓ Auto Feedback web Google Form docUrl & deduplicated footer link passed.');
+
     console.log('\nALL REMINDER BOT E2E TESTS PASSED (0 ERRORS)!');
   } finally {
     if (srv1) await srv1.stop();

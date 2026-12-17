@@ -1033,6 +1033,7 @@ export const apiClient = {
     channels?: ReminderChannel[];
     memberId?: string;
     target?: 'all' | 'group';
+    customMessageText?: string;
     force?: boolean;
     forceSheet?: boolean;
   }) =>

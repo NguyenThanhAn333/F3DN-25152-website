@@ -21,6 +21,8 @@ interface DeadlineBotPanelProps {
 
 type BulkChannelChoice = 'both' | 'gmail' | 'zalo';
 
+const MAX_CUSTOM_MESSAGE_LEN = 4000;
+
 function formatVnDateTime(iso?: string): string {
   if (!iso) return '—';
   const dt = new Date(iso);
@@ -140,6 +142,108 @@ const SpinnerIcon: React.FC<{ size?: number }> = ({ size = 14 }) => (
   </svg>
 );
 
+const EditIcon: React.FC<{ size?: number }> = ({ size = 14 }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden="true">
+    <path
+      d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5Z"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    />
+  </svg>
+);
+
+const EyeIcon: React.FC<{ size?: number }> = ({ size = 14 }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden="true">
+    <path
+      d="M2.5 12s3.5-6.5 9.5-6.5S21.5 12 21.5 12s-3.5 6.5-9.5 6.5S2.5 12 2.5 12Z"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    />
+    <circle cx="12" cy="12" r="2.7" stroke="currentColor" strokeWidth="1.8" />
+  </svg>
+);
+
+const ResetIcon: React.FC<{ size?: number }> = ({ size = 14 }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden="true">
+    <path
+      d="M3 12a9 9 0 1 0 3-6.7L3 8m0-5v5h5"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    />
+  </svg>
+);
+
+interface MentionCandidate {
+  displayName: string;
+  zaloUserId: string;
+}
+
+const MENTION_WORD_CHAR_RE = /[\p{L}\p{N}\p{M}_]/u;
+
+function isMentionBoundaryOk(text: string, start: number, end: number): boolean {
+  const prevChar = start > 0 ? text[start - 1] : '';
+  const nextChar = end < text.length ? text[end] : '';
+  if (prevChar && MENTION_WORD_CHAR_RE.test(prevChar)) return false;
+  if (nextChar && MENTION_WORD_CHAR_RE.test(nextChar)) return false;
+  return true;
+}
+
+function computeClientZaloMentions(
+  text: string,
+  candidatesInput: MentionCandidate[]
+): ZaloGroupMention[] {
+  if (!text || candidatesInput.length === 0) return [];
+  const seenTokens = new Set<string>();
+  const candidates: Array<{ token: string; displayName: string; uid: string }> = [];
+
+  for (const m of candidatesInput) {
+    const displayName = (m.displayName || '').trim();
+    if (!displayName) continue;
+    const rawUid = (m.zaloUserId || '').trim();
+    if (!hasValidPersonalZaloId(rawUid)) continue;
+    const token = `@${displayName}`;
+    if (seenTokens.has(token)) continue;
+    seenTokens.add(token);
+    candidates.push({ token, displayName, uid: rawUid });
+  }
+
+  candidates.sort((a, b) => b.token.length - a.token.length);
+
+  const occupied: Array<[number, number]> = [];
+  const mentions: ZaloGroupMention[] = [];
+
+  for (const cand of candidates) {
+    let from = 0;
+    while (from < text.length) {
+      const idx = text.indexOf(cand.token, from);
+      if (idx === -1) break;
+      const end = idx + cand.token.length;
+      const overlaps = occupied.some(([s, e]) => idx < e && end > s);
+      if (!overlaps && isMentionBoundaryOk(text, idx, end)) {
+        occupied.push([idx, end]);
+        mentions.push({
+          uid: cand.uid,
+          pos: idx,
+          len: cand.token.length,
+          displayName: cand.displayName,
+        });
+        from = end;
+      } else {
+        from = idx + 1;
+      }
+    }
+  }
+
+  mentions.sort((a, b) => a.pos - b.pos);
+  return mentions;
+}
+
 interface HighlightRange {
   start: number;
   end: number;
@@ -151,7 +255,7 @@ interface HighlightRange {
 function renderGroupMessageWithMentions(
   messageText: string,
   mentions: ZaloGroupMention[],
-  digests: MemberReminderDigest[],
+  candidates: MentionCandidate[],
   isVi: boolean
 ): React.ReactNode {
   if (!messageText) return null;
@@ -173,31 +277,35 @@ function renderGroupMessageWithMentions(
     ranges.some((r) => start < r.end && end > r.start);
 
   // Also highlight @Name for members who don't have a personal Zalo ID yet (distinct muted style)
-  let searchCursor = 0;
-  for (const d of digests) {
-    if (hasValidPersonalZaloId(d.member.zaloUserId)) continue;
-    const cleanName = (d.member.displayName || '').trim();
-    if (!cleanName) continue;
-    const token = `@${cleanName}`;
-    const classSuffix = d.member.className ? ` (${d.member.className})` : '';
-    const needle = `\n\n${token}${classSuffix} — `;
-    let scanFrom = searchCursor;
+  const untaggedCandidates = candidates
+    .filter((m) => !hasValidPersonalZaloId(m.zaloUserId) && (m.displayName || '').trim().length > 0)
+    .map((m) => ({
+      cleanName: m.displayName.trim(),
+      token: `@${m.displayName.trim()}`,
+    }))
+    .sort((a, b) => b.token.length - a.token.length);
+
+  const seenUntagged = new Set<string>();
+  for (const cand of untaggedCandidates) {
+    if (seenUntagged.has(cand.token)) continue;
+    seenUntagged.add(cand.token);
+    let scanFrom = 0;
     while (scanFrom < messageText.length) {
-      const found = messageText.indexOf(needle, scanFrom);
+      const found = messageText.indexOf(cand.token, scanFrom);
       if (found === -1) break;
-      const start = found + 2;
-      const end = start + token.length;
-      if (!overlapsExisting(start, end)) {
+      const start = found;
+      const end = start + cand.token.length;
+      if (!overlapsExisting(start, end) && isMentionBoundaryOk(messageText, start, end)) {
         ranges.push({
           start,
           end,
           tagged: false,
-          displayName: cleanName,
+          displayName: cand.cleanName,
         });
-        searchCursor = end;
-        break;
+        scanFrom = end;
+      } else {
+        scanFrom = found + 1;
       }
-      scanFrom = end;
     }
   }
 
@@ -300,6 +408,10 @@ export const DeadlineBotPanel: React.FC<DeadlineBotPanelProps> = ({ isVi, me, on
   const [bulkChannel, setBulkChannel] = useState<BulkChannelChoice>('both');
   const [forceResend, setForceResend] = useState(false);
   const [expandedMemberId, setExpandedMemberId] = useState<string | null>(null);
+  const [groupEditMode, setGroupEditMode] = useState(false);
+  const [groupMessageDraft, setGroupMessageDraft] = useState<string | null>(null);
+  const [memberDrafts, setMemberDrafts] = useState<Record<string, string>>({});
+  const [editingMemberId, setEditingMemberId] = useState<string | null>(null);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const copiedTimerRef = useRef<number | null>(null);
   const [subView, setSubView] = useState<'preview' | 'config' | 'zalo-ids' | 'logs'>('preview');
@@ -496,13 +608,59 @@ export const DeadlineBotPanel: React.FC<DeadlineBotPanelProps> = ({ isVi, me, on
     }
   };
 
+  const defaultGroupText = preview?.groupPreview?.messageText || '';
+  const effectiveGroupText = groupMessageDraft !== null ? groupMessageDraft : defaultGroupText;
+  const isGroupEdited = groupMessageDraft !== null && groupMessageDraft !== defaultGroupText;
+
+  const allMentionCandidates = useMemo<MentionCandidate[]>(() => {
+    const byName = new Map<string, MentionCandidate>();
+    const upsert = (rawName: string, rawUid?: string) => {
+      const cleanName = (rawName || '').trim();
+      if (!cleanName) return;
+      const nextUid = (rawUid || '').trim();
+      const existing = byName.get(cleanName);
+      if (!existing || (!hasValidPersonalZaloId(existing.zaloUserId) && hasValidPersonalZaloId(nextUid))) {
+        byName.set(cleanName, {
+          displayName: cleanName,
+          zaloUserId: hasValidPersonalZaloId(nextUid) ? nextUid : existing?.zaloUserId || nextUid,
+        });
+      }
+    };
+    for (const m of members) {
+      upsert(m.displayName, m.zaloUserId);
+    }
+    for (const d of preview?.digests || []) {
+      upsert(d.member.displayName, d.member.zaloUserId);
+    }
+    return Array.from(byName.values());
+  }, [members, preview?.digests]);
+
+  const liveGroupMentions = useMemo<ZaloGroupMention[]>(() => {
+    if (!isGroupEdited) {
+      return preview?.groupPreview?.mentions || [];
+    }
+    return computeClientZaloMentions(effectiveGroupText, allMentionCandidates);
+  }, [isGroupEdited, effectiveGroupText, allMentionCandidates, preview?.groupPreview?.mentions]);
+
   const handleSendZaloGroup = async () => {
+    const trimmedCustom = isGroupEdited ? effectiveGroupText.trim() : '';
+    if (isGroupEdited && !trimmedCustom) {
+      onToast({
+        title: isVi ? 'Tin nhắn Nhóm đang trống' : 'Group message is empty',
+        message: isVi
+          ? 'Vui lòng nhập nội dung hoặc bấm "Khôi phục mẫu gốc".'
+          : 'Enter a message or click "Restore Default".',
+        type: 'warning',
+      });
+      return;
+    }
     setSendingGroup(true);
     try {
       const res = await apiClient.sendTeamReminders({
         channels: ['zalo'],
         memberId: '__group__',
         force: true,
+        ...(trimmedCustom ? { customMessageText: trimmedCustom } : {}),
       });
       setLogs(res.logs);
       if (res.lastRunAt) {
@@ -513,12 +671,20 @@ export const DeadlineBotPanel: React.FC<DeadlineBotPanelProps> = ({ isVi, me, on
       const entry = res.results[0];
       if (entry?.status === 'sent') {
         onToast({
-          title: isVi
-            ? 'Đã gửi tổng hợp deadline vào Nhóm Zalo'
-            : 'Sent deadline summary to Zalo Group',
-          message: isVi
-            ? `Đã tổng hợp ${res.summary.targetedMembers} thành viên (${entry.itemCount} nhiệm vụ).`
-            : `Aggregated ${res.summary.targetedMembers} members (${entry.itemCount} items).`,
+          title: trimmedCustom
+            ? isVi
+              ? 'Đã gửi tin nhắn tùy chỉnh vào Nhóm Zalo'
+              : 'Sent custom message to Zalo Group'
+            : isVi
+              ? 'Đã gửi tổng hợp deadline vào Nhóm Zalo'
+              : 'Sent deadline summary to Zalo Group',
+          message: trimmedCustom
+            ? isVi
+              ? `Đã gửi nội dung đã chỉnh sửa (${liveGroupMentions.length} @tag thật).`
+              : `Sent edited content (${liveGroupMentions.length} live @mentions).`
+            : isVi
+              ? `Đã tổng hợp ${res.summary.targetedMembers} thành viên (${entry.itemCount} nhiệm vụ).`
+              : `Aggregated ${res.summary.targetedMembers} members (${entry.itemCount} items).`,
           type: 'success',
         });
       } else if (!entry && res.summary.targetedMembers === 0) {
@@ -596,6 +762,19 @@ export const DeadlineBotPanel: React.FC<DeadlineBotPanelProps> = ({ isVi, me, on
     digest: MemberReminderDigest,
     channel: ReminderChannel
   ) => {
+    const rawDraft = memberDrafts[digest.member.id];
+    const isMemberEdited = rawDraft !== undefined && rawDraft !== digest.messageText;
+    const trimmedCustom = isMemberEdited ? rawDraft.trim() : '';
+    if (channel === 'zalo' && isMemberEdited && !trimmedCustom) {
+      onToast({
+        title: isVi ? 'Nội dung tin nhắn đang trống' : 'Message text is empty',
+        message: isVi
+          ? 'Vui lòng nhập nội dung hoặc bấm "Khôi phục mẫu gốc".'
+          : 'Enter a message or click "Restore Default".',
+        type: 'warning',
+      });
+      return;
+    }
     const opKey = `${digest.member.id}:${channel}`;
     setSendingMemberKey(opKey);
     try {
@@ -603,6 +782,7 @@ export const DeadlineBotPanel: React.FC<DeadlineBotPanelProps> = ({ isVi, me, on
         memberId: digest.member.id,
         channels: [channel],
         force: true,
+        ...(channel === 'zalo' && trimmedCustom ? { customMessageText: trimmedCustom } : {}),
       });
       setLogs(res.logs);
       if (res.lastRunAt) {
@@ -650,8 +830,8 @@ export const DeadlineBotPanel: React.FC<DeadlineBotPanelProps> = ({ isVi, me, on
   };
 
   const handleCopyGroupMessage = async () => {
-    const text = preview?.groupPreview?.messageText || '';
-    if (!text) return;
+    const text = effectiveGroupText;
+    if (!text.trim()) return;
     try {
       await navigator.clipboard.writeText(text);
       markCopied('__group__');
@@ -671,8 +851,19 @@ export const DeadlineBotPanel: React.FC<DeadlineBotPanelProps> = ({ isVi, me, on
   };
 
   const handleCopyZaloMessage = async (digest: MemberReminderDigest) => {
+    const text = memberDrafts[digest.member.id] ?? digest.messageText;
+    if (!text.trim()) {
+      onToast({
+        title: isVi ? 'Nội dung tin nhắn đang trống' : 'Message text is empty',
+        message: isVi
+          ? 'Vui lòng nhập nội dung hoặc bấm "Khôi phục".'
+          : 'Enter a message or click "Reset".',
+        type: 'warning',
+      });
+      return;
+    }
     try {
-      await navigator.clipboard.writeText(digest.messageText);
+      await navigator.clipboard.writeText(text);
       markCopied(digest.member.id);
       onToast({
         title: isVi
@@ -911,9 +1102,11 @@ export const DeadlineBotPanel: React.FC<DeadlineBotPanelProps> = ({ isVi, me, on
       {subView === 'preview' && (() => {
         const groupPreview = preview?.groupPreview;
         const totalMembers = preview?.summary.membersWithDeadlines ?? 0;
-        const taggedCount = groupPreview?.mentions.length ?? 0;
-        const untaggedCount = Math.max(0, totalMembers - taggedCount);
-        const hasGroupMessage = Boolean(groupPreview?.messageText);
+        const taggedCount = liveGroupMentions.length;
+        const defaultTaggedCount = groupPreview?.mentions.length ?? 0;
+        const untaggedCount = Math.max(0, totalMembers - defaultTaggedCount);
+        const hasGroupMessage = Boolean(effectiveGroupText.trim());
+        const showGroupBubble = Boolean(defaultGroupText) || isGroupEdited || groupEditMode;
 
         return (
           <div className="space-y-5">
@@ -1063,6 +1256,48 @@ export const DeadlineBotPanel: React.FC<DeadlineBotPanelProps> = ({ isVi, me, on
 
                   <button
                     type="button"
+                    onClick={() => setGroupEditMode((prev) => !prev)}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl text-xs font-bold border cursor-pointer transition hover:brightness-110"
+                    style={{
+                      background: groupEditMode ? 'var(--accent-soft)' : 'var(--bg-raised)',
+                      borderColor: groupEditMode ? 'var(--accent)' : 'var(--line-strong)',
+                      color: groupEditMode ? 'var(--accent)' : 'var(--fg)',
+                    }}
+                  >
+                    {groupEditMode ? <EyeIcon size={14} /> : <EditIcon size={14} />}
+                    <span>
+                      {groupEditMode
+                        ? isVi
+                          ? 'Xem trước @tag'
+                          : 'Preview @tags'
+                        : defaultGroupText
+                          ? isVi
+                            ? 'Sửa tin nhắn'
+                            : 'Edit Message'
+                          : isVi
+                            ? 'Soạn tin nhắn'
+                            : 'Compose Message'}
+                    </span>
+                  </button>
+
+                  {isGroupEdited && (
+                    <button
+                      type="button"
+                      onClick={() => setGroupMessageDraft(null)}
+                      className="inline-flex items-center gap-1.5 px-3 py-2.5 rounded-xl text-xs font-bold border cursor-pointer transition hover:brightness-110"
+                      style={{
+                        background: 'rgba(245,158,11,0.1)',
+                        borderColor: 'var(--amber)',
+                        color: 'var(--amber)',
+                      }}
+                    >
+                      <ResetIcon size={14} />
+                      <span>{isVi ? 'Khôi phục mẫu gốc' : 'Restore Default'}</span>
+                    </button>
+                  )}
+
+                  <button
+                    type="button"
                     disabled={!hasGroupMessage}
                     onClick={() => void handleCopyGroupMessage()}
                     className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl text-xs font-bold border cursor-pointer transition hover:brightness-110 disabled:opacity-45 disabled:cursor-not-allowed"
@@ -1124,9 +1359,13 @@ export const DeadlineBotPanel: React.FC<DeadlineBotPanelProps> = ({ isVi, me, on
                     }}
                   >
                     <span>
-                      {isVi
-                        ? `@tag thật: ${taggedCount}/${totalMembers} thành viên`
-                        : `Live @mentions: ${taggedCount}/${totalMembers}`}
+                      {isGroupEdited
+                        ? isVi
+                          ? `@tag thật: ${taggedCount} (đang tùy chỉnh)`
+                          : `Live @mentions: ${taggedCount} (custom)`
+                        : isVi
+                          ? `@tag thật: ${taggedCount}/${totalMembers} thành viên`
+                          : `Live @mentions: ${taggedCount}/${totalMembers}`}
                     </span>
                   </span>
 
@@ -1165,7 +1404,7 @@ export const DeadlineBotPanel: React.FC<DeadlineBotPanelProps> = ({ isVi, me, on
               </div>
 
               {/* Simulated Zalo Chat Bubble */}
-              {!hasGroupMessage ? (
+              {!showGroupBubble ? (
                 <div
                   className="rounded-2xl border p-8 text-center space-y-1.5"
                   style={{ background: 'var(--bg-raised)', borderColor: 'var(--line)' }}
@@ -1203,44 +1442,111 @@ export const DeadlineBotPanel: React.FC<DeadlineBotPanelProps> = ({ isVi, me, on
 
                     {/* Chat Bubble Body */}
                     <div className="flex-1 min-w-0 space-y-1.5">
-                      <div className="flex flex-wrap items-center gap-2 px-1">
-                        <span className="text-xs font-bold" style={{ color: 'var(--fg)' }}>
-                          F3DN #25152 Bot
-                        </span>
-                        <span
-                          className="px-1.5 py-0.5 rounded text-[10px] font-mono font-bold"
-                          style={{ background: 'var(--accent-soft)', color: 'var(--accent)' }}
-                        >
-                          BOT
-                        </span>
+                      <div className="flex flex-wrap items-center justify-between gap-2 px-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="text-xs font-bold" style={{ color: 'var(--fg)' }}>
+                            F3DN #25152 Bot
+                          </span>
+                          <span
+                            className="px-1.5 py-0.5 rounded text-[10px] font-mono font-bold"
+                            style={{ background: 'var(--accent-soft)', color: 'var(--accent)' }}
+                          >
+                            BOT
+                          </span>
+                          <span className="text-[11px] font-mono" style={{ color: 'var(--fg-faint)' }}>
+                            {groupEditMode
+                              ? isVi
+                                ? 'Đang chỉnh sửa tin nhắn Nhóm Zalo'
+                                : 'Editing Zalo Group message'
+                              : isVi
+                                ? 'Xem trước tin nhắn Nhóm Zalo'
+                                : 'Zalo Group Preview'}
+                          </span>
+                          {isGroupEdited && (
+                            <span
+                              className="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold border"
+                              style={{
+                                background: 'rgba(245,158,11,0.12)',
+                                borderColor: 'var(--amber)',
+                                color: 'var(--amber)',
+                              }}
+                            >
+                              {isVi ? 'Đã chỉnh sửa' : 'Edited'}
+                            </span>
+                          )}
+                        </div>
                         <span className="text-[11px] font-mono" style={{ color: 'var(--fg-faint)' }}>
-                          {isVi ? 'Xem trước tin nhắn Nhóm Zalo' : 'Zalo Group Preview'}
+                          {effectiveGroupText.length}/{MAX_CUSTOM_MESSAGE_LEN}
                         </span>
                       </div>
 
-                      <div
-                        className="rounded-2xl rounded-tl-sm border px-4 py-3.5 max-h-[380px] overflow-y-auto"
-                        style={{
-                          background: 'var(--bg-raised)',
-                          borderColor: 'var(--line-strong)',
-                          boxShadow: 'var(--shadow-1)',
-                        }}
-                        data-lenis-prevent
-                        data-lenis-prevent-wheel
-                        data-lenis-prevent-touch
-                      >
-                        <div
-                          className="text-[13px] leading-relaxed whitespace-pre-wrap break-words font-sans"
-                          style={{ color: 'var(--fg)' }}
-                        >
-                          {renderGroupMessageWithMentions(
-                            groupPreview?.messageText || '',
-                            groupPreview?.mentions || [],
-                            preview?.digests || [],
-                            isVi
-                          )}
+                      {groupEditMode ? (
+                        <div className="space-y-2">
+                          <textarea
+                            value={effectiveGroupText}
+                            onChange={(e) => setGroupMessageDraft(e.target.value)}
+                            maxLength={MAX_CUSTOM_MESSAGE_LEN}
+                            rows={14}
+                            placeholder={
+                              isVi
+                                ? 'Nhập nội dung tin nhắn gửi vào Nhóm Zalo (gõ @Họ Tên để tự động tag xanh)...'
+                                : 'Edit Zalo Group message (type @Full Name to auto-tag)...'
+                            }
+                            className="w-full rounded-2xl rounded-tl-sm border px-4 py-3 text-[13px] leading-relaxed font-sans resize-y focus:outline-none"
+                            style={{
+                              background: 'var(--bg-raised)',
+                              borderColor: 'var(--accent)',
+                              color: 'var(--fg)',
+                              boxShadow: 'var(--shadow-1)',
+                            }}
+                            data-lenis-prevent
+                            data-lenis-prevent-wheel
+                            data-lenis-prevent-touch
+                          />
+                          <div className="flex flex-wrap items-center justify-between gap-2 px-1 text-[11px] font-mono">
+                            <span style={{ color: 'var(--fg-muted)' }}>
+                              {isVi
+                                ? `Tự động phát hiện ${liveGroupMentions.length} @tag thật khi gửi (giữ đúng @Họ Tên thành viên).`
+                                : `Auto-detecting ${liveGroupMentions.length} live @mentions on send (keep exact @Display Name).`}
+                            </span>
+                            <span
+                              style={{
+                                color:
+                                  effectiveGroupText.length >= MAX_CUSTOM_MESSAGE_LEN
+                                    ? 'var(--danger)'
+                                    : 'var(--fg-faint)',
+                              }}
+                            >
+                              {effectiveGroupText.length}/{MAX_CUSTOM_MESSAGE_LEN}{' '}
+                              {isVi ? 'ký tự' : 'chars'}
+                            </span>
+                          </div>
                         </div>
-                      </div>
+                      ) : (
+                        <div
+                          className="rounded-2xl rounded-tl-sm border px-4 py-3.5 max-h-[380px] overflow-y-auto"
+                          style={{
+                            background: 'var(--bg-raised)',
+                            borderColor: isGroupEdited ? 'var(--amber)' : 'var(--line-strong)',
+                            boxShadow: 'var(--shadow-1)',
+                          }}
+                          data-lenis-prevent
+                          data-lenis-prevent-wheel
+                          data-lenis-prevent-touch
+                        >
+                          <div
+                            className="text-[13px] leading-relaxed whitespace-pre-wrap break-words font-sans"
+                            style={{ color: 'var(--fg)' }}
+                          >
+                            {renderGroupMessageWithMentions(
+                              effectiveGroupText,
+                              liveGroupMentions,
+                              allMentionCandidates,
+                              isVi
+                            )}
+                          </div>
+                        </div>
+                      )}
                     </div>
                   </div>
                 </div>
@@ -1615,49 +1921,156 @@ export const DeadlineBotPanel: React.FC<DeadlineBotPanelProps> = ({ isVi, me, on
                             </div>
 
                             {/* Right column: Individual Zalo Chat Bubble */}
-                            <div className="space-y-2">
-                              <div
-                                className="text-[10px] font-mono uppercase tracking-wider font-bold"
-                                style={{ color: 'var(--fg-faint)' }}
-                              >
-                                {isVi ? 'Bong bóng tin nhắn Zalo riêng' : 'Direct Zalo Message Bubble'}
-                              </div>
-                              <div className="flex items-start gap-2.5">
-                                <div
-                                  className="w-7 h-7 rounded-xl border flex items-center justify-center shrink-0 mt-0.5"
-                                  style={{
-                                    background: 'var(--accent-fill)',
-                                    borderColor: 'var(--line-strong)',
-                                    color: 'var(--on-accent)',
-                                  }}
-                                >
-                                  <TeamBotIllust size={14} />
-                                </div>
-                                <div className="flex-1 min-w-0 space-y-1">
-                                  <div className="flex items-center gap-1.5 px-0.5">
-                                    <span className="text-[11px] font-bold" style={{ color: 'var(--fg)' }}>
-                                      F3DN #25152 Bot
-                                    </span>
-                                    <span className="text-[10px] font-mono" style={{ color: 'var(--fg-faint)' }}>
-                                      → {digest.member.displayName}
-                                    </span>
+                            {(() => {
+                              const rawMemberDraft = memberDrafts[digest.member.id];
+                              const isMemberEdited =
+                                rawMemberDraft !== undefined && rawMemberDraft !== digest.messageText;
+                              const effectiveMemberText =
+                                rawMemberDraft !== undefined ? rawMemberDraft : digest.messageText;
+                              const isEditingMember = editingMemberId === digest.member.id;
+
+                              return (
+                                <div className="space-y-2">
+                                  <div className="flex flex-wrap items-center justify-between gap-2">
+                                    <div className="flex items-center gap-2">
+                                      <span
+                                        className="text-[10px] font-mono uppercase tracking-wider font-bold"
+                                        style={{ color: 'var(--fg-faint)' }}
+                                      >
+                                        {isVi ? 'Bong bóng tin nhắn Zalo riêng' : 'Direct Zalo Message Bubble'}
+                                      </span>
+                                      {isMemberEdited && (
+                                        <span
+                                          className="px-1.5 py-0.5 rounded-full text-[9px] font-mono font-bold border"
+                                          style={{
+                                            background: 'rgba(245,158,11,0.12)',
+                                            borderColor: 'var(--amber)',
+                                            color: 'var(--amber)',
+                                          }}
+                                        >
+                                          {isVi ? 'Đã sửa' : 'Edited'}
+                                        </span>
+                                      )}
+                                    </div>
+                                    <div className="flex items-center gap-1.5">
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          setEditingMemberId(isEditingMember ? null : digest.member.id)
+                                        }
+                                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold border cursor-pointer transition hover:brightness-110"
+                                        style={{
+                                          background: isEditingMember
+                                            ? 'var(--accent-soft)'
+                                            : 'var(--bg-raised)',
+                                          borderColor: isEditingMember
+                                            ? 'var(--accent)'
+                                            : 'var(--line-strong)',
+                                          color: isEditingMember ? 'var(--accent)' : 'var(--fg)',
+                                        }}
+                                      >
+                                        {isEditingMember ? <EyeIcon size={12} /> : <EditIcon size={12} />}
+                                        <span>
+                                          {isEditingMember
+                                            ? isVi
+                                              ? 'Xem trước'
+                                              : 'Preview'
+                                            : isVi
+                                              ? 'Sửa tin nhắn'
+                                              : 'Edit'}
+                                        </span>
+                                      </button>
+                                      {isMemberEdited && (
+                                        <button
+                                          type="button"
+                                          onClick={() =>
+                                            setMemberDrafts((prev) => {
+                                              const next = { ...prev };
+                                              delete next[digest.member.id];
+                                              return next;
+                                            })
+                                          }
+                                          className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-bold border cursor-pointer transition hover:brightness-110"
+                                          style={{
+                                            background: 'rgba(245,158,11,0.1)',
+                                            borderColor: 'var(--amber)',
+                                            color: 'var(--amber)',
+                                          }}
+                                        >
+                                          <ResetIcon size={12} />
+                                          <span>{isVi ? 'Khôi phục' : 'Reset'}</span>
+                                        </button>
+                                      )}
+                                    </div>
                                   </div>
-                                  <div
-                                    className="rounded-2xl rounded-tl-sm border px-3.5 py-3 text-xs leading-relaxed whitespace-pre-wrap break-words max-h-[320px] overflow-y-auto"
-                                    style={{
-                                      background: 'var(--bg-raised)',
-                                      borderColor: 'var(--line-strong)',
-                                      color: 'var(--fg)',
-                                    }}
-                                    data-lenis-prevent
-                                    data-lenis-prevent-wheel
-                                    data-lenis-prevent-touch
-                                  >
-                                    {digest.messageText}
+                                  <div className="flex items-start gap-2.5">
+                                    <div
+                                      className="w-7 h-7 rounded-xl border flex items-center justify-center shrink-0 mt-0.5"
+                                      style={{
+                                        background: 'var(--accent-fill)',
+                                        borderColor: 'var(--line-strong)',
+                                        color: 'var(--on-accent)',
+                                      }}
+                                    >
+                                      <TeamBotIllust size={14} />
+                                    </div>
+                                    <div className="flex-1 min-w-0 space-y-1">
+                                      <div className="flex items-center justify-between gap-1.5 px-0.5">
+                                        <div className="flex items-center gap-1.5">
+                                          <span className="text-[11px] font-bold" style={{ color: 'var(--fg)' }}>
+                                            F3DN #25152 Bot
+                                          </span>
+                                          <span className="text-[10px] font-mono" style={{ color: 'var(--fg-faint)' }}>
+                                            → {digest.member.displayName}
+                                          </span>
+                                        </div>
+                                        <span className="text-[10px] font-mono" style={{ color: 'var(--fg-faint)' }}>
+                                          {effectiveMemberText.length}/{MAX_CUSTOM_MESSAGE_LEN}
+                                        </span>
+                                      </div>
+                                      {isEditingMember ? (
+                                        <textarea
+                                          value={effectiveMemberText}
+                                          onChange={(e) =>
+                                            setMemberDrafts((prev) => ({
+                                              ...prev,
+                                              [digest.member.id]: e.target.value,
+                                            }))
+                                          }
+                                          maxLength={MAX_CUSTOM_MESSAGE_LEN}
+                                          rows={10}
+                                          className="w-full rounded-2xl rounded-tl-sm border px-3.5 py-2.5 text-xs leading-relaxed font-sans resize-y focus:outline-none"
+                                          style={{
+                                            background: 'var(--bg-raised)',
+                                            borderColor: 'var(--accent)',
+                                            color: 'var(--fg)',
+                                          }}
+                                          data-lenis-prevent
+                                          data-lenis-prevent-wheel
+                                          data-lenis-prevent-touch
+                                        />
+                                      ) : (
+                                        <div
+                                          className="rounded-2xl rounded-tl-sm border px-3.5 py-3 text-xs leading-relaxed whitespace-pre-wrap break-words max-h-[320px] overflow-y-auto"
+                                          style={{
+                                            background: 'var(--bg-raised)',
+                                            borderColor: isMemberEdited
+                                              ? 'var(--amber)'
+                                              : 'var(--line-strong)',
+                                            color: 'var(--fg)',
+                                          }}
+                                          data-lenis-prevent
+                                          data-lenis-prevent-wheel
+                                          data-lenis-prevent-touch
+                                        >
+                                          {effectiveMemberText}
+                                        </div>
+                                      )}
+                                    </div>
                                   </div>
                                 </div>
-                              </div>
-                            </div>
+                              );
+                            })()}
                           </div>
                         )}
                       </div>

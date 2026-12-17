@@ -33,6 +33,22 @@ export interface DeadlinesSyncResult {
 const CACHE_TTL_MS = 3 * 60 * 1000; // 3 minutes
 const FETCH_TIMEOUT_MS = 12_000;
 const DEFAULT_SPREADSHEET_ID = '1Fla3kmnN6Q5BVxns6B1K5XwOTaYV-oqIEXx9AonEPB8';
+export const FEEDBACK_WEB_FORM_URL =
+  'https://docs.google.com/forms/d/1ZIQxk-XdUgD0RLunAlmb5Kc6YPWnbGu_UFJ1hgSHu_E/viewform';
+
+export function resolveAutoDocUrl(
+  existingDocUrl: string | undefined,
+  title: string,
+  code?: string
+): string | undefined {
+  if (existingDocUrl && existingDocUrl.trim()) return existingDocUrl.trim();
+  const normCode = (code || '').trim().toUpperCase();
+  const normTitle = normalizeViText(title);
+  if (normCode === 'FTC-001' || normTitle.includes('feedback web')) {
+    return FEEDBACK_WEB_FORM_URL;
+  }
+  return undefined;
+}
 
 interface CacheEntry {
   expiresAt: number;
@@ -429,7 +445,7 @@ function extractDeadlinesFromMatrix(
         isDueSoon,
         progress,
         notes: getCell(row, 'notes') || undefined,
-        docUrl: sanitizeDocUrl(getCell(row, 'docUrl')),
+        docUrl: resolveAutoDocUrl(sanitizeDocUrl(getCell(row, 'docUrl')), title, code),
         sourceTab,
       });
     } else if (schema === 'photo-duty') {

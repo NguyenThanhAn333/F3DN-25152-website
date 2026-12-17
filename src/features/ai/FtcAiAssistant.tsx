@@ -764,7 +764,6 @@ export const FtcAiAssistant: React.FC = () => {
         ref={fabRef}
         className="f3-u450-fab"
         style={fabInlineStyle}
-        data-cursor="none"
       >
         <button
           ref={openBtnRef}

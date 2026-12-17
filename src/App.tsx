@@ -14,7 +14,6 @@ import { ErrorBoundary } from './components/ErrorBoundary';
 import { FloatingSidebar } from './components/FloatingSidebar';
 import { GlobalRouteLoader } from './components/GlobalRouteLoader';
 import { ToastStack } from './components/ToastStack';
-import { AdaptiveSpringCursor } from './ui/AdaptiveSpringCursor';
 import { TurtleCursorFollower } from './ui/TurtleCursorFollower';
 import { HomePage } from './pages/HomePage';
 import { FaqPage } from './pages/FaqPage';
@@ -180,7 +179,6 @@ const AppShell: React.FC = () => {
         <CommandPalette />
         <ToastStack />
         <TurtleCursorFollower />
-        <AdaptiveSpringCursor />
       </div>
     </MotionConfig>
   );

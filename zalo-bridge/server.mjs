@@ -4,6 +4,9 @@ import path from 'node:path';
 import { Zalo, ThreadType, LoginQRCallbackEventType } from 'zca-js';
 
 const PORT = Number(process.env.ZALO_BRIDGE_PORT || process.env.PORT || 3456);
+const HOST =
+  process.env.HOST ||
+  (process.env.RENDER || process.env.RAILWAY_ENVIRONMENT || process.env.KOYEB_APP_NAME ? '0.0.0.0' : '127.0.0.1');
 const WEBHOOK_SECRET = (process.env.ZALO_WEBHOOK_SECRET || process.env.WEBHOOK_SECRET || 'f3dn-25152-secret').trim();
 const SESSION_PATH = path.resolve(process.env.ZALO_SESSION_PATH || './session.json');
 const QR_PATH = path.resolve('./qr.png');
@@ -16,6 +19,7 @@ let zaloApi = null;
 let readyAt = null;
 let botDisplayName = null;
 let latestQrImageDataUrl = null;
+let latestCredentials = null;
 let qrStatus = 'idle'; // idle | waiting_qr | scanned | ready | error
 let lastError = null;
 let loginInFlight = false;
@@ -28,20 +32,44 @@ function isAuthorized(req) {
 }
 
 async function saveSession(credentials) {
-  await fs.writeFile(SESSION_PATH, JSON.stringify(credentials, null, 2), { encoding: 'utf8', mode: 0o600 });
+  latestCredentials = credentials;
   try {
+    await fs.writeFile(SESSION_PATH, JSON.stringify(credentials, null, 2), { encoding: 'utf8', mode: 0o600 });
     await fs.chmod(SESSION_PATH, 0o600);
   } catch {
-    // chmod may be a no-op on Windows
+    // ignore on read-only / Windows filesystems
   }
 }
 
-async function loadSession() {
+function parseSessionString(raw) {
+  const trimmed = String(raw || '').trim();
+  if (!trimmed) return null;
   try {
-    const raw = await fs.readFile(SESSION_PATH, 'utf8');
-    const parsed = JSON.parse(raw);
+    const jsonText = trimmed.startsWith('{') ? trimmed : Buffer.from(trimmed, 'base64').toString('utf8');
+    const parsed = JSON.parse(jsonText);
     if (parsed && parsed.cookie && parsed.imei && parsed.userAgent) {
       return parsed;
+    }
+  } catch {
+    // invalid JSON / base64
+  }
+  return null;
+}
+
+async function loadSession() {
+  // 1. Prefer ZALO_SESSION_JSON env var (for Render / Railway / Koyeb stateless cloud deploys)
+  const fromEnv = parseSessionString(process.env.ZALO_SESSION_JSON);
+  if (fromEnv) {
+    latestCredentials = fromEnv;
+    return { credentials: fromEnv, source: 'env:ZALO_SESSION_JSON' };
+  }
+  // 2. Fallback to local session.json file (VPS / local machine)
+  try {
+    const raw = await fs.readFile(SESSION_PATH, 'utf8');
+    const fromFile = parseSessionString(raw);
+    if (fromFile) {
+      latestCredentials = fromFile;
+      return { credentials: fromFile, source: SESSION_PATH };
     }
   } catch {
     // no saved session yet
@@ -146,9 +174,9 @@ async function initZalo() {
     const saved = await loadSession();
     if (saved) {
       try {
-        console.log(`🔐 Tìm thấy session tại ${SESSION_PATH}, đang tự động đăng nhập lại...`);
+        console.log(`🔐 Tìm thấy session từ ${saved.source}, đang tự động đăng nhập lại...`);
         const zalo = new Zalo({ selfListen: false });
-        zaloApi = await zalo.login(saved);
+        zaloApi = await zalo.login(saved.credentials);
         readyAt = new Date().toISOString();
         qrStatus = 'ready';
         console.log('✅ Tự động đăng nhập Zalo Bot từ session thành công!');
@@ -188,7 +216,8 @@ app.get(['/qr', '/zalo-hook/qr'], (req, res) => {
         `<div style="text-align:center;padding:32px;border:1px solid rgba(255,255,255,.15);border-radius:20px;background:#0d203e">` +
         `<h2 style="color:#7dd3b0">✅ Zalo Bot đã đăng nhập thành công!</h2>` +
         `<p>Tài khoản: <b>${botDisplayName || 'F3DN Bot'}</b> · Ready at: ${readyAt}</p>` +
-        `<p><a href="/zalo-hook/ids?secret=${encodeURIComponent(WEBHOOK_SECRET)}" style="color:#8ba3c5">Xem danh sách Friends & Group IDs (JSON) →</a></p>` +
+        `<p><a href="/zalo-hook/ids?secret=${encodeURIComponent(WEBHOOK_SECRET)}" style="color:#8ba3c5">1. Xem danh sách Friends & Group IDs (JSON) →</a></p>` +
+        `<p><a href="/zalo-hook/session-env?secret=${encodeURIComponent(WEBHOOK_SECRET)}" style="color:#7dd3b0">2. Copy chuỗi ZALO_SESSION_JSON để dán vào Render/Railway →</a></p>` +
         `</div></body>`
     );
   }
@@ -202,6 +231,26 @@ app.get(['/qr', '/zalo-hook/qr'], (req, res) => {
         : `<p>Đang tạo mã QR... (trang tự làm mới sau 4 giây)</p>`) +
       `<p style="font-size:13px;opacity:.75">Trạng thái: <b>${qrStatus}</b>${lastError ? ` · ${lastError}` : ''}</p>` +
       `</div></body>`
+  );
+});
+
+// Export base64-encoded ZALO_SESSION_JSON for Render / Railway env var persistence (protected by secret)
+app.get(['/session-env', '/zalo-hook/session-env'], (req, res) => {
+  if (!isAuthorized(req)) {
+    return res.status(401).send('Unauthorized: thêm ?secret=<ZALO_WEBHOOK_SECRET> vào URL.');
+  }
+  if (!latestCredentials) {
+    return res.status(404).send('Chưa có session đăng nhập. Hãy quét QR tại /zalo-hook/qr trước.');
+  }
+  const encoded = Buffer.from(JSON.stringify(latestCredentials), 'utf8').toString('base64');
+  return res.send(
+    `<!doctype html><meta charset="utf-8"><title>ZALO_SESSION_JSON</title>` +
+      `<body style="font-family:system-ui;background:#02122f;color:#f0ecdd;padding:32px;max-width:720px;margin:0 auto">` +
+      `<h2 style="color:#7dd3b0">🔑 Chuỗi ZALO_SESSION_JSON cho Render / Railway</h2>` +
+      `<p style="opacity:.8">Copy toàn bộ chuỗi bên dưới và dán vào Environment Variable tên <b>ZALO_SESSION_JSON</b> trên Render/Railway để bot tự đăng nhập lại mãi mãi sau mỗi lần restart (tuyệt đối không chia sẻ chuỗi này cho người ngoài!):</p>` +
+      `<textarea id="s" readonly style="width:100%;height:180px;border-radius:12px;padding:12px;background:#0d203e;color:#f0ecdd;border:1px solid rgba(255,255,255,.2);font-family:monospace;font-size:12px">${encoded}</textarea>` +
+      `<p><button onclick="navigator.clipboard.writeText(document.getElementById('s').value);this.textContent='✓ Đã copy!'" style="padding:10px 18px;border-radius:10px;border:0;background:#7dd3b0;color:#02122f;font-weight:700;cursor:pointer">Copy ZALO_SESSION_JSON</button></p>` +
+      `</body>`
   );
 });
 
@@ -301,7 +350,7 @@ app.post('/zalo-hook', async (req, res) => {
   }
 });
 
-app.listen(PORT, '127.0.0.1', () => {
-  console.log(`🚀 F3DN Zalo Bridge listening on http://127.0.0.1:${PORT}/zalo-hook`);
+app.listen(PORT, HOST, () => {
+  console.log(`🚀 F3DN Zalo Bridge listening on http://${HOST}:${PORT}/zalo-hook`);
   void initZalo();
 });

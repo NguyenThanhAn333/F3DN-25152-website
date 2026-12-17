@@ -4,7 +4,28 @@ Cầu nối nhận Webhook từ **Bot Nhắc Deadline** (`https://25152.vn/#/tea
 
 ---
 
-## Cài đặt 1 lần trên VPS `25152.vn` (mất ~3 phút)
+## Cách A (Không cần mật khẩu VPS — Miễn phí 24/7): Deploy trên Render.com (~2 phút)
+
+1. Vào https://dashboard.render.com → **New + → Web Service** → chọn repo `f3dn-25152-website`.
+2. Điền cấu hình:
+   - **Name:** `f3dn-zalo-bridge`
+   - **Root Directory:** `zalo-bridge`
+   - **Runtime:** `Node`
+   - **Build Command:** `npm install`
+   - **Start Command:** `npm start`
+   - **Instance Type:** `Free`
+3. Thêm Environment Variable:
+   - `ZALO_WEBHOOK_SECRET` = `f3dn-25152-secret` *(hoặc chuỗi bí mật riêng của bạn)*
+4. Bấm **Create Web Service** → đợi ~1 phút lấy URL dạng `https://f3dn-zalo-bridge.onrender.com`.
+5. **Quét QR 1 lần bằng nick phụ *"F3DN Bot #25152"*:**
+   - Mở `https://f3dn-zalo-bridge.onrender.com/zalo-hook/qr?secret=f3dn-25152-secret` → quét QR.
+   - Sau khi hiện **✅ Zalo Bot đã đăng nhập thành công**, bấm link **Copy chuỗi `ZALO_SESSION_JSON`** → dán vào Environment Variable **`ZALO_SESSION_JSON`** trên Render → Save! *(Từ giờ Render có restart cũng tự đăng nhập lại mãi mãi!)*
+6. *(Mẹo chống ngủ gói Free)* Tạo 1 monitor miễn phí trên **UptimeRobot** ping `https://f3dn-zalo-bridge.onrender.com/zalo-hook/health` mỗi 10 phút.
+7. Dán `https://f3dn-zalo-bridge.onrender.com/zalo-hook` và Secret vào **cả `25152.vn/#/team` lẫn `f3dn-25152-website.vercel.app/#/team`**!
+
+---
+
+## Cách B: Cài đặt 1 lần trên VPS `25152.vn` (mất ~3 phút)
 
 ### 1. Cập nhật code mới nhất & cài thư viện cho `zalo-bridge`
 ```bash

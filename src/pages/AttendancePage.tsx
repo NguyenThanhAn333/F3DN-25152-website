@@ -805,35 +805,35 @@ export const AttendancePage: React.FC = () => {
     <div className="f3-container pt-24 pb-20 space-y-8">
       {/* Page Hero */}
       <section
-        className="rounded-3xl border p-6 sm:p-8 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-6"
+        className="rounded-3xl border p-6 sm:p-8 flex flex-col gap-5"
         style={{ background: 'var(--bg-glass)', borderColor: 'var(--line-strong)' }}
       >
-        <div className="space-y-2 max-w-2xl">
-          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full text-[11px] font-mono uppercase tracking-widest border"
-            style={{ background: 'var(--accent-soft)', borderColor: 'var(--line-strong)', color: 'var(--accent)' }}
-          >
-            <span>F3DN #25152</span>
-            <span>·</span>
-            <span>{isVi ? 'CHẤM CÔNG & WORKLOG' : 'ATTENDANCE & WORKLOG'}</span>
+        <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-4">
+          <div className="space-y-2 min-w-0 flex-1 max-w-3xl">
+            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full text-[11px] font-mono uppercase tracking-widest border"
+              style={{ background: 'var(--accent-soft)', borderColor: 'var(--line-strong)', color: 'var(--accent)' }}
+            >
+              <span>F3DN #25152</span>
+              <span>·</span>
+              <span>{isVi ? 'CHẤM CÔNG & WORKLOG' : 'ATTENDANCE & WORKLOG'}</span>
+            </div>
+            <h1 className="text-2xl sm:text-3xl font-bold tracking-tight" style={{ color: 'var(--fg)' }}>
+              {isVi
+                ? 'Hệ thống Chấm công Sinh trắc học (Tech & Non-Tech)'
+                : 'Biometric Attendance & Worklog (Tech & Non-Tech)'}
+            </h1>
+            <p className="text-sm leading-relaxed" style={{ color: 'var(--fg-muted)' }}>
+              {isVi
+                ? 'Xác thực kép Vân tay (Passkey) + Khuôn mặt AI 100% trên trình duyệt (kèm chống giơ ảnh Liveness), hỗ trợ chế độ Cá nhân (BYOD) và Kiosk dùng chung tại phòng Lab.'
+                : 'Dual-biometric Fingerprint (Passkey) + 100% on-device Face AI with liveness detection. Supports Personal (BYOD) and shared Lab Kiosk modes.'}
+            </p>
           </div>
-          <h1 className="text-2xl sm:text-3xl font-bold tracking-tight" style={{ color: 'var(--fg)' }}>
-            {isVi
-              ? 'Hệ thống Chấm công Sinh trắc học (Tech & Non-Tech)'
-              : 'Biometric Attendance & Worklog (Tech & Non-Tech)'}
-          </h1>
-          <p className="text-sm leading-relaxed" style={{ color: 'var(--fg-muted)' }}>
-            {isVi
-              ? 'Xác thực kép Vân tay (Passkey) + Khuôn mặt AI 100% trên trình duyệt (kèm chống giơ ảnh Liveness), hỗ trợ chế độ Cá nhân (BYOD) và Kiosk dùng chung tại phòng Lab.'
-              : 'Dual-biometric Fingerprint (Passkey) + 100% on-device Face AI with liveness detection. Supports Personal (BYOD) and shared Lab Kiosk modes.'}
-          </p>
-        </div>
 
-        <div className="flex flex-wrap items-center gap-3 shrink-0">
           <div
-            className="rounded-2xl border px-4 py-3 text-xs"
+            className="rounded-2xl border px-4 py-3 text-xs shrink-0 self-start"
             style={{ background: 'var(--bg-raised)', borderColor: 'var(--line)' }}
           >
-            <div className="font-mono text-[10px] uppercase" style={{ color: 'var(--fg-faint)' }}>
+            <div className="font-mono text-[10px] uppercase whitespace-nowrap" style={{ color: 'var(--fg-faint)' }}>
               {isVi ? 'ĐANG LÀM VIỆC' : 'ACTIVE NOW'}
             </div>
             <div className="text-xl font-bold mt-0.5 flex items-center gap-2" style={{ color: 'var(--green)' }}>
@@ -841,12 +841,17 @@ export const AttendancePage: React.FC = () => {
               {data?.activeCount ?? data?.activeNow.length ?? 0}
             </div>
           </div>
+        </div>
 
+        <div
+          className="flex flex-wrap items-center gap-2.5 pt-4 border-t"
+          style={{ borderColor: 'var(--line)' }}
+        >
           {me && isAllowedMember && (
             <button
               type="button"
               onClick={() => setBiometricMenuOpen(true)}
-              className="px-4 py-3 rounded-2xl text-xs font-bold border cursor-pointer transition hover:brightness-110 inline-flex items-center gap-2"
+              className="px-4 py-2.5 rounded-2xl text-xs font-bold border cursor-pointer transition hover:brightness-110 inline-flex items-center gap-2"
               style={{ background: 'var(--bg-raised)', borderColor: 'var(--line-strong)', color: 'var(--fg)' }}
             >
               <BiometricVaultIllust size={18} />
@@ -858,7 +863,7 @@ export const AttendancePage: React.FC = () => {
             <button
               type="button"
               onClick={() => setTab('biometrics')}
-              className="px-4 py-3 rounded-2xl text-xs font-bold border-0 cursor-pointer transition hover:brightness-110 inline-flex items-center gap-2"
+              className="px-4 py-2.5 rounded-2xl text-xs font-bold border-0 cursor-pointer transition hover:brightness-110 inline-flex items-center gap-2"
               style={{ background: 'var(--accent-fill)', color: 'var(--on-accent)' }}
             >
               <SetupIdentityIllust size={18} />
@@ -869,7 +874,7 @@ export const AttendancePage: React.FC = () => {
           <button
             type="button"
             onClick={() => navigate('team')}
-            className="px-4 py-3 rounded-2xl text-xs font-bold border cursor-pointer transition hover:brightness-110 inline-flex items-center gap-2"
+            className="px-4 py-2.5 rounded-2xl text-xs font-bold border cursor-pointer transition hover:brightness-110 inline-flex items-center gap-2"
             style={{ background: 'var(--bg-raised)', borderColor: 'var(--line-strong)', color: 'var(--fg)' }}
           >
             <span>{isVi ? 'Quản lý đội & Lịch tuần →' : 'Team Hub & Schedule →'}</span>
@@ -878,7 +883,7 @@ export const AttendancePage: React.FC = () => {
           <button
             type="button"
             onClick={() => setTab('kiosk')}
-            className="px-4 py-3 rounded-2xl text-xs font-bold border cursor-pointer transition hover:brightness-110 inline-flex items-center gap-2"
+            className="px-4 py-2.5 rounded-2xl text-xs font-bold border cursor-pointer transition hover:brightness-110 inline-flex items-center gap-2"
             style={{ background: 'var(--bg-raised)', borderColor: 'var(--accent)', color: 'var(--fg)' }}
           >
             <KioskStandIllust size={18} />

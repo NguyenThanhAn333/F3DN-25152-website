@@ -287,7 +287,7 @@ export const TeamManagementPage: React.FC = () => {
         className="rounded-3xl border p-6 sm:p-8 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-6"
         style={{ background: 'var(--bg-glass)', borderColor: 'var(--line-strong)' }}
       >
-        <div className="space-y-2 max-w-2xl">
+        <div className="space-y-2 min-w-0 flex-1 max-w-2xl">
           <div className="flex flex-wrap items-center gap-2">
             <span
               className="inline-flex items-center gap-2 px-3 py-1 rounded-full text-[11px] font-mono uppercase tracking-widest border"

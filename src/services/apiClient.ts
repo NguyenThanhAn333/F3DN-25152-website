@@ -46,13 +46,24 @@ function getClientId(): string {
 export class ApiError extends Error {
   status: number;
   field?: string;
+  code?: string;
+  data?: Record<string, unknown>;
   networkError: boolean;
 
-  constructor(message: string, status: number, field?: string, networkError = false) {
+  constructor(
+    message: string,
+    status: number,
+    field?: string,
+    networkError = false,
+    code?: string,
+    data?: Record<string, unknown>
+  ) {
     super(message);
     this.name = 'ApiError';
     this.status = status;
     this.field = field;
+    this.code = code;
+    this.data = data;
     this.networkError = networkError;
   }
 }
@@ -85,8 +96,18 @@ async function requestJson<T>(path: string, init: RequestInit = {}): Promise<T> 
   }
 
   if (!res.ok) {
-    const errObj = data && typeof data === 'object' ? (data as { error?: string; field?: string }) : {};
-    throw new ApiError(errObj.error || `HTTP ${res.status}`, res.status, errObj.field, false);
+    const errObj =
+      data && typeof data === 'object'
+        ? (data as Record<string, unknown> & { error?: string; field?: string; code?: string })
+        : {};
+    throw new ApiError(
+      typeof errObj.error === 'string' && errObj.error ? errObj.error : `HTTP ${res.status}`,
+      res.status,
+      typeof errObj.field === 'string' ? errObj.field : undefined,
+      false,
+      typeof errObj.code === 'string' ? errObj.code : undefined,
+      errObj
+    );
   }
 
   return data as T;
@@ -643,6 +664,20 @@ export const apiClient = {
       faceMatchThreshold: number;
     }>('/api/attendance/kiosk/roster', {
       headers: kioskToken ? { 'X-Kiosk-Token': kioskToken } : undefined,
+    }),
+  updateAttendanceKioskRecordNote: (
+    payload: {
+      recordId: string;
+      userId: string;
+      goal?: string;
+      worklog?: string;
+    },
+    kioskToken?: string
+  ) =>
+    requestJson<{ ok: boolean; record: AttendanceRecordItem }>('/api/attendance/kiosk/record-note', {
+      method: 'POST',
+      headers: kioskToken ? { 'X-Kiosk-Token': kioskToken } : undefined,
+      body: JSON.stringify(payload),
     }),
 
   // Attendance Admin

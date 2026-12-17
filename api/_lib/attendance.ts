@@ -1182,7 +1182,13 @@ export async function handleAttendanceRoutes(
 
     const verificationMode: 'byod' | 'kiosk' = body.verificationMode === 'kiosk' ? 'kiosk' : 'byod';
     const workMode = sanitizeWorkMode(body.workMode);
-    const goal = sanitizeString(body.goal, 400);
+    const rawGoal = sanitizeString(body.goal, 400);
+    const goal =
+      rawGoal.length >= 3
+        ? rawGoal
+        : verificationMode === 'kiosk'
+          ? 'Chấm công tự động tại Lab (Kiosk)'
+          : rawGoal;
     const sessionId = sanitizeString(body.sessionId, 64) || undefined;
     const biometricToken = typeof body.biometricToken === 'string' ? body.biometricToken : undefined;
     const incomingDescriptor = body.faceDescriptor ? sanitizeDescriptor(body.faceDescriptor) : null;
@@ -1399,7 +1405,13 @@ export async function handleAttendanceRoutes(
     if (!body) return true;
 
     const verificationMode: 'byod' | 'kiosk' = body.verificationMode === 'kiosk' ? 'kiosk' : 'byod';
-    const worklog = sanitizeString(body.worklog, 1000);
+    const rawWorklog = sanitizeString(body.worklog, 1000);
+    const worklog =
+      rawWorklog.length >= 3
+        ? rawWorklog
+        : verificationMode === 'kiosk'
+          ? 'Hoàn tất ca làm việc tại Lab (Kiosk)'
+          : rawWorklog;
     const biometricToken = typeof body.biometricToken === 'string' ? body.biometricToken : undefined;
     const incomingDescriptor = body.faceDescriptor ? sanitizeDescriptor(body.faceDescriptor) : null;
     const livenessPassed = Boolean(body.livenessPassed);
@@ -1496,6 +1508,74 @@ export async function handleAttendanceRoutes(
 
     if (outcome.error || !outcome.record) {
       sendJson(res, outcome.status || 400, { error: outcome.error || 'Không thể Check-out.' });
+      return true;
+    }
+    sendJson(res, 200, { ok: true, record: outcome.record });
+    return true;
+  }
+
+  // ---------------------------------------------------------------------------
+  // 7b. POST /api/attendance/kiosk/record-note (Quick Worklog / Goal update from Kiosk)
+  // ---------------------------------------------------------------------------
+  if (path === '/api/attendance/kiosk/record-note' && method === 'POST') {
+    const rl = checkRateLimit(`att_kiosk_note:${ip}`, 60, 10 * 60 * 1000);
+    if (!rl.allowed) {
+      sendJson(res, 429, { error: 'Thao tác quá nhanh. Vui lòng thử lại sau giây lát.' });
+      return true;
+    }
+    const kioskTokenHeader = typeof req.headers['x-kiosk-token'] === 'string' ? req.headers['x-kiosk-token'] : '';
+    const body = await parseJsonOrReply(req, res);
+    if (!body) return true;
+
+    const recordId = sanitizeString(body.recordId, 64);
+    const userId = sanitizeString(body.userId, 64);
+    const nextGoal = typeof body.goal === 'string' ? sanitizeString(body.goal, 400) : undefined;
+    const nextWorklog = typeof body.worklog === 'string' ? sanitizeString(body.worklog, 1000) : undefined;
+
+    if (!recordId || !userId) {
+      sendJson(res, 400, { error: 'Thiếu thông tin bản ghi chấm công.' });
+      return true;
+    }
+    if ((!nextGoal || nextGoal.length < 3) && (!nextWorklog || nextWorklog.length < 3)) {
+      sendJson(res, 400, { error: 'Vui lòng nhập ghi chú công việc (ít nhất 3 ký tự).' });
+      return true;
+    }
+
+    const KIOSK_NOTE_WINDOW_MS = 15 * 60 * 1000;
+    const outcome = await mutateDb<{ record?: AttendanceRecord; status?: number; error?: string }>((db) => {
+      const att = getAttendanceState(db);
+      const isAdmin = isCurrentAdmin(db);
+      if (!verifyKioskToken(kioskTokenHeader, att.config.kioskPinHash) && !isAdmin) {
+        return { status: 401, error: 'Phiên Kiosk chưa được mở khóa hoặc đã hết hạn.' };
+      }
+      const rec = att.records.find((r) => r.id === recordId && r.userId === userId);
+      if (!rec) {
+        return { status: 404, error: 'Không tìm thấy bản ghi chấm công tương ứng.' };
+      }
+      if (!isAdmin) {
+        if (rec.verificationMode !== 'kiosk') {
+          return { status: 403, error: 'Chỉ hỗ trợ ghi nhanh cho bản ghi chấm công tại Kiosk.' };
+        }
+        const refTimeMs = Date.parse(rec.checkOutAt || rec.checkInAt);
+        if (!Number.isFinite(refTimeMs) || Math.abs(Date.now() - refTimeMs) > KIOSK_NOTE_WINDOW_MS) {
+          return { status: 403, error: 'Đã quá thời gian ghi nhanh Worklog trên Kiosk cho ca này.' };
+        }
+      }
+      if (nextWorklog && nextWorklog.length >= 3 && rec.status !== 'completed') {
+        return { status: 400, error: 'Chỉ có thể cập nhật Worklog cho ca đã kết thúc.' };
+      }
+      if (nextGoal && nextGoal.length >= 3) {
+        rec.goal = nextGoal;
+      }
+      if (nextWorklog && nextWorklog.length >= 3) {
+        rec.worklog = nextWorklog;
+      }
+      rec.updatedAt = new Date().toISOString();
+      return { record: rec };
+    });
+
+    if (outcome.error || !outcome.record) {
+      sendJson(res, outcome.status || 400, { error: outcome.error || 'Không thể lưu ghi chú.' });
       return true;
     }
     sendJson(res, 200, { ok: true, record: outcome.record });

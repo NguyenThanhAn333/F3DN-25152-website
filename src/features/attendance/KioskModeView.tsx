@@ -3,7 +3,10 @@ import { apiClient, ApiError } from '../../services/apiClient';
 import {
   getDepartmentLabel,
   getSubteamLabel,
+  type AttendanceDepartment,
+  type AttendanceRecordItem,
   type AttendanceSessionItem,
+  type AttendanceSetupStatus,
   type AttendanceWorkMode,
   type KioskMemberItem,
 } from '../../types/attendance';
@@ -30,6 +33,113 @@ interface KioskModeViewProps {
   isVi: boolean;
   onExit: () => void;
   onToast: (t: { title: string; message?: string; type: 'info' | 'success' | 'warning' | 'error' }) => void;
+}
+
+interface VerifiedProof {
+  mode: 'face' | 'passkey' | 'pin';
+  faceDescriptor?: number[];
+  biometricToken?: string;
+  personalPin?: string;
+  distance?: number;
+  matchPercent?: number;
+  deviceName?: string;
+  recognizedAt: string;
+}
+
+type AutoResultState =
+  | {
+      kind: 'processing';
+      member: KioskMemberItem;
+      action: 'check-in' | 'check-out';
+    }
+  | {
+      kind: 'checked-in';
+      member: KioskMemberItem;
+      record: AttendanceRecordItem;
+      sessionTitle?: string;
+    }
+  | {
+      kind: 'checked-out';
+      member: KioskMemberItem;
+      record: AttendanceRecordItem;
+    }
+  | {
+      kind: 'cooldown';
+      member: KioskMemberItem;
+      checkInAt: string;
+      remainingSeconds: number;
+    }
+  | {
+      kind: 'setup-required';
+      member: KioskMemberItem;
+    }
+  | {
+      kind: 'error';
+      member: KioskMemberItem;
+      message: string;
+    };
+
+const ANTI_BOUNCE_COOLDOWN_MS = 15_000;
+const AUTO_NEXT_SUCCESS_MS = 3500;
+const AUTO_NEXT_COOLDOWN_MS = 3000;
+const AUTO_NEXT_SETUP_MS = 4500;
+const AUTO_NEXT_ERROR_MS = 4000;
+
+function formatTimeShort(iso: string): string {
+  const ms = Date.parse(iso);
+  if (!Number.isFinite(ms)) return '--:--:--';
+  return new Date(ms).toLocaleTimeString('vi-VN', {
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+  });
+}
+
+function formatElapsedTimer(checkInAt: string, nowMs: number): string {
+  const startMs = Date.parse(checkInAt);
+  const diffSec = Number.isFinite(startMs) ? Math.max(0, Math.floor((nowMs - startMs) / 1000)) : 0;
+  const h = Math.floor(diffSec / 3600);
+  const m = Math.floor((diffSec % 3600) / 60);
+  const s = diffSec % 60;
+  return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+}
+
+function formatDurationHm(durationMinutes?: number, checkInAt?: string, checkOutAt?: string): string {
+  let mins = typeof durationMinutes === 'number' && Number.isFinite(durationMinutes) ? durationMinutes : -1;
+  if (mins < 0 && checkInAt && checkOutAt) {
+    const startMs = Date.parse(checkInAt);
+    const endMs = Date.parse(checkOutAt);
+    if (Number.isFinite(startMs) && Number.isFinite(endMs)) {
+      mins = Math.max(1, Math.round((endMs - startMs) / 60000));
+    }
+  }
+  const safeMins = Math.max(0, Math.round(mins < 0 ? 0 : mins));
+  const h = Math.floor(safeMins / 60);
+  const m = safeMins % 60;
+  return `${h}h ${String(m).padStart(2, '0')}m`;
+}
+
+function findOpenSessionForMember(
+  sessions: AttendanceSessionItem[],
+  department: AttendanceDepartment,
+  nowMs: number
+): AttendanceSessionItem | undefined {
+  const matching = sessions.filter((s) => {
+    if (s.archived) return false;
+    if (s.departmentScope !== 'all' && s.departmentScope !== department) return false;
+    const startMs = Date.parse(s.startTime);
+    const endMs = Date.parse(s.endTime);
+    if (!Number.isFinite(startMs) || !Number.isFinite(endMs)) return false;
+    return nowMs >= startMs - 30 * 60 * 1000 && nowMs <= endMs;
+  });
+  if (matching.length === 0) return undefined;
+  matching.sort((a, b) => {
+    const aSpecific = a.departmentScope === department ? 0 : 1;
+    const bSpecific = b.departmentScope === department ? 0 : 1;
+    if (aSpecific !== bSpecific) return aSpecific - bSpecific;
+    return Date.parse(a.startTime) - Date.parse(b.startTime);
+  });
+  return matching[0];
 }
 
 export const KioskModeView: React.FC<KioskModeViewProps> = ({
@@ -66,18 +176,29 @@ export const KioskModeView: React.FC<KioskModeViewProps> = ({
   const [passkeySheetMode, setPasskeySheetMode] = useState<'kiosk-discoverable' | 'kiosk-user' | null>(null);
   const quickPasskeyBusy = passkeySheetMode === 'kiosk-discoverable';
 
+  // Auto touchless attendance mode (default ON) vs Manual mode with Worklog form
+  const [autoMode, setAutoMode] = useState(true);
+  const autoModeRef = useRef(true);
+  useEffect(() => {
+    autoModeRef.current = autoMode;
+  }, [autoMode]);
+
+  const autoProcessingRef = useRef(false);
+  const scanSeqRef = useRef(0);
+  const localCheckInAtRef = useRef<Map<string, number>>(new Map());
+  const [autoProcessing, setAutoProcessing] = useState(false);
+  const [autoResult, setAutoResult] = useState<AutoResultState | null>(null);
+  const [autoNextTotalMs, setAutoNextTotalMs] = useState(0);
+  const [autoNextRemainingMs, setAutoNextRemainingMs] = useState(0);
+  const [autoNextPaused, setAutoNextPaused] = useState(false);
+  const [quickNoteOpen, setQuickNoteOpen] = useState(false);
+  const [quickNoteText, setQuickNoteText] = useState('');
+  const [quickNoteSaving, setQuickNoteSaving] = useState(false);
+  const trackerResetPendingRef = useRef(false);
+
   // Identified member (either by 1:N Face AI, 1-touch Passkey, or Fallback)
   const [selectedMember, setSelectedMember] = useState<KioskMemberItem | null>(null);
-  const [verifiedProof, setVerifiedProof] = useState<{
-    mode: 'face' | 'passkey' | 'pin';
-    faceDescriptor?: number[];
-    biometricToken?: string;
-    personalPin?: string;
-    distance?: number;
-    matchPercent?: number;
-    deviceName?: string;
-    recognizedAt: string;
-  } | null>(null);
+  const [verifiedProof, setVerifiedProof] = useState<VerifiedProof | null>(null);
 
   // Fallback state
   const [fallbackOpen, setFallbackOpen] = useState(false);
@@ -99,14 +220,17 @@ export const KioskModeView: React.FC<KioskModeViewProps> = ({
   const [exitError, setExitError] = useState('');
   const [exitBusy, setExitBusy] = useState(false);
 
+  const [nowMs, setNowMs] = useState(() => Date.now());
   const [clockText, setClockText] = useState(() =>
     new Date().toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit', second: '2-digit' })
   );
 
   useEffect(() => {
     const id = window.setInterval(() => {
+      const now = Date.now();
+      setNowMs(now);
       setClockText(
-        new Date().toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit', second: '2-digit' })
+        new Date(now).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit', second: '2-digit' })
       );
     }, 1000);
     return () => window.clearInterval(id);
@@ -118,6 +242,12 @@ export const KioskModeView: React.FC<KioskModeViewProps> = ({
       setMembers(data.members);
       setSessions(data.sessions);
       setThreshold(data.faceMatchThreshold);
+      const activeIds = new Set(data.members.filter((m) => m.activeRecord).map((m) => m.userId));
+      for (const uid of Array.from(localCheckInAtRef.current.keys())) {
+        if (!activeIds.has(uid)) {
+          localCheckInAtRef.current.delete(uid);
+        }
+      }
     } catch (err) {
       onToast({
         title: isVi ? 'Không thể tải danh sách Kiosk' : 'Failed to load Kiosk roster',
@@ -131,23 +261,293 @@ export const KioskModeView: React.FC<KioskModeViewProps> = ({
     void refreshRoster();
   }, [refreshRoster]);
 
+  // Keep roster & Currently Active list synchronized when Kiosk is idle (e.g. BYOD check-in/out or new sessions)
+  useEffect(() => {
+    const id = window.setInterval(() => {
+      if (!pausedRef.current && !autoProcessingRef.current) {
+        void refreshRoster();
+      }
+    }, 30_000);
+    return () => window.clearInterval(id);
+  }, [refreshRoster]);
+
   // Camera + 1:N auto face recognition loop
   const membersRef = useRef<KioskMemberItem[]>([]);
+  const sessionsRef = useRef<AttendanceSessionItem[]>([]);
   const thresholdRef = useRef(0.52);
   const pausedRef = useRef(false);
   useEffect(() => {
     membersRef.current = members;
   }, [members]);
   useEffect(() => {
+    sessionsRef.current = sessions;
+  }, [sessions]);
+  useEffect(() => {
     thresholdRef.current = threshold;
   }, [threshold]);
   useEffect(() => {
-    pausedRef.current = Boolean(selectedMember) || fallbackOpen || exitModalOpen || passkeySheetMode !== null;
+    pausedRef.current =
+      Boolean(selectedMember) ||
+      Boolean(autoResult) ||
+      autoProcessing ||
+      fallbackOpen ||
+      exitModalOpen ||
+      passkeySheetMode !== null;
     if (pausedRef.current && canvasRef.current) {
       const ctx = canvasRef.current.getContext('2d');
       ctx?.clearRect(0, 0, canvasRef.current.width, canvasRef.current.height);
     }
-  }, [selectedMember, fallbackOpen, exitModalOpen, passkeySheetMode]);
+  }, [selectedMember, autoResult, autoProcessing, fallbackOpen, exitModalOpen, passkeySheetMode]);
+
+  const startAutoCountdown = useCallback((durationMs: number) => {
+    setAutoNextPaused(false);
+    setAutoNextRemainingMs(durationMs);
+    setAutoNextTotalMs(durationMs);
+  }, []);
+
+  const resetToNextPerson = useCallback(() => {
+    scanSeqRef.current += 1;
+    autoProcessingRef.current = false;
+    setAutoProcessing(false);
+    setSelectedMember(null);
+    setVerifiedProof(null);
+    setAutoResult(null);
+    setAutoNextTotalMs(0);
+    setAutoNextRemainingMs(0);
+    setAutoNextPaused(false);
+    setQuickNoteOpen(false);
+    setQuickNoteText('');
+    setQuickNoteSaving(false);
+    setGoal('');
+    setWorklog('');
+    setSessionId('');
+    setLiveCandidate(null);
+    trackerResetPendingRef.current = true;
+    setLivenessProgress(0);
+    pausedRef.current = false;
+    void refreshRoster();
+  }, [refreshRoster]);
+
+  useEffect(() => {
+    if (autoNextTotalMs <= 0 || autoNextPaused) return;
+    const intervalId = window.setInterval(() => {
+      setAutoNextRemainingMs((prev) => (prev <= 100 ? 0 : prev - 100));
+    }, 100);
+    return () => window.clearInterval(intervalId);
+  }, [autoNextTotalMs, autoNextPaused]);
+
+  useEffect(() => {
+    if (autoNextTotalMs > 0 && autoNextRemainingMs <= 0 && !autoNextPaused) {
+      resetToNextPerson();
+    }
+  }, [autoNextTotalMs, autoNextRemainingMs, autoNextPaused, resetToNextPerson]);
+
+  const handleIdentifiedMember = useCallback(
+    async (member: KioskMemberItem, proof: VerifiedProof) => {
+      if (autoProcessingRef.current) return;
+      const mySeq = ++scanSeqRef.current;
+      pausedRef.current = true;
+
+      const fromRoster = membersRef.current.find((m) => m.userId === member.userId);
+      const freshMember: KioskMemberItem = fromRoster
+        ? {
+            ...fromRoster,
+            ...member,
+            setupStatus: member.setupStatus ?? fromRoster.setupStatus,
+            activeRecord: member.activeRecord !== undefined ? member.activeRecord : fromRoster.activeRecord,
+          }
+        : member;
+
+      setSelectedMember(freshMember);
+      setVerifiedProof(proof);
+      setLiveCandidate(null);
+      setGoal('');
+      setWorklog('');
+      setSessionId('');
+      setQuickNoteOpen(false);
+      setQuickNoteText('');
+
+      if (!autoModeRef.current) {
+        setAutoResult(null);
+        setAutoNextTotalMs(0);
+        setAutoNextRemainingMs(0);
+        return;
+      }
+
+      // Auto Touchless Mode:
+      // 1) If member already has an active shift -> Check anti-bounce cooldown (15s), then Auto Check-out
+      if (freshMember.activeRecord) {
+        const now = Date.now();
+        const serverCheckInMs = Date.parse(freshMember.activeRecord.checkInAt);
+        const serverElapsedMs = Number.isFinite(serverCheckInMs) ? now - serverCheckInMs : ANTI_BOUNCE_COOLDOWN_MS;
+        const localCheckInMs = localCheckInAtRef.current.get(freshMember.userId);
+        const localElapsedMs = typeof localCheckInMs === 'number' ? now - localCheckInMs : Number.POSITIVE_INFINITY;
+        const elapsedMs = Math.min(serverElapsedMs, localElapsedMs);
+        if (elapsedMs < ANTI_BOUNCE_COOLDOWN_MS) {
+          const clampedElapsed = Math.max(0, elapsedMs);
+          const remainingSeconds = Math.max(
+            1,
+            Math.min(15, Math.ceil((ANTI_BOUNCE_COOLDOWN_MS - clampedElapsed) / 1000))
+          );
+          setAutoResult({
+            kind: 'cooldown',
+            member: freshMember,
+            checkInAt: freshMember.activeRecord.checkInAt,
+            remainingSeconds,
+          });
+          startAutoCountdown(AUTO_NEXT_COOLDOWN_MS);
+          return;
+        }
+
+        autoProcessingRef.current = true;
+        setAutoProcessing(true);
+        setAutoResult({ kind: 'processing', member: freshMember, action: 'check-out' });
+        try {
+          const res = await apiClient.attendanceCheckOut(
+            {
+              verificationMode: 'kiosk',
+              userId: freshMember.userId,
+              worklog: isVi ? 'Hoàn tất ca làm việc tại Lab (Auto Kiosk)' : 'Completed Lab shift (Auto Kiosk)',
+              biometricToken: proof.biometricToken,
+              faceDescriptor: proof.faceDescriptor,
+              livenessPassed: proof.mode === 'face',
+              personalPin: proof.personalPin,
+            },
+            kioskToken
+          );
+          localCheckInAtRef.current.delete(freshMember.userId);
+          setMembers((prev) =>
+            prev.map((m) => (m.userId === freshMember.userId ? { ...m, activeRecord: null } : m))
+          );
+          if (scanSeqRef.current !== mySeq) return;
+          const updatedMember: KioskMemberItem = { ...freshMember, activeRecord: null };
+          setSelectedMember(updatedMember);
+          setAutoResult({ kind: 'checked-out', member: updatedMember, record: res.record });
+          onToast({
+            title: isVi
+              ? `✓ Đã kết thúc ca: ${freshMember.displayName}`
+              : `✓ Shift ended: ${freshMember.displayName}`,
+            message: `${isVi ? 'Tổng thời gian' : 'Total time'}: ${formatDurationHm(
+              res.record.durationMinutes,
+              res.record.checkInAt,
+              res.record.checkOutAt
+            )}`,
+            type: 'success',
+          });
+          startAutoCountdown(AUTO_NEXT_SUCCESS_MS);
+          void refreshRoster();
+        } catch (err) {
+          if (scanSeqRef.current !== mySeq) return;
+          const msg = err instanceof ApiError ? err.message : err instanceof Error ? err.message : isVi ? 'Check-out thất bại.' : 'Check-out failed.';
+          setAutoResult({ kind: 'error', member: freshMember, message: msg });
+          onToast({
+            title: isVi ? 'Tự động Check-out thất bại' : 'Auto Check-out failed',
+            message: msg,
+            type: 'error',
+          });
+          startAutoCountdown(AUTO_NEXT_ERROR_MS);
+          void refreshRoster();
+        } finally {
+          if (scanSeqRef.current === mySeq) {
+            autoProcessingRef.current = false;
+            setAutoProcessing(false);
+          }
+        }
+        return;
+      }
+
+      // 2) If member has NOT completed mandatory setup -> Show setup warning + 4.5s countdown
+      if (freshMember.setupStatus && !freshMember.setupStatus.isComplete) {
+        setAutoResult({ kind: 'setup-required', member: freshMember });
+        startAutoCountdown(AUTO_NEXT_SETUP_MS);
+        return;
+      }
+
+      // 3) No active shift & setup complete -> Auto Check-in (mode 'lab' + open matching session)
+      autoProcessingRef.current = true;
+      setAutoProcessing(true);
+      setAutoResult({ kind: 'processing', member: freshMember, action: 'check-in' });
+      const matchedSession = findOpenSessionForMember(sessionsRef.current, freshMember.department, Date.now());
+      try {
+        const res = await apiClient.attendanceCheckIn(
+          {
+            verificationMode: 'kiosk',
+            userId: freshMember.userId,
+            workMode: 'lab',
+            sessionId: matchedSession?.id,
+            goal: isVi ? 'Chấm công tự động tại Lab (Kiosk)' : 'Auto Lab Kiosk Check-in',
+            biometricToken: proof.biometricToken,
+            faceDescriptor: proof.faceDescriptor,
+            livenessPassed: proof.mode === 'face',
+            personalPin: proof.personalPin,
+          },
+          kioskToken
+        );
+        localCheckInAtRef.current.set(freshMember.userId, Date.now());
+        const newActiveRecord = {
+          id: res.record.id,
+          checkInAt: res.record.checkInAt,
+          workMode: res.record.workMode,
+          goal: res.record.goal,
+          sessionTitle: res.record.sessionTitle || matchedSession?.title,
+        };
+        setMembers((prev) =>
+          prev.map((m) => (m.userId === freshMember.userId ? { ...m, activeRecord: newActiveRecord } : m))
+        );
+        if (scanSeqRef.current !== mySeq) return;
+        const updatedMember: KioskMemberItem = { ...freshMember, activeRecord: newActiveRecord };
+        setSelectedMember(updatedMember);
+        setAutoResult({
+          kind: 'checked-in',
+          member: updatedMember,
+          record: res.record,
+          sessionTitle: newActiveRecord.sessionTitle,
+        });
+        onToast({
+          title: isVi
+            ? `✓ Bắt đầu tính giờ: ${freshMember.displayName}`
+            : `✓ Shift started: ${freshMember.displayName}`,
+          message: formatTimeShort(res.record.checkInAt),
+          type: 'success',
+        });
+        startAutoCountdown(AUTO_NEXT_SUCCESS_MS);
+        void refreshRoster();
+      } catch (err) {
+        if (scanSeqRef.current !== mySeq) return;
+        if (err instanceof ApiError && err.code === 'SETUP_REQUIRED') {
+          const serverSetup = err.data?.setupStatus as AttendanceSetupStatus | undefined;
+          const memberWithSetup: KioskMemberItem = serverSetup
+            ? { ...freshMember, setupStatus: serverSetup }
+            : freshMember;
+          setSelectedMember(memberWithSetup);
+          setAutoResult({ kind: 'setup-required', member: memberWithSetup });
+          startAutoCountdown(AUTO_NEXT_SETUP_MS);
+          void refreshRoster();
+          return;
+        }
+        const msg = err instanceof ApiError ? err.message : err instanceof Error ? err.message : isVi ? 'Check-in thất bại.' : 'Check-in failed.';
+        setAutoResult({ kind: 'error', member: freshMember, message: msg });
+        onToast({
+          title: isVi ? 'Tự động Check-in thất bại' : 'Auto Check-in failed',
+          message: msg,
+          type: 'error',
+        });
+        startAutoCountdown(AUTO_NEXT_ERROR_MS);
+        void refreshRoster();
+      } finally {
+        if (scanSeqRef.current === mySeq) {
+          autoProcessingRef.current = false;
+          setAutoProcessing(false);
+        }
+      }
+    },
+    [isVi, kioskToken, onToast, refreshRoster, startAutoCountdown]
+  );
+
+  const handleIdentifiedMemberRef = useRef(handleIdentifiedMember);
+  useEffect(() => {
+    handleIdentifiedMemberRef.current = handleIdentifiedMember;
+  }, [handleIdentifiedMember]);
 
   const switchCamera = useCallback(
     async (nextDeviceId: string) => {
@@ -279,7 +679,12 @@ export const KioskModeView: React.FC<KioskModeViewProps> = ({
 
         const tick = async () => {
           if (!runningRef.current) return;
-          if (!pausedRef.current && !switchingRef.current && videoRef.current && videoRef.current.readyState >= 2) {
+          if (trackerResetPendingRef.current) {
+            tracker = createLivenessTracker();
+            trackerResetPendingRef.current = false;
+            setLivenessProgress(0);
+          }
+          if (!pausedRef.current && !switchingRef.current && !autoProcessingRef.current && videoRef.current && videoRef.current.readyState >= 2) {
             try {
               const frame = await analyzeVideoFrame(videoRef.current, tracker);
               if (!runningRef.current) return;
@@ -329,20 +734,17 @@ export const KioskModeView: React.FC<KioskModeViewProps> = ({
                   tracker = createLivenessTracker();
                   setLivenessProgress(0);
                 }
-              } else if (frame.livenessPassed && frame.descriptor && candidateMatch) {
-                setSelectedMember(candidateMatch.member);
-                setVerifiedProof({
+              } else if (frame.livenessPassed && frame.descriptor && candidateMatch && !pausedRef.current && !autoProcessingRef.current) {
+                pausedRef.current = true;
+                tracker = createLivenessTracker();
+                setLivenessProgress(0);
+                void handleIdentifiedMemberRef.current(candidateMatch.member, {
                   mode: 'face',
                   faceDescriptor: frame.descriptor,
                   distance: Number(candidateMatch.distance.toFixed(4)),
                   matchPercent: distanceToMatchPercent(candidateMatch.distance),
                   recognizedAt: new Date().toISOString(),
                 });
-                setLiveCandidate(null);
-                setGoal('');
-                setWorklog('');
-                tracker = createLivenessTracker();
-                setLivenessProgress(0);
               }
             } catch {
               // ignore frame glitch
@@ -424,25 +826,25 @@ export const KioskModeView: React.FC<KioskModeViewProps> = ({
         faceDescriptor: fromRoster?.faceDescriptor ?? null,
         hasPasskey: true,
         hasPersonalPin: fromRoster?.hasPersonalPin ?? false,
+        setupStatus: fromRoster?.setupStatus,
         activeRecord: vu.activeShift ?? null,
       };
 
-      setSelectedMember(resolvedMember);
-      setVerifiedProof({
+      setFallbackOpen(false);
+      setFallbackMember(null);
+      setFallbackPin('');
+      if (!autoModeRef.current) {
+        onToast({
+          title: isVi ? `Đã nhận diện: ${resolvedMember.displayName}` : `Identified: ${resolvedMember.displayName}`,
+          message: `${getDepartmentLabel(resolvedMember.department, isVi)} · ${getSubteamLabel(resolvedMember.department, resolvedMember.subteam, isVi)}`,
+          type: 'success',
+        });
+      }
+      void handleIdentifiedMemberRef.current(resolvedMember, {
         mode: 'passkey',
         biometricToken: result.biometricToken,
         deviceName: vu.deviceName,
         recognizedAt: new Date().toISOString(),
-      });
-      setGoal('');
-      setWorklog('');
-      setFallbackOpen(false);
-      setFallbackMember(null);
-      setFallbackPin('');
-      onToast({
-        title: isVi ? `Đã nhận diện: ${resolvedMember.displayName}` : `Identified: ${resolvedMember.displayName}`,
-        message: `${getDepartmentLabel(resolvedMember.department, isVi)} · ${getSubteamLabel(resolvedMember.department, resolvedMember.subteam, isVi)}`,
-        type: 'success',
       });
     },
     [fallbackMember, isVi, onToast]
@@ -466,17 +868,17 @@ export const KioskModeView: React.FC<KioskModeViewProps> = ({
     }
     setFallbackBusy(true);
     try {
-      await apiClient.verifyAttendanceKioskMemberPin(fallbackMember.userId, fallbackPin.trim(), kioskToken);
-      setSelectedMember(fallbackMember);
-      setVerifiedProof({
-        mode: 'pin',
-        personalPin: fallbackPin.trim(),
-        recognizedAt: new Date().toISOString(),
-      });
-      setSessionId('');
+      const pinTrimmed = fallbackPin.trim();
+      const targetMember = fallbackMember;
+      await apiClient.verifyAttendanceKioskMemberPin(targetMember.userId, pinTrimmed, kioskToken);
       setFallbackOpen(false);
       setFallbackMember(null);
       setFallbackPin('');
+      void handleIdentifiedMemberRef.current(targetMember, {
+        mode: 'pin',
+        personalPin: pinTrimmed,
+        recognizedAt: new Date().toISOString(),
+      });
     } catch (err) {
       onToast({
         title: isVi ? 'Xác thực PIN cá nhân thất bại' : 'Personal PIN verification failed',
@@ -505,6 +907,10 @@ export const KioskModeView: React.FC<KioskModeViewProps> = ({
           },
           kioskToken
         );
+        localCheckInAtRef.current.delete(selectedMember.userId);
+        setMembers((prev) =>
+          prev.map((m) => (m.userId === selectedMember.userId ? { ...m, activeRecord: null } : m))
+        );
         onToast({
           title: isVi
             ? `Check-out thành công: ${selectedMember.displayName}`
@@ -512,7 +918,7 @@ export const KioskModeView: React.FC<KioskModeViewProps> = ({
           type: 'success',
         });
       } else {
-        await apiClient.attendanceCheckIn(
+        const res = await apiClient.attendanceCheckIn(
           {
             verificationMode: 'kiosk',
             userId: selectedMember.userId,
@@ -526,6 +932,23 @@ export const KioskModeView: React.FC<KioskModeViewProps> = ({
           },
           kioskToken
         );
+        localCheckInAtRef.current.set(selectedMember.userId, Date.now());
+        setMembers((prev) =>
+          prev.map((m) =>
+            m.userId === selectedMember.userId
+              ? {
+                  ...m,
+                  activeRecord: {
+                    id: res.record.id,
+                    checkInAt: res.record.checkInAt,
+                    workMode: res.record.workMode,
+                    goal: res.record.goal,
+                    sessionTitle: res.record.sessionTitle,
+                  },
+                }
+              : m
+          )
+        );
         onToast({
           title: isVi
             ? `Check-in thành công: ${selectedMember.displayName}`
@@ -533,11 +956,7 @@ export const KioskModeView: React.FC<KioskModeViewProps> = ({
           type: 'success',
         });
       }
-      setSelectedMember(null);
-      setVerifiedProof(null);
-      setGoal('');
-      setWorklog('');
-      await refreshRoster();
+      resetToNextPerson();
     } catch (err) {
       onToast({
         title: isVi ? 'Chấm công thất bại' : 'Action failed',
@@ -548,6 +967,51 @@ export const KioskModeView: React.FC<KioskModeViewProps> = ({
       setSubmitting(false);
     }
   };
+
+  const handleSaveQuickNote = async () => {
+    if (!autoResult || (autoResult.kind !== 'checked-in' && autoResult.kind !== 'checked-out')) return;
+    const trimmed = quickNoteText.trim();
+    if (trimmed.length < 3) {
+      onToast({
+        title: isVi ? 'Ghi chú quá ngắn' : 'Note too short',
+        message: isVi ? 'Vui lòng nhập ít nhất 3 ký tự.' : 'Please enter at least 3 characters.',
+        type: 'warning',
+      });
+      return;
+    }
+    setQuickNoteSaving(true);
+    try {
+      await apiClient.updateAttendanceKioskRecordNote(
+        {
+          recordId: autoResult.record.id,
+          userId: autoResult.member.userId,
+          ...(autoResult.kind === 'checked-in' ? { goal: trimmed } : { worklog: trimmed }),
+        },
+        kioskToken
+      );
+      onToast({
+        title: isVi ? 'Đã lưu ghi chú công việc' : 'Worklog note saved',
+        type: 'success',
+      });
+      resetToNextPerson();
+    } catch (err) {
+      onToast({
+        title: isVi ? 'Không thể lưu ghi chú' : 'Failed to save note',
+        message: err instanceof ApiError ? err.message : err instanceof Error ? err.message : undefined,
+        type: 'error',
+      });
+    } finally {
+      setQuickNoteSaving(false);
+    }
+  };
+
+  const activeMembers = useMemo(
+    () =>
+      members
+        .filter((m) => m.activeRecord)
+        .sort((a, b) => Date.parse(b.activeRecord?.checkInAt || '') - Date.parse(a.activeRecord?.checkInAt || '')),
+    [members]
+  );
 
   const handleConfirmExit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -596,7 +1060,48 @@ export const KioskModeView: React.FC<KioskModeViewProps> = ({
           </div>
         </div>
 
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-2 sm:gap-3">
+          {/* Auto Touchless vs Manual Worklog Toggle */}
+          <div
+            className="inline-flex items-center rounded-full border p-0.5 text-[11px] font-semibold"
+            style={{ background: 'var(--bg-sunken)', borderColor: 'var(--line-strong)' }}
+            role="group"
+            aria-label={isVi ? 'Chế độ chấm công Kiosk' : 'Kiosk attendance mode'}
+          >
+            <button
+              type="button"
+              onClick={() => setAutoMode(true)}
+              className="px-2.5 py-1 rounded-full border-0 cursor-pointer transition"
+              style={{
+                background: autoMode ? 'var(--green)' : 'transparent',
+                color: autoMode ? 'var(--fg-inverse)' : 'var(--fg-muted)',
+              }}
+              title={
+                isVi
+                  ? 'Quét lần 1 tự động Check-in, quét lần 2 tự động Check-out & chuyển người tiếp theo'
+                  : 'Scan once to auto Check-in, scan again to auto Check-out & switch to next person'
+              }
+            >
+              ⚡ {isVi ? 'Auto không chạm' : 'Touchless Auto'}
+            </button>
+            <button
+              type="button"
+              onClick={() => setAutoMode(false)}
+              className="px-2.5 py-1 rounded-full border-0 cursor-pointer transition"
+              style={{
+                background: !autoMode ? 'var(--accent-fill)' : 'transparent',
+                color: !autoMode ? 'var(--on-accent)' : 'var(--fg-muted)',
+              }}
+              title={
+                isVi
+                  ? 'Nhận diện xong sẽ mở form nhập mục tiêu / Worklog thủ công'
+                  : 'Open manual Goal / Worklog form after recognition'
+              }
+            >
+              ✍ {isVi ? 'Thủ công' : 'Manual'}
+            </button>
+          </div>
+
           <div className="hidden sm:block font-mono text-lg font-bold tracking-wider" style={{ color: 'var(--fg)' }}>
             {clockText}
           </div>
@@ -637,19 +1142,41 @@ export const KioskModeView: React.FC<KioskModeViewProps> = ({
             <span
               className="px-2.5 py-0.5 rounded-full text-[11px] font-mono"
               style={{
-                background: cameraState === 'ready' ? 'rgba(125, 211, 176, 0.18)' : 'var(--accent-soft)',
-                color: cameraState === 'ready' ? 'var(--green)' : 'var(--accent)',
+                background:
+                  selectedMember || autoResult
+                    ? 'rgba(240, 207, 133, 0.2)'
+                    : cameraState === 'ready'
+                      ? 'rgba(125, 211, 176, 0.18)'
+                      : 'var(--accent-soft)',
+                color:
+                  selectedMember || autoResult
+                    ? 'var(--amber)'
+                    : cameraState === 'ready'
+                      ? 'var(--green)'
+                      : 'var(--accent)',
               }}
             >
               {switchingCamera
                 ? isVi
                   ? 'ĐANG ĐỔI CAM...'
                   : 'SWITCHING...'
-                : cameraState === 'ready'
+                : autoProcessing
                   ? isVi
-                    ? 'ĐANG QUÉT'
-                    : 'SCANNING'
-                  : cameraState.toUpperCase()}
+                    ? 'ĐANG CHẤM CÔNG...'
+                    : 'PROCESSING...'
+                  : selectedMember || autoResult
+                    ? isVi
+                      ? 'CHỜ NGƯỜI KẾ TIẾP'
+                      : 'NEXT PERSON READY'
+                    : cameraState === 'ready'
+                      ? autoMode
+                        ? isVi
+                          ? 'AUTO ĐANG QUÉT'
+                          : 'AUTO SCANNING'
+                        : isVi
+                          ? 'ĐANG QUÉT'
+                          : 'SCANNING'
+                      : cameraState.toUpperCase()}
             </span>
           </div>
 
@@ -773,12 +1300,328 @@ export const KioskModeView: React.FC<KioskModeViewProps> = ({
           </div>
         </div>
 
-        {/* Right: Identified Member Action Card OR Active Lab List */}
+        {/* Right: Auto Result / Identified Member Action Card + Live Active Lab List */}
         <div
           className="rounded-2xl border p-5 space-y-4"
           style={{ background: 'var(--bg-raised)', borderColor: 'var(--line-strong)' }}
         >
-          {selectedMember && verifiedProof ? (
+          {autoResult && selectedMember && verifiedProof ? (
+            <div className="space-y-3.5">
+              <IdentityRecognitionCard
+                compact
+                isVi={isVi}
+                identity={{
+                  userId: selectedMember.userId,
+                  username: selectedMember.username,
+                  displayName: selectedMember.displayName,
+                  avatarUrl: selectedMember.avatarUrl,
+                  department: selectedMember.department,
+                  subteam: selectedMember.subteam,
+                  className: selectedMember.className,
+                  studentCode: selectedMember.studentCode,
+                  memberRole: selectedMember.memberRole,
+                  method:
+                    verifiedProof.mode === 'face'
+                      ? 'face-1toN'
+                      : verifiedProof.mode === 'passkey'
+                        ? 'passkey'
+                        : 'pin',
+                  matchPercent: verifiedProof.matchPercent,
+                  faceDistance: verifiedProof.distance,
+                  livenessPassed: verifiedProof.mode === 'face',
+                  deviceName: verifiedProof.deviceName,
+                  hasActiveShift: Boolean(selectedMember.activeRecord),
+                  activeShiftGoal: selectedMember.activeRecord?.goal,
+                  recognizedAt: verifiedProof.recognizedAt,
+                }}
+                dismissLabel={isVi ? 'Người tiếp theo' : 'Next'}
+                onDismiss={autoResult.kind === 'processing' ? undefined : resetToNextPerson}
+              />
+
+              {autoResult.kind === 'processing' && (
+                <div
+                  className="rounded-xl border p-4 text-sm font-semibold flex items-center gap-3"
+                  style={{ background: 'var(--accent-soft)', borderColor: 'var(--accent)', color: 'var(--accent)' }}
+                >
+                  <span className="inline-block h-4 w-4 rounded-full border-2 border-current border-t-transparent animate-spin shrink-0" />
+                  <span>
+                    {autoResult.action === 'check-in'
+                      ? isVi
+                        ? `Đang tự động Check-in cho ${autoResult.member.displayName}...`
+                        : `Auto checking in ${autoResult.member.displayName}...`
+                      : isVi
+                        ? `Đang tự động kết thúc ca cho ${autoResult.member.displayName}...`
+                        : `Auto checking out ${autoResult.member.displayName}...`}
+                  </span>
+                </div>
+              )}
+
+              {autoResult.kind === 'checked-in' && (
+                <div
+                  className="rounded-xl border p-4 space-y-2"
+                  style={{
+                    background: 'rgba(125, 211, 176, 0.16)',
+                    borderColor: 'var(--green)',
+                  }}
+                >
+                  <div className="text-sm sm:text-base font-bold leading-snug" style={{ color: 'var(--green)' }}>
+                    {isVi ? '✓ Bắt đầu tính giờ chấm công' : '✓ Shift timer started'} — {autoResult.member.displayName}
+                    {[autoResult.member.className, autoResult.member.studentCode].filter(Boolean).length > 0 && (
+                      <span>
+                        {' '}
+                        · {[autoResult.member.className, autoResult.member.studentCode].filter(Boolean).join(' · ')}
+                      </span>
+                    )}{' '}
+                    · {formatTimeShort(autoResult.record.checkInAt)}
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2 text-xs" style={{ color: 'var(--fg-muted)' }}>
+                    <span
+                      className="px-2 py-0.5 rounded-full font-mono text-[11px] font-semibold"
+                      style={{ background: 'rgba(125, 211, 176, 0.22)', color: 'var(--green)' }}
+                    >
+                      🏫 LAB
+                    </span>
+                    {autoResult.sessionTitle && (
+                      <span className="font-medium" style={{ color: 'var(--fg)' }}>
+                        📌 {autoResult.sessionTitle}
+                      </span>
+                    )}
+                    <span>
+                      {isVi
+                        ? 'Quét lại khuôn mặt khi ra về để kết thúc ca.'
+                        : 'Scan again when leaving to end your shift.'}
+                    </span>
+                  </div>
+                </div>
+              )}
+
+              {autoResult.kind === 'checked-out' && (
+                <div
+                  className="rounded-xl border p-4 space-y-2"
+                  style={{
+                    background: 'rgba(125, 211, 176, 0.16)',
+                    borderColor: 'var(--green)',
+                  }}
+                >
+                  <div className="text-sm sm:text-base font-bold leading-snug" style={{ color: 'var(--green)' }}>
+                    {isVi ? '✓ Đã kết thúc ca' : '✓ Shift completed'} — {autoResult.member.displayName} ·{' '}
+                    {isVi ? 'Tổng thời gian:' : 'Total time:'}{' '}
+                    {formatDurationHm(
+                      autoResult.record.durationMinutes,
+                      autoResult.record.checkInAt,
+                      autoResult.record.checkOutAt
+                    )}
+                  </div>
+                  <div className="text-xs font-mono" style={{ color: 'var(--fg-muted)' }}>
+                    {formatTimeShort(autoResult.record.checkInAt)} →{' '}
+                    {autoResult.record.checkOutAt ? formatTimeShort(autoResult.record.checkOutAt) : clockText}
+                  </div>
+                </div>
+              )}
+
+              {autoResult.kind === 'cooldown' && (
+                <div
+                  className="rounded-xl border p-4 space-y-1.5"
+                  style={{
+                    background: 'rgba(240, 207, 133, 0.14)',
+                    borderColor: 'var(--amber)',
+                  }}
+                >
+                  <div className="text-sm font-bold" style={{ color: 'var(--amber)' }}>
+                    ⏱{' '}
+                    {isVi
+                      ? `Vừa mới Check-in lúc ${formatTimeShort(autoResult.checkInAt)} — vui lòng đợi vài giây nếu muốn kết thúc ca`
+                      : `Just checked in at ${formatTimeShort(autoResult.checkInAt)} — please wait a few seconds before checking out`}
+                  </div>
+                  <div className="text-xs" style={{ color: 'var(--fg-muted)' }}>
+                    {isVi
+                      ? `Chống quét đúp: còn khoảng ${autoResult.remainingSeconds}s trước khi cho phép Check-out.`
+                      : `Anti-bounce cooldown: ~${autoResult.remainingSeconds}s remaining before check-out is allowed.`}
+                  </div>
+                </div>
+              )}
+
+              {autoResult.kind === 'setup-required' && autoResult.member.setupStatus && (
+                <div
+                  className="rounded-xl border p-4 space-y-2.5 text-xs"
+                  style={{ background: 'rgba(240,207,133,0.1)', borderColor: 'var(--amber)' }}
+                >
+                  <div className="font-bold text-sm" style={{ color: 'var(--amber)' }}>
+                    🔒 {isVi ? 'Chưa hoàn tất Setup bắt buộc' : 'Mandatory Setup Incomplete'}
+                  </div>
+                  <p className="leading-relaxed" style={{ color: 'var(--fg-muted)' }}>
+                    {isVi
+                      ? 'Thành viên này chưa hoàn tất thiết lập sinh trắc học & hồ sơ nên chưa thể Check-in. Vui lòng hoàn tất trên thiết bị cá nhân (Chấm công → Setup):'
+                      : 'This member has not completed mandatory profile & biometric setup yet. Please complete Setup on a personal device:'}
+                  </p>
+                  <ul className="space-y-1 font-semibold" style={{ color: 'var(--fg)' }}>
+                    {!autoResult.member.setupStatus.hasProfile && (
+                      <li>○ {isVi ? 'Lưu Hồ sơ Ban & Tiểu ban' : 'Save Department & Subteam Profile'}</li>
+                    )}
+                    {!autoResult.member.setupStatus.hasFace && (
+                      <li>
+                        ○{' '}
+                        {autoResult.member.setupStatus.faceRejected
+                          ? isVi
+                            ? 'Đăng ký lại Khuôn mặt AI (mẫu cũ bị từ chối)'
+                            : 'Re-enroll Face AI (previous template rejected)'
+                          : autoResult.member.setupStatus.facePendingApproval
+                            ? isVi
+                              ? 'Chờ Admin duyệt Khuôn mặt AI'
+                              : 'Waiting for Admin Face AI approval'
+                            : isVi
+                              ? 'Đăng ký Khuôn mặt AI (128-d)'
+                              : 'Enroll Face AI (128-d)'}
+                      </li>
+                    )}
+                    {!autoResult.member.setupStatus.hasPasskey && (
+                      <li>○ {isVi ? 'Đăng ký Vân tay / Passkey' : 'Register Fingerprint / Passkey'}</li>
+                    )}
+                  </ul>
+                </div>
+              )}
+
+              {autoResult.kind === 'error' && (
+                <div
+                  className="rounded-xl border p-4 space-y-1 text-xs"
+                  style={{ background: 'rgba(242, 139, 130, 0.14)', borderColor: 'var(--danger)' }}
+                >
+                  <div className="font-bold text-sm" style={{ color: 'var(--danger)' }}>
+                    ✕ {isVi ? 'Không thể tự động chấm công' : 'Auto attendance failed'}
+                  </div>
+                  <div style={{ color: 'var(--fg)' }}>{autoResult.message}</div>
+                </div>
+              )}
+
+              {/* Quick Worklog inline editor (pauses auto countdown) */}
+              {quickNoteOpen && (autoResult.kind === 'checked-in' || autoResult.kind === 'checked-out') && (
+                <div
+                  className="rounded-xl border p-3.5 space-y-2.5"
+                  style={{ background: 'var(--bg-sunken)', borderColor: 'var(--line-strong)' }}
+                >
+                  <label className="block space-y-1.5 text-xs font-semibold">
+                    <span>
+                      {autoResult.kind === 'checked-in'
+                        ? isVi
+                          ? 'Ghi nhanh mục tiêu buổi làm việc (Worklog)'
+                          : 'Quick Session Goal / Note'
+                        : isVi
+                          ? 'Ghi nhanh kết quả công việc vừa hoàn thành (Worklog)'
+                          : 'Quick Completed Worklog'}
+                    </span>
+                    <textarea
+                      rows={2}
+                      autoFocus
+                      value={quickNoteText}
+                      onChange={(e) => setQuickNoteText(e.target.value)}
+                      placeholder={
+                        autoResult.kind === 'checked-in'
+                          ? isVi
+                            ? 'VD: Lắp khung chassis và cân chỉnh cảm biến IMU...'
+                            : 'e.g. Assemble chassis and calibrate IMU...'
+                          : isVi
+                            ? 'VD: Hoàn thiện lắp cụm Intake, test tốc độ motor ổn định...'
+                            : 'e.g. Finished intake assembly and tested motor RPM...'
+                      }
+                      className="w-full rounded-xl border px-3 py-2 text-sm outline-none"
+                      style={{ background: 'var(--bg-raised)', borderColor: 'var(--line-strong)', color: 'var(--fg)' }}
+                    />
+                  </label>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={quickNoteSaving || quickNoteText.trim().length < 3}
+                      onClick={() => void handleSaveQuickNote()}
+                      className="flex-1 py-2 px-3 rounded-xl text-xs font-bold border-0 cursor-pointer disabled:opacity-50"
+                      style={{ background: 'var(--green)', color: 'var(--fg-inverse)' }}
+                    >
+                      {quickNoteSaving
+                        ? isVi
+                          ? 'Đang lưu...'
+                          : 'Saving...'
+                        : isVi
+                          ? 'Lưu ghi chú & Quét người tiếp theo'
+                          : 'Save Note & Next Person'}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={quickNoteSaving}
+                      onClick={resetToNextPerson}
+                      className="py-2 px-3 rounded-xl text-xs font-semibold border cursor-pointer"
+                      style={{ background: 'var(--bg-raised)', borderColor: 'var(--line)', color: 'var(--fg-muted)' }}
+                    >
+                      {isVi ? 'Bỏ qua' : 'Skip'}
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {/* Auto-next countdown bar + action buttons */}
+              {autoResult.kind !== 'processing' && (
+                <div className="space-y-2.5 pt-0.5">
+                  {autoNextTotalMs > 0 && (
+                    <div className="space-y-1">
+                      <div className="flex items-center justify-between text-xs">
+                        <span style={{ color: 'var(--fg-muted)' }}>
+                          {autoNextPaused
+                            ? isVi
+                              ? '⏸ Đã tạm dừng đếm ngược để nhập ghi chú'
+                              : '⏸ Countdown paused for quick worklog'
+                            : isVi
+                              ? `Tự động chuyển sang người tiếp theo sau ${Math.max(1, Math.ceil(autoNextRemainingMs / 1000))}s...`
+                              : `Switching to next person in ${Math.max(1, Math.ceil(autoNextRemainingMs / 1000))}s...`}
+                        </span>
+                        {!autoNextPaused && (
+                          <span className="font-mono text-[11px]" style={{ color: 'var(--accent)' }}>
+                            {(autoNextRemainingMs / 1000).toFixed(1)}s
+                          </span>
+                        )}
+                      </div>
+                      <div className="h-1.5 rounded-full overflow-hidden" style={{ background: 'var(--bg-sunken)' }}>
+                        <div
+                          className="h-full rounded-full transition-all duration-100"
+                          style={{
+                            width: `${Math.max(0, Math.min(100, (autoNextRemainingMs / autoNextTotalMs) * 100))}%`,
+                            background: autoNextPaused ? 'var(--amber)' : 'var(--green)',
+                          }}
+                        />
+                      </div>
+                    </div>
+                  )}
+
+                  {!quickNoteOpen && (
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={resetToNextPerson}
+                        className="flex-1 py-2.5 px-3.5 rounded-xl text-xs font-bold border-0 cursor-pointer transition hover:brightness-110"
+                        style={{ background: 'var(--accent-fill)', color: 'var(--on-accent)' }}
+                      >
+                        ➔ {isVi ? 'Quét người tiếp theo ngay' : 'Scan Next Person Now'}
+                      </button>
+                      {(autoResult.kind === 'checked-in' || autoResult.kind === 'checked-out') && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setAutoNextPaused(true);
+                            setQuickNoteOpen(true);
+                          }}
+                          className="py-2.5 px-3.5 rounded-xl text-xs font-semibold border cursor-pointer transition hover:brightness-110"
+                          style={{
+                            background: 'var(--bg-sunken)',
+                            borderColor: 'var(--line-strong)',
+                            color: 'var(--fg)',
+                          }}
+                        >
+                          ✍ {isVi ? 'Ghi nhanh Worklog' : 'Quick Worklog'}
+                        </button>
+                      )}
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          ) : selectedMember && verifiedProof ? (
             <div className="space-y-4">
               <IdentityRecognitionCard
                 compact
@@ -808,10 +1651,7 @@ export const KioskModeView: React.FC<KioskModeViewProps> = ({
                   recognizedAt: verifiedProof.recognizedAt,
                 }}
                 dismissLabel={isVi ? 'Đổi người' : 'Switch'}
-                onDismiss={() => {
-                  setSelectedMember(null);
-                  setVerifiedProof(null);
-                }}
+                onDismiss={resetToNextPerson}
               />
 
               {selectedMember.activeRecord ? (
@@ -897,10 +1737,7 @@ export const KioskModeView: React.FC<KioskModeViewProps> = ({
                   </ul>
                   <button
                     type="button"
-                    onClick={() => {
-                      setSelectedMember(null);
-                      setVerifiedProof(null);
-                    }}
+                    onClick={resetToNextPerson}
                     className="w-full py-2.5 rounded-xl font-bold text-xs border cursor-pointer"
                     style={{ background: 'var(--bg-sunken)', borderColor: 'var(--line-strong)', color: 'var(--fg)' }}
                   >
@@ -981,61 +1818,100 @@ export const KioskModeView: React.FC<KioskModeViewProps> = ({
               )}
             </div>
           ) : (
-            <div className="space-y-4">
-              <div>
-                <h2 className="text-lg font-bold">
-                  {isVi ? 'Đang chờ nhận diện thành viên...' : 'Waiting for member recognition...'}
-                </h2>
-                <p className="text-xs mt-1" style={{ color: 'var(--fg-muted)' }}>
-                  {isVi
+            <div>
+              <h2 className="text-lg font-bold">
+                {autoMode
+                  ? isVi
+                    ? '⚡ Máy chấm công tự động sẵn sàng'
+                    : '⚡ Touchless Auto Kiosk Ready'
+                  : isVi
+                    ? 'Đang chờ nhận diện thành viên...'
+                    : 'Waiting for member recognition...'}
+              </h2>
+              <p className="text-xs mt-1 leading-relaxed" style={{ color: 'var(--fg-muted)' }}>
+                {autoMode
+                  ? isVi
+                    ? 'Quét khuôn mặt 1:N hoặc chạm Passkey lần 1 để bắt đầu tính giờ, quét lại lần 2 để kết thúc ca — tự động chuyển sang người tiếp theo.'
+                    : 'Scan your face or tap Passkey once to start shift timer, scan again to end shift — automatically resets for the next member.'
+                  : isVi
                     ? 'Đứng trước camera để tự động quét khuôn mặt 1:N, hoặc nhấn nút Dự phòng để chọn tên và xác thực bằng Passkey / PIN cá nhân.'
                     : 'Face the camera for automatic 1:N recognition, or click Fallback to select your account with Passkey / PIN.'}
-                </p>
-              </div>
-
-              <div className="space-y-2">
-                <div className="text-xs font-mono uppercase tracking-wider" style={{ color: 'var(--fg-faint)' }}>
-                  {isVi ? 'Đang có mặt tại Lab / Online' : 'Currently Active'} (
-                  {members.filter((m) => m.activeRecord).length})
-                </div>
-                <div
-                  data-lenis-prevent
-                  data-lenis-prevent-wheel
-                  data-lenis-prevent-touch
-                  onWheel={(e) => e.stopPropagation()}
-                  className="max-h-72 overflow-y-auto overscroll-contain touch-pan-y space-y-2 pr-1"
-                >
-                  {members
-                    .filter((m) => m.activeRecord)
-                    .map((m) => (
-                      <div
-                        key={m.userId}
-                        className="rounded-xl border px-3 py-2.5 flex items-center justify-between gap-2 text-xs"
-                        style={{ background: 'var(--bg-sunken)', borderColor: 'var(--line)' }}
-                      >
-                        <div>
-                          <div className="font-semibold">{m.displayName}</div>
-                          <div style={{ color: 'var(--fg-faint)' }}>
-                            {getDepartmentLabel(m.department, isVi)} · {getSubteamLabel(m.department, m.subteam, isVi)}
-                          </div>
-                        </div>
-                        <span
-                          className="px-2 py-0.5 rounded-full font-mono text-[10px]"
-                          style={{ background: 'rgba(125,211,176,0.16)', color: 'var(--green)' }}
-                        >
-                          {m.activeRecord?.workMode === 'lab' ? 'LAB' : 'ONLINE'}
-                        </span>
-                      </div>
-                    ))}
-                  {members.filter((m) => m.activeRecord).length === 0 && (
-                    <div className="text-xs py-6 text-center" style={{ color: 'var(--fg-faint)' }}>
-                      {isVi ? 'Chưa có thành viên nào đang trong ca.' : 'No active shifts yet.'}
-                    </div>
-                  )}
-                </div>
-              </div>
+              </p>
             </div>
           )}
+
+          {/* Always-visible Currently Active Shifts with Live Ticking Timers */}
+          <div
+            className={`space-y-2 ${selectedMember || autoResult ? 'pt-3 border-t' : ''}`}
+            style={{ borderColor: 'var(--line)' }}
+          >
+            <div className="flex items-center justify-between text-xs font-mono uppercase tracking-wider" style={{ color: 'var(--fg-faint)' }}>
+              <span>
+                {isVi ? 'Đang trong ca chấm công' : 'Currently Active'} ({activeMembers.length})
+              </span>
+              {activeMembers.length > 0 && (
+                <span className="inline-flex items-center gap-1 text-[10px]" style={{ color: 'var(--green)' }}>
+                  <span className="h-1.5 w-1.5 rounded-full bg-current animate-pulse" />
+                  LIVE
+                </span>
+              )}
+            </div>
+            <div
+              data-lenis-prevent
+              data-lenis-prevent-wheel
+              data-lenis-prevent-touch
+              onWheel={(e) => e.stopPropagation()}
+              className="max-h-72 overflow-y-auto overscroll-contain touch-pan-y space-y-2 pr-1"
+            >
+              {activeMembers.map((m) => (
+                <div
+                  key={m.userId}
+                  className="rounded-xl border px-3 py-2.5 flex items-center justify-between gap-2 text-xs"
+                  style={{ background: 'var(--bg-sunken)', borderColor: 'var(--line)' }}
+                >
+                  <div className="min-w-0">
+                    <div className="font-semibold truncate">
+                      {m.displayName}
+                      {(m.className || m.studentCode) && (
+                        <span className="ml-1.5 font-mono text-[10px]" style={{ color: 'var(--fg-faint)' }}>
+                          {[m.className, m.studentCode].filter(Boolean).join(' · ')}
+                        </span>
+                      )}
+                    </div>
+                    <div className="truncate" style={{ color: 'var(--fg-faint)' }}>
+                      {getDepartmentLabel(m.department, isVi)} · {getSubteamLabel(m.department, m.subteam, isVi)}
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    {m.activeRecord && (
+                      <span
+                        className="px-2 py-0.5 rounded-full font-mono text-[11px] font-bold tabular-nums"
+                        style={{ background: 'var(--accent-soft)', color: 'var(--accent)' }}
+                        title={
+                          isVi
+                            ? `Bắt đầu lúc ${formatTimeShort(m.activeRecord.checkInAt)}`
+                            : `Started at ${formatTimeShort(m.activeRecord.checkInAt)}`
+                        }
+                      >
+                        ⏱ {formatElapsedTimer(m.activeRecord.checkInAt, nowMs)}
+                      </span>
+                    )}
+                    <span
+                      className="px-2 py-0.5 rounded-full font-mono text-[10px]"
+                      style={{ background: 'rgba(125,211,176,0.16)', color: 'var(--green)' }}
+                    >
+                      {m.activeRecord?.workMode === 'lab' ? 'LAB' : 'ONLINE'}
+                    </span>
+                  </div>
+                </div>
+              ))}
+              {activeMembers.length === 0 && (
+                <div className="text-xs py-6 text-center" style={{ color: 'var(--fg-faint)' }}>
+                  {isVi ? 'Chưa có thành viên nào đang trong ca.' : 'No active shifts yet.'}
+                </div>
+              )}
+            </div>
+          </div>
         </div>
       </div>
 

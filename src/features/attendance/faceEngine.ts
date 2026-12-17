@@ -3,24 +3,68 @@ import type { KioskMemberItem } from '../../types/attendance';
 type FaceApiModule = typeof import('@vladmandic/face-api');
 
 let faceApiPromise: Promise<FaceApiModule> | null = null;
+let modelsLoadingPromise: Promise<FaceApiModule> | null = null;
 let modelsLoaded = false;
 
 const MODEL_URL = './models/face-api';
 
+async function ensureTfBackendReady(faceapi: FaceApiModule): Promise<void> {
+  const tfAny = (faceapi as unknown as {
+    tf?: {
+      setBackend?: (name: string) => Promise<boolean>;
+      ready?: () => Promise<void>;
+      getBackend?: () => string | undefined;
+    };
+  }).tf;
+
+  if (!tfAny) return;
+
+  const preferredBackends = ['webgl', 'cpu'];
+  const current = tfAny.getBackend?.();
+  if (current && preferredBackends.includes(current)) {
+    await tfAny.ready?.();
+    return;
+  }
+
+  for (const backend of preferredBackends) {
+    try {
+      const ok = await tfAny.setBackend?.(backend);
+      await tfAny.ready?.();
+      if (ok !== false && tfAny.getBackend?.()) {
+        return;
+      }
+    } catch {
+      // Try next backend fallback
+    }
+  }
+
+  await tfAny.ready?.();
+}
+
 export async function loadFaceModels(): Promise<FaceApiModule> {
-  if (!faceApiPromise) {
-    faceApiPromise = import('@vladmandic/face-api');
+  if (modelsLoaded && faceApiPromise) {
+    return faceApiPromise;
   }
-  const faceapi = await faceApiPromise;
-  if (!modelsLoaded) {
-    await Promise.all([
-      faceapi.nets.tinyFaceDetector.loadFromUri(MODEL_URL),
-      faceapi.nets.faceLandmark68TinyNet.loadFromUri(MODEL_URL),
-      faceapi.nets.faceRecognitionNet.loadFromUri(MODEL_URL),
-    ]);
-    modelsLoaded = true;
+  if (!modelsLoadingPromise) {
+    modelsLoadingPromise = (async () => {
+      if (!faceApiPromise) {
+        faceApiPromise = import('@vladmandic/face-api');
+      }
+      const faceapi = await faceApiPromise;
+      await ensureTfBackendReady(faceapi);
+      await Promise.all([
+        faceapi.nets.tinyFaceDetector.loadFromUri(MODEL_URL),
+        faceapi.nets.faceLandmark68TinyNet.loadFromUri(MODEL_URL),
+        faceapi.nets.faceRecognitionNet.loadFromUri(MODEL_URL),
+      ]);
+      modelsLoaded = true;
+      return faceapi;
+    })().catch((err) => {
+      modelsLoadingPromise = null;
+      throw err;
+    });
   }
-  return faceapi;
+  return modelsLoadingPromise;
 }
 
 export function euclideanDistance(a: ArrayLike<number>, b: ArrayLike<number>): number {

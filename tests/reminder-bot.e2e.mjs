@@ -123,9 +123,14 @@ async function apiReq(baseUrl, endpoint, { method = 'GET', cookie = '', headers 
 
 async function startMockWebhookServer() {
   const received = [];
+  const directoryHits = [];
   let redirectHits = 0;
+  let directoryStatus = 200;
+  let directoryForceOkFalse = false;
+  let postStatus = 200;
+  let postForceOkFalse = false;
   const server = http.createServer((req, res) => {
-    if (req.url === '/redirect-trap') {
+    if (req.url === '/redirect-trap' || req.url === '/redirect-trap/ids') {
       res.writeHead(307, { Location: '/secret-internal-target' });
       res.end();
       return;
@@ -134,6 +139,40 @@ async function startMockWebhookServer() {
       redirectHits += 1;
       res.writeHead(200, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({ leaked: true }));
+      return;
+    }
+    if (req.method === 'GET' && req.url === '/zalo-hook/ids') {
+      directoryHits.push({
+        secret: req.headers['x-webhook-secret'] || '',
+      });
+      if (directoryStatus !== 200) {
+        res.writeHead(directoryStatus, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ ok: false, error: 'Zalo QR not logged in' }));
+        return;
+      }
+      if (directoryForceOkFalse) {
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ ok: false, error: 'Upstream bridge session expired' }));
+        return;
+      }
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(
+        JSON.stringify({
+          ok: true,
+          friends: [
+            { name: 'Nguyễn Thành An', userId: '100001' },
+            { name: 'Bạn Ngoài FTC', userId: '200002' },
+          ],
+          groups: [
+            // Matches real zalo-bridge/server.mjs which already returns group:<gid>
+            { name: 'FTC #25152 Official', groupId: 'group:6977267660335643243' },
+            // Duplicate bare ID must deduplicate against group:6977267660335643243
+            { name: 'FTC #25152 Dup', groupId: '6977267660335643243' },
+            // Bare numeric ID from alternative bridges must normalize to group:<gid>
+            { name: 'Robotics Mentors', groupId: '111222333' },
+          ],
+        })
+      );
       return;
     }
     let raw = '';
@@ -153,6 +192,16 @@ async function startMockWebhookServer() {
         secret: req.headers['x-webhook-secret'] || '',
         body,
       });
+      if (postStatus !== 200) {
+        res.writeHead(postStatus, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ ok: false, error: `Mock HTTP ${postStatus}` }));
+        return;
+      }
+      if (postForceOkFalse) {
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ ok: false, error: 'Zalo API rejected recipient' }));
+        return;
+      }
       res.writeHead(200, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({ ok: true }));
     });
@@ -164,6 +213,19 @@ async function startMockWebhookServer() {
     url: `http://127.0.0.1:${addr.port}/zalo-hook`,
     redirectTrapUrl: `http://127.0.0.1:${addr.port}/redirect-trap`,
     getRedirectHits: () => redirectHits,
+    setDirectoryStatus: (status) => {
+      directoryStatus = status;
+    },
+    setDirectoryForceOkFalse: (val) => {
+      directoryForceOkFalse = Boolean(val);
+    },
+    setPostStatus: (status) => {
+      postStatus = status;
+    },
+    setPostForceOkFalse: (val) => {
+      postForceOkFalse = Boolean(val);
+    },
+    directoryHits,
     received,
     stop: () => new Promise((resolve) => server.close(resolve)),
   };
@@ -188,6 +250,15 @@ async function runTests() {
     // Unauthenticated checks
     const unauthCfg = await apiReq(srv1.baseUrl, '/api/team/reminders/config');
     assert.equal(unauthCfg.status, 401, 'Unauthenticated config GET must return 401');
+
+    const unauthDir = await apiReq(srv1.baseUrl, '/api/team/reminders/zalo-directory');
+    assert.equal(unauthDir.status, 401, 'Unauthenticated zalo-directory GET must return 401');
+
+    const unauthDirect = await apiReq(srv1.baseUrl, '/api/team/reminders/zalo-direct', {
+      method: 'POST',
+      body: { targetId: '100001', messageText: 'Hi' },
+    });
+    assert.equal(unauthDirect.status, 401, 'Unauthenticated zalo-direct POST must return 401');
 
     const unauthCron = await apiReq(srv1.baseUrl, '/api/team/reminders/cron');
     assert.equal(unauthCron.status, 401, 'Unauthenticated cron GET must return 401');
@@ -214,6 +285,18 @@ async function runTests() {
       cookie: memberAuth.cookie,
     });
     assert.equal(memberCron.status, 403, 'Regular member must get 403 on cron endpoint');
+
+    const memberDir = await apiReq(srv1.baseUrl, '/api/team/reminders/zalo-directory', {
+      cookie: memberAuth.cookie,
+    });
+    assert.equal(memberDir.status, 403, 'Regular member must get 403 on zalo-directory');
+
+    const memberDirect = await apiReq(srv1.baseUrl, '/api/team/reminders/zalo-direct', {
+      method: 'POST',
+      cookie: memberAuth.cookie,
+      body: { targetId: '100001', messageText: 'Hi' },
+    });
+    assert.equal(memberDirect.status, 403, 'Regular member must get 403 on zalo-direct');
 
     // Register Owner (Lê Bá Thiện Nhân)
     const ownerAuth = await registerAndGetCookie(srv1.baseUrl, {
@@ -1041,6 +1124,219 @@ async function runTests() {
       'Group reminder footer must contain formatted Feedback web form line'
     );
     console.log('   ✓ Auto Feedback web Google Form docUrl & deduplicated footer link passed.');
+
+    // -------------------------------------------------------------------------
+    // Zalo Directory (GET /api/team/reminders/zalo-directory) & Direct Message (POST /api/team/reminders/zalo-direct)
+    await apiReq(srv2.baseUrl, '/api/team/reminders/config', {
+      method: 'PUT',
+      cookie: owner2.cookie,
+      body: { zaloMode: 'oa' },
+    });
+    const dirOaErr = await apiReq(srv2.baseUrl, '/api/team/reminders/zalo-directory', {
+      cookie: owner2.cookie,
+    });
+    assert.equal(dirOaErr.status, 400, 'zalo-directory in OA mode must return 400');
+
+    const directOaErr = await apiReq(srv2.baseUrl, '/api/team/reminders/zalo-direct', {
+      method: 'POST',
+      cookie: owner2.cookie,
+      body: { targetId: '100001', messageText: 'Hello' },
+    });
+    assert.equal(directOaErr.status, 400, 'zalo-direct in OA mode must return 400');
+
+    // Switch back to webhook mode and test 503 QR-not-logged-in handling
+    await apiReq(srv2.baseUrl, '/api/team/reminders/config', {
+      method: 'PUT',
+      cookie: owner2.cookie,
+      body: {
+        zaloMode: 'webhook',
+        zaloWebhookUrl: webhook.url,
+        zaloWebhookSecret: 'hook-secret-25152',
+      },
+    });
+    webhook.setDirectoryStatus(503);
+    const dir503 = await apiReq(srv2.baseUrl, '/api/team/reminders/zalo-directory', {
+      cookie: owner2.cookie,
+    });
+    assert.equal(dir503.status, 503, 'Bridge 503 must propagate as 503 with QR guidance');
+    assert.ok(dir503.json.error.includes('503'));
+
+    // Test HTTP 200 with { ok: false } from bridge must NOT be treated as success
+    webhook.setDirectoryStatus(200);
+    webhook.setDirectoryForceOkFalse(true);
+    const dirSoftErr = await apiReq(srv2.baseUrl, '/api/team/reminders/zalo-directory', {
+      cookie: owner2.cookie,
+    });
+    assert.equal(dirSoftErr.status, 502, 'Bridge 200 { ok: false } must return 502');
+    assert.equal(dirSoftErr.json.code, 'BRIDGE_REPORTED_ERROR');
+    webhook.setDirectoryForceOkFalse(false);
+
+    // Test happy path directory fetch + canonical group:<id> normalization + deduplication + X-Webhook-Secret
+    const dirOk = await apiReq(srv2.baseUrl, '/api/team/reminders/zalo-directory', {
+      cookie: owner2.cookie,
+    });
+    assert.equal(dirOk.status, 200);
+    assert.equal(dirOk.json.ok, true);
+    assert.equal(dirOk.json.friends.length, 2);
+    assert.equal(dirOk.json.groups.length, 2, 'Duplicate bare vs prefixed groupId must be deduplicated');
+    assert.equal(
+      dirOk.json.groups[0].groupId,
+      'group:6977267660335643243',
+      'Prefixed groupId from zalo-bridge must stay single-prefixed group:<id>'
+    );
+    assert.equal(
+      dirOk.json.groups[1].groupId,
+      'group:111222333',
+      'Bare numeric groupId must be normalized to group:<id>'
+    );
+    assert.equal(
+      webhook.directoryHits[webhook.directoryHits.length - 1].secret,
+      'hook-secret-25152',
+      'zalo-directory must forward X-Webhook-Secret'
+    );
+
+    // Test validation errors on zalo-direct
+    for (const badTarget of ['', '   ', 'abc123', 'group:', 'group:not-a-number']) {
+      const badTargetRes = await apiReq(srv2.baseUrl, '/api/team/reminders/zalo-direct', {
+        method: 'POST',
+        cookie: owner2.cookie,
+        body: { targetId: badTarget, messageText: 'Hi' },
+      });
+      assert.equal(
+        badTargetRes.status,
+        400,
+        `Invalid targetId "${badTarget}" must return 400, got ${badTargetRes.status}`
+      );
+    }
+    const emptyDirectMsg = await apiReq(srv2.baseUrl, '/api/team/reminders/zalo-direct', {
+      method: 'POST',
+      cookie: owner2.cookie,
+      body: { targetId: '100001', messageText: '   ' },
+    });
+    assert.equal(emptyDirectMsg.status, 400, 'Empty messageText must return 400');
+
+    const badExtraMentions = await apiReq(srv2.baseUrl, '/api/team/reminders/zalo-direct', {
+      method: 'POST',
+      cookie: owner2.cookie,
+      body: { targetId: 'group:6977267660335643243', messageText: 'Hi', extraMentions: 'bad' },
+    });
+    assert.equal(badExtraMentions.status, 400, 'Non-array extraMentions must return 400');
+
+    // Direct DM to numeric userId
+    const directDmRes = await apiReq(srv2.baseUrl, '/api/team/reminders/zalo-direct', {
+      method: 'POST',
+      cookie: owner2.cookie,
+      body: {
+        targetId: '100001',
+        targetName: 'Nguyễn Thành An',
+        messageText: 'Nhắn trực tiếp kiểm tra robot trước giờ tập nhé!',
+      },
+    });
+    assert.equal(directDmRes.status, 200);
+    assert.equal(directDmRes.json.ok, true);
+    assert.equal(directDmRes.json.sent, true);
+    assert.equal(directDmRes.json.isGroup, false);
+    assert.equal(directDmRes.json.mentionsCount, 0);
+    assert.ok(Array.isArray(directDmRes.json.logs) && directDmRes.json.logs.length > 0);
+    assert.equal(directDmRes.json.logs[0].status, 'sent');
+    assert.equal(directDmRes.json.logs[0].channel, 'zalo');
+    assert.equal(directDmRes.json.logs[0].memberName, 'Nguyễn Thành An');
+    const dmHook = webhook.received[webhook.received.length - 1];
+    assert.equal(dmHook.body.event, 'direct_message');
+    assert.equal(dmHook.body.member.id, 'direct');
+    assert.equal(dmHook.body.member.zaloUserId, '100001');
+    assert.deepEqual(dmHook.body.mentions, []);
+
+    // Direct Group send combining FTC allowedMembers + extraMentions from Zalo directory + emoji
+    const directGroupMsg = `🚀 Nhắc @${memberAn.displayName} và @Bạn Ngoài FTC họp lúc 19h nhé!`;
+    const directGroupRes = await apiReq(srv2.baseUrl, '/api/team/reminders/zalo-direct', {
+      method: 'POST',
+      cookie: owner2.cookie,
+      body: {
+        targetId: 'GROUP:6977267660335643243',
+        targetName: 'FTC #25152 Official',
+        messageText: directGroupMsg,
+        extraMentions: [{ uid: '200002', displayName: 'Bạn Ngoài FTC' }],
+      },
+    });
+    assert.equal(directGroupRes.status, 200);
+    assert.equal(directGroupRes.json.sent, true);
+    assert.equal(directGroupRes.json.isGroup, true);
+    assert.equal(directGroupRes.json.targetId, 'group:6977267660335643243');
+    assert.equal(directGroupRes.json.mentionsCount, 2, 'Must tag both FTC member and extraMentions friend');
+    const directGroupHook = webhook.received[webhook.received.length - 1];
+    assert.equal(directGroupHook.body.event, 'direct_message');
+    assert.equal(directGroupHook.body.member.zaloUserId, 'group:6977267660335643243');
+    assert.equal(directGroupHook.body.mentions.length, 2);
+    for (const m of directGroupHook.body.mentions) {
+      const expectedName = m.uid === 'zalo_uid_an_001' ? memberAn.displayName : 'Bạn Ngoài FTC';
+      assert.equal(
+        directGroupHook.body.messageText.slice(m.pos, m.pos + m.len),
+        `@${expectedName}`,
+        `Direct group mention slice must match @${expectedName}`
+      );
+    }
+
+    // Direct message HTTP 200 { ok: false } and 401 auth failure must fail & log as failed
+    webhook.setPostForceOkFalse(true);
+    const directSoftFail = await apiReq(srv2.baseUrl, '/api/team/reminders/zalo-direct', {
+      method: 'POST',
+      cookie: owner2.cookie,
+      body: { targetId: '100001', targetName: 'Soft Fail Test', messageText: 'Hi' },
+    });
+    assert.equal(directSoftFail.status, 502);
+    assert.equal(directSoftFail.json.sent, false);
+    assert.equal(directSoftFail.json.code, 'BRIDGE_REPORTED_ERROR');
+    assert.equal(directSoftFail.json.logs[0].status, 'failed');
+    webhook.setPostForceOkFalse(false);
+
+    webhook.setPostStatus(401);
+    const directAuthFail = await apiReq(srv2.baseUrl, '/api/team/reminders/zalo-direct', {
+      method: 'POST',
+      cookie: owner2.cookie,
+      body: { targetId: '100001', targetName: 'Auth Fail Test', messageText: 'Hi' },
+    });
+    assert.equal(directAuthFail.status, 502);
+    assert.equal(directAuthFail.json.code, 'BRIDGE_AUTH_FAILED');
+    assert.equal(directAuthFail.json.logs[0].status, 'failed');
+    webhook.setPostStatus(200);
+
+    // Direct message UTF-16 safe truncation at 4000 chars
+    const directOversized = await apiReq(srv2.baseUrl, '/api/team/reminders/zalo-direct', {
+      method: 'POST',
+      cookie: owner2.cookie,
+      body: {
+        targetId: '100001',
+        messageText: `${'B'.repeat(3999)}🚀`,
+      },
+    });
+    assert.equal(directOversized.status, 200);
+    const directTruncated = webhook.received[webhook.received.length - 1].body.messageText;
+    assert.equal(directTruncated.length, 3999);
+
+    // SSRF redirect refusal on both zalo-directory and zalo-direct (+ failed log recorded)
+    await apiReq(srv2.baseUrl, '/api/team/reminders/config', {
+      method: 'PUT',
+      cookie: owner2.cookie,
+      body: { zaloMode: 'webhook', zaloWebhookUrl: webhook.redirectTrapUrl },
+    });
+    const dirRedirect = await apiReq(srv2.baseUrl, '/api/team/reminders/zalo-directory', {
+      cookie: owner2.cookie,
+    });
+    assert.equal(dirRedirect.status, 502, 'zalo-directory must refuse 3xx redirects');
+
+    const directRedirect = await apiReq(srv2.baseUrl, '/api/team/reminders/zalo-direct', {
+      method: 'POST',
+      cookie: owner2.cookie,
+      body: { targetId: '100001', targetName: 'Redirect Test', messageText: 'Should fail' },
+    });
+    assert.equal(directRedirect.status, 502, 'zalo-direct must refuse 3xx redirects');
+    assert.equal(directRedirect.json.sent, false);
+    assert.equal(directRedirect.json.logs[0].status, 'failed', 'Failed direct send must be logged');
+    assert.equal(directRedirect.json.logs[0].memberName, 'Redirect Test');
+    assert.equal(webhook.getRedirectHits(), 0, 'Neither directory nor direct send may follow 3xx redirects');
+
+    console.log('   ✓ Zalo Directory (/zalo-directory) & Direct Messenger (/zalo-direct + extraMentions + logging + SSRF) passed.');
 
     console.log('\nALL REMINDER BOT E2E TESTS PASSED (0 ERRORS)!');
   } finally {

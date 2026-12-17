@@ -412,3 +412,33 @@ export interface ReminderSendResponse {
   }>;
   logs: ReminderDeliveryLog[];
 }
+
+export interface ZaloDirectoryFriend {
+  name: string;
+  userId: string;
+}
+
+export interface ZaloDirectoryGroup {
+  name: string;
+  groupId: string;
+}
+
+export interface ZaloDirectoryResponse {
+  ok: boolean;
+  friends: ZaloDirectoryFriend[];
+  groups: ZaloDirectoryGroup[];
+}
+
+export interface ZaloDirectSendResponse {
+  ok: boolean;
+  sent: boolean;
+  targetId: string;
+  targetName: string;
+  isGroup: boolean;
+  mentionsCount: number;
+  mentions: ZaloGroupMention[];
+  provider?: string;
+  error?: string;
+  log?: ReminderDeliveryLog;
+  logs: ReminderDeliveryLog[];
+}

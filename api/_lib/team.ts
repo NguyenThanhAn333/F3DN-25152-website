@@ -5,9 +5,12 @@ import { readJsonBody, sanitizeString, sendJson } from './http.js';
 import { isMailConfigured } from './mailer.js';
 import {
   buildMemberReminderDigests,
+  type DirectZaloMentionInput,
+  fetchZaloDirectory,
   MAX_CUSTOM_MESSAGE_LEN,
   runDeadlineReminders,
   sanitizeReminderConfigForClient,
+  sendDirectZaloMessage,
   truncateUtf16Safe,
   validateExternalWebhookUrl,
 } from './reminderBot.js';
@@ -2077,6 +2080,146 @@ export async function handleTeamRoutes(
 
     sendJson(res, 200, {
       ...runRes,
+      logs: latestLogs,
+    });
+    return true;
+  }
+
+  // ---------------------------------------------------------------------------
+  // 17. GET /api/team/reminders/zalo-directory (Mentor / Admin / Owner)
+  // ---------------------------------------------------------------------------
+  if (path === '/api/team/reminders/zalo-directory' && method === 'GET') {
+    if (!identity.canManage) {
+      sendJson(res, 403, { error: MANAGER_ONLY_ERROR, code: 'MANAGER_ONLY' });
+      return true;
+    }
+    const team = ensureTeamState(dbSnapshot);
+    const cfg = normalizeReminderBotConfig(team.reminderBot);
+    const dirRes = await fetchZaloDirectory(cfg);
+    if (!dirRes.ok) {
+      sendJson(res, dirRes.statusCode || 502, {
+        ok: false,
+        error: dirRes.error || 'Không thể tải danh bạ Zalo.',
+        code: dirRes.code || 'ZALO_DIRECTORY_FAILED',
+        friends: [],
+        groups: [],
+      });
+      return true;
+    }
+    sendJson(res, 200, {
+      ok: true,
+      friends: dirRes.friends,
+      groups: dirRes.groups,
+    });
+    return true;
+  }
+
+  // ---------------------------------------------------------------------------
+  // 18. POST /api/team/reminders/zalo-direct (Mentor / Admin / Owner)
+  // ---------------------------------------------------------------------------
+  if (path === '/api/team/reminders/zalo-direct' && method === 'POST') {
+    if (!identity.canManage) {
+      sendJson(res, 403, { error: MANAGER_ONLY_ERROR, code: 'MANAGER_ONLY' });
+      return true;
+    }
+    const body = await parseJsonOrError(req, res);
+    if (!body) return true;
+
+    if (typeof body.targetId !== 'string' || !body.targetId.trim()) {
+      sendJson(res, 400, {
+        ok: false,
+        error: 'Vui lòng cung cấp targetId hợp lệ (dãy số userId hoặc group:<id>).',
+        code: 'INVALID_TARGET_ID',
+      });
+      return true;
+    }
+    if (typeof body.messageText !== 'string' || !body.messageText.trim()) {
+      sendJson(res, 400, {
+        ok: false,
+        error: 'Nội dung tin nhắn (messageText) không được để trống.',
+        code: 'INVALID_MESSAGE_TEXT',
+      });
+      return true;
+    }
+
+    let extraMentions: DirectZaloMentionInput[] | undefined;
+    if (body.extraMentions !== undefined) {
+      if (!Array.isArray(body.extraMentions)) {
+        sendJson(res, 400, {
+          ok: false,
+          error: 'Trường extraMentions phải là mảng { uid, displayName }.',
+          code: 'INVALID_EXTRA_MENTIONS',
+        });
+        return true;
+      }
+      extraMentions = [];
+      for (const item of body.extraMentions.slice(0, 200)) {
+        if (!item || typeof item !== 'object') continue;
+        const rec = item as Record<string, unknown>;
+        const uid = typeof rec.uid === 'string' ? rec.uid.trim() : '';
+        const displayName = typeof rec.displayName === 'string' ? rec.displayName.trim() : '';
+        if (uid && displayName) {
+          extraMentions.push({ uid, displayName });
+        }
+      }
+    }
+
+    const targetName =
+      typeof body.targetName === 'string' && body.targetName.trim()
+        ? body.targetName.trim().slice(0, 120)
+        : undefined;
+
+    const sendRes = await sendDirectZaloMessage({
+      targetId: body.targetId,
+      targetName,
+      messageText: body.messageText,
+      extraMentions,
+    });
+
+    if (sendRes.log) {
+      await mutateDb((db) => {
+        helpers.pushActivity(
+          db,
+          identity.user.id,
+          'team',
+          `Nhắn Zalo trực tiếp tới ${sendRes.targetName} (${sendRes.sent ? 'thành công' : 'thất bại'})`
+        );
+      });
+    }
+
+    const latestDb = await readDb();
+    const latestLogs = Array.isArray(latestDb.teamManagement?.reminderLogs)
+      ? latestDb.teamManagement.reminderLogs.slice(0, 120)
+      : [];
+
+    if (!sendRes.sent) {
+      sendJson(res, sendRes.statusCode || 502, {
+        ok: false,
+        sent: false,
+        targetId: sendRes.targetId,
+        targetName: sendRes.targetName,
+        isGroup: sendRes.isGroup,
+        mentionsCount: sendRes.mentionsCount,
+        mentions: sendRes.mentions,
+        provider: sendRes.provider,
+        error: sendRes.error || 'Gửi tin nhắn Zalo thất bại.',
+        code: sendRes.code || 'ZALO_DIRECT_FAILED',
+        log: sendRes.log,
+        logs: latestLogs,
+      });
+      return true;
+    }
+
+    sendJson(res, 200, {
+      ok: true,
+      sent: true,
+      targetId: sendRes.targetId,
+      targetName: sendRes.targetName,
+      isGroup: sendRes.isGroup,
+      mentionsCount: sendRes.mentionsCount,
+      mentions: sendRes.mentions,
+      provider: sendRes.provider,
+      log: sendRes.log,
       logs: latestLogs,
     });
     return true;

@@ -9,6 +9,8 @@ import type {
   ReminderPreviewResponse,
   ReminderZaloMode,
   TeamIdentity,
+  ZaloDirectoryFriend,
+  ZaloDirectoryGroup,
   ZaloGroupMention,
 } from '../../types/team';
 import { TeamBotIllust } from './TeamIllustrations';
@@ -65,6 +67,26 @@ function getMemberInitials(displayName: string): string {
   const prev = parts[parts.length - 2];
   const last = parts[parts.length - 1];
   return `${prev[0] || ''}${last[0] || ''}`.toUpperCase();
+}
+
+function normalizeViName(raw: string): string {
+  return (raw || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/đ/g, 'd')
+    .replace(/Đ/g, 'D')
+    .toLowerCase()
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function normalizeGroupTargetId(raw: string): string {
+  const stripped = (raw || '')
+    .trim()
+    .replace(/^(?:group:\s*)+/i, '')
+    .trim();
+  return stripped ? `group:${stripped}` : '';
 }
 
 const SendIcon: React.FC<{ size?: number }> = ({ size = 14 }) => (
@@ -414,7 +436,24 @@ export const DeadlineBotPanel: React.FC<DeadlineBotPanelProps> = ({ isVi, me, on
   const [editingMemberId, setEditingMemberId] = useState<string | null>(null);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const copiedTimerRef = useRef<number | null>(null);
-  const [subView, setSubView] = useState<'preview' | 'config' | 'zalo-ids' | 'logs'>('preview');
+  const [subView, setSubView] = useState<'preview' | 'zalo-direct' | 'config' | 'zalo-ids' | 'logs'>('preview');
+
+  // Direct Zalo & Directory state
+  const [loadingDirectory, setLoadingDirectory] = useState(false);
+  const [directoryLoaded, setDirectoryLoaded] = useState(false);
+  const [directoryError, setDirectoryError] = useState<string | null>(null);
+  const [zaloFriends, setZaloFriends] = useState<ZaloDirectoryFriend[]>([]);
+  const [zaloGroups, setZaloGroups] = useState<ZaloDirectoryGroup[]>([]);
+  const [directoryTab, setDirectoryTab] = useState<'groups' | 'friends'>('groups');
+  const [directorySearch, setDirectorySearch] = useState('');
+  const [assigningFriendId, setAssigningFriendId] = useState<string | null>(null);
+  const [savingQuickAssign, setSavingQuickAssign] = useState(false);
+  const [autoMatchingIds, setAutoMatchingIds] = useState(false);
+  const [directTargetId, setDirectTargetId] = useState('');
+  const [directTargetName, setDirectTargetName] = useState('');
+  const [directMessageText, setDirectMessageText] = useState('');
+  const [sendingDirect, setSendingDirect] = useState(false);
+  const directTextareaRef = useRef<HTMLTextAreaElement | null>(null);
 
   useEffect(() => {
     return () => {
@@ -887,6 +926,421 @@ export const DeadlineBotPanel: React.FC<DeadlineBotPanelProps> = ({ isVi, me, on
       zaloDmEnabled !== (config.zaloDmEnabled ?? true) ||
       zaloGroupId.trim() !== (config.zaloGroupId || '').trim());
 
+  const handleLoadZaloDirectory = async () => {
+    setLoadingDirectory(true);
+    setDirectoryError(null);
+    try {
+      const res = await apiClient.getZaloDirectory();
+      setZaloFriends(res.friends || []);
+      setZaloGroups(res.groups || []);
+      setDirectoryLoaded(true);
+      onToast({
+        title: isVi ? 'Đã tải danh bạ Zalo' : 'Loaded Zalo directory',
+        message: isVi
+          ? `${res.groups.length} nhóm · ${res.friends.length} bạn bè`
+          : `${res.groups.length} groups · ${res.friends.length} friends`,
+        type: 'success',
+      });
+    } catch (err) {
+      const msg =
+        err instanceof ApiError
+          ? err.message
+          : isVi
+            ? 'Không thể tải danh bạ Zalo.'
+            : 'Failed to load Zalo directory.';
+      setDirectoryError(msg);
+      onToast({
+        title: isVi ? 'Không thể tải danh bạ Zalo' : 'Could not load Zalo directory',
+        message: msg,
+        type: 'error',
+      });
+    } finally {
+      setLoadingDirectory(false);
+    }
+  };
+
+  const handleCopyRawId = async (rawId: string, key: string, label: string) => {
+    try {
+      await navigator.clipboard.writeText(rawId);
+      markCopied(key);
+      onToast({
+        title: isVi ? `Đã copy ID: ${label}` : `Copied ID: ${label}`,
+        message: rawId,
+        type: 'success',
+      });
+    } catch {
+      onToast({
+        title: isVi ? 'Trình duyệt chặn copy tự động' : 'Clipboard copy blocked',
+        type: 'error',
+      });
+    }
+  };
+
+  const handleSetAsSharedGroup = async (group: ZaloDirectoryGroup) => {
+    const canonicalGroupId = normalizeGroupTargetId(group.groupId);
+    if (!canonicalGroupId) return;
+    setSavingQuickAssign(true);
+    try {
+      const res = await apiClient.updateTeamReminderConfig({
+        zaloGroupEnabled: true,
+        zaloGroupId: canonicalGroupId,
+      });
+      setConfig(res.config);
+      setZaloGroupEnabled(res.config.zaloGroupEnabled ?? true);
+      setZaloGroupId(res.config.zaloGroupId || canonicalGroupId);
+      onToast({
+        title: isVi ? 'Đã đặt làm Nhóm Zalo chung' : 'Set as shared Zalo Group',
+        message: `${group.name} (${canonicalGroupId})`,
+        type: 'success',
+      });
+    } catch (err) {
+      onToast({
+        title: isVi ? 'Không thể lưu Nhóm Zalo chung' : 'Failed to save shared Zalo Group',
+        message: err instanceof ApiError ? err.message : undefined,
+        type: 'error',
+      });
+    } finally {
+      setSavingQuickAssign(false);
+    }
+  };
+
+  const handleAssignFriendToMember = async (friend: ZaloDirectoryFriend, memberId: string) => {
+    const member = members.find((m) => m.id === memberId);
+    if (!member) return;
+    setSavingQuickAssign(true);
+    try {
+      const nextMap: Record<string, string> = {};
+      for (const [k, v] of Object.entries(zaloMapDraft)) {
+        const trimmed = v.trim();
+        if (trimmed) nextMap[k] = trimmed;
+      }
+      nextMap[member.id] = friend.userId;
+      const res = await apiClient.updateTeamReminderConfig({
+        zaloUserIdByMemberId: nextMap,
+      });
+      setConfig(res.config);
+      setZaloMapDraft({ ...(res.config.zaloUserIdByMemberId || {}) });
+      setMembers((prev) =>
+        prev.map((m) => (m.id === member.id ? { ...m, zaloUserId: friend.userId } : m))
+      );
+      setAssigningFriendId(null);
+      const prevRes = await apiClient.getTeamReminderPreview(false);
+      setPreview(prevRes);
+      onToast({
+        title: isVi
+          ? `Đã gán Zalo ID cho ${member.displayName}`
+          : `Assigned Zalo ID to ${member.displayName}`,
+        message: `${friend.name} (${friend.userId})`,
+        type: 'success',
+      });
+    } catch (err) {
+      onToast({
+        title: isVi ? 'Gán Zalo ID thất bại' : 'Failed to assign Zalo ID',
+        message: err instanceof ApiError ? err.message : undefined,
+        type: 'error',
+      });
+    } finally {
+      setSavingQuickAssign(false);
+    }
+  };
+
+  const handleAutoMatchFriendsToMembers = async () => {
+    if (zaloFriends.length === 0) {
+      onToast({
+        title: isVi ? 'Chưa có danh sách bạn bè Zalo' : 'No Zalo friends loaded',
+        message: isVi
+          ? 'Hãy bấm "Tải danh sách Bạn bè & Nhóm Zalo" trước.'
+          : 'Click "Load Zalo Friends & Groups" first.',
+        type: 'warning',
+      });
+      return;
+    }
+
+    const normalizedFriends = zaloFriends.map((f) => ({
+      ...f,
+      norm: normalizeViName(f.name),
+    }));
+
+    const nextMap: Record<string, string> = {};
+    const usedFriendIds = new Set<string>();
+    for (const [k, v] of Object.entries(zaloMapDraft)) {
+      const trimmed = v.trim();
+      if (trimmed) {
+        nextMap[k] = trimmed;
+        if (hasValidPersonalZaloId(trimmed)) {
+          usedFriendIds.add(trimmed);
+        }
+      }
+    }
+
+    const matchedPairs: Array<{ memberName: string; friendName: string }> = [];
+    const unmappedMembers = members.filter((m) => !hasValidPersonalZaloId(nextMap[m.id]));
+
+    // Pass 1: Unambiguous exact full-name match (excluding already-used UIDs and cross-member collisions)
+    const exactClaims = new Map<string, Array<{ member: ReminderBotMemberRow; friend: (typeof normalizedFriends)[number] }>>();
+    for (const member of unmappedMembers) {
+      const normMember = normalizeViName(member.displayName);
+      if (!normMember) continue;
+      const exact = normalizedFriends.filter(
+        (f) => !usedFriendIds.has(f.userId) && f.norm === normMember
+      );
+      if (exact.length === 1) {
+        const list = exactClaims.get(exact[0].userId) || [];
+        list.push({ member, friend: exact[0] });
+        exactClaims.set(exact[0].userId, list);
+      }
+    }
+    for (const [uid, claims] of exactClaims.entries()) {
+      if (claims.length === 1) {
+        const { member, friend } = claims[0];
+        nextMap[member.id] = uid;
+        usedFriendIds.add(uid);
+        matchedPairs.push({ memberName: member.displayName, friendName: friend.name });
+      }
+    }
+
+    // Pass 2: Unambiguous contains / suffix match among remaining unmapped members & unused friends
+    const looseClaims = new Map<string, Array<{ member: ReminderBotMemberRow; friend: (typeof normalizedFriends)[number] }>>();
+    for (const member of unmappedMembers) {
+      if (hasValidPersonalZaloId(nextMap[member.id])) continue;
+      const normMember = normalizeViName(member.displayName);
+      if (!normMember) continue;
+      const memberTokens = normMember.split(' ').filter(Boolean);
+      const lastTwo = memberTokens.length >= 2 ? memberTokens.slice(-2).join(' ') : normMember;
+      const loose = normalizedFriends.filter((f) => {
+        if (usedFriendIds.has(f.userId) || !f.norm || f.norm.length < 3) return false;
+        if (` ${f.norm} `.includes(` ${normMember} `)) return true;
+        if (` ${normMember} `.includes(` ${f.norm} `) && f.norm.split(' ').length >= 2) return true;
+        if (lastTwo.length >= 4 && f.norm === lastTwo) return true;
+        return false;
+      });
+      if (loose.length === 1) {
+        const list = looseClaims.get(loose[0].userId) || [];
+        list.push({ member, friend: loose[0] });
+        looseClaims.set(loose[0].userId, list);
+      }
+    }
+    for (const [uid, claims] of looseClaims.entries()) {
+      if (claims.length === 1) {
+        const { member, friend } = claims[0];
+        nextMap[member.id] = uid;
+        usedFriendIds.add(uid);
+        matchedPairs.push({ memberName: member.displayName, friendName: friend.name });
+      }
+    }
+
+    if (matchedPairs.length === 0) {
+      onToast({
+        title: isVi
+          ? 'Không tìm thấy thêm thành viên nào khớp tên'
+          : 'No additional name matches found',
+        message: isVi
+          ? 'Các thành viên còn lại có thể đã gắn ID hoặc dùng tên Zalo khác tên thật — hãy gán thủ công từng người.'
+          : 'Remaining members may already have IDs or use different Zalo display names — assign them manually.',
+        type: 'info',
+      });
+      return;
+    }
+
+    setAutoMatchingIds(true);
+    try {
+      const res = await apiClient.updateTeamReminderConfig({
+        zaloUserIdByMemberId: nextMap,
+      });
+      setConfig(res.config);
+      setZaloMapDraft({ ...(res.config.zaloUserIdByMemberId || {}) });
+      setMembers((prev) =>
+        prev.map((m) => ({
+          ...m,
+          zaloUserId: res.config.zaloUserIdByMemberId[m.id] || '',
+        }))
+      );
+      const prevRes = await apiClient.getTeamReminderPreview(false);
+      setPreview(prevRes);
+      const previewNames = matchedPairs
+        .slice(0, 4)
+        .map((p) => p.memberName)
+        .join(', ');
+      onToast({
+        title: isVi
+          ? `Đã tự khớp & lưu Zalo ID cho ${matchedPairs.length} thành viên`
+          : `Auto-matched & saved ${matchedPairs.length} member Zalo IDs`,
+        message:
+          matchedPairs.length > 4
+            ? `${previewNames} (+${matchedPairs.length - 4})`
+            : previewNames,
+        type: 'success',
+      });
+    } catch (err) {
+      onToast({
+        title: isVi ? 'Lưu kết quả tự khớp thất bại' : 'Failed to save auto-matched IDs',
+        message: err instanceof ApiError ? err.message : undefined,
+        type: 'error',
+      });
+    } finally {
+      setAutoMatchingIds(false);
+    }
+  };
+
+  const handleSelectDirectTarget = (targetId: string, targetName: string) => {
+    setDirectTargetId(targetId);
+    setDirectTargetName(targetName);
+    window.setTimeout(() => {
+      directTextareaRef.current?.focus();
+    }, 30);
+  };
+
+  const directIsGroup = /^group:/i.test(directTargetId.trim());
+
+  const directMentionCandidates = useMemo<MentionCandidate[]>(() => {
+    const byName = new Map<string, MentionCandidate>();
+    for (const c of allMentionCandidates) {
+      if (hasValidPersonalZaloId(c.zaloUserId)) {
+        byName.set(c.displayName, c);
+      }
+    }
+    for (const f of zaloFriends) {
+      const cleanName = f.name.trim();
+      if (cleanName && hasValidPersonalZaloId(f.userId) && !byName.has(cleanName)) {
+        byName.set(cleanName, { displayName: cleanName, zaloUserId: f.userId });
+      }
+    }
+    return Array.from(byName.values());
+  }, [allMentionCandidates, zaloFriends]);
+
+  const liveDirectMentions = useMemo<ZaloGroupMention[]>(() => {
+    if (!directIsGroup || !directMessageText) return [];
+    return computeClientZaloMentions(directMessageText, directMentionCandidates);
+  }, [directIsGroup, directMessageText, directMentionCandidates]);
+
+  const membersWithPersonalZalo = useMemo(
+    () => members.filter((m) => hasValidPersonalZaloId(m.zaloUserId)),
+    [members]
+  );
+
+  const memberByZaloUid = useMemo(() => {
+    const map = new Map<string, ReminderBotMemberRow>();
+    for (const m of members) {
+      if (hasValidPersonalZaloId(m.zaloUserId)) {
+        map.set(m.zaloUserId.trim(), m);
+      }
+    }
+    return map;
+  }, [members]);
+
+  const filteredZaloGroups = useMemo(() => {
+    const q = normalizeViName(directorySearch);
+    const rawQ = directorySearch.trim().toLowerCase();
+    if (!rawQ) return zaloGroups;
+    return zaloGroups.filter(
+      (g) =>
+        normalizeViName(g.name).includes(q) ||
+        g.name.toLowerCase().includes(rawQ) ||
+        g.groupId.toLowerCase().includes(rawQ)
+    );
+  }, [zaloGroups, directorySearch]);
+
+  const filteredZaloFriends = useMemo(() => {
+    const q = normalizeViName(directorySearch);
+    const rawQ = directorySearch.trim().toLowerCase();
+    if (!rawQ) return zaloFriends;
+    return zaloFriends.filter(
+      (f) =>
+        normalizeViName(f.name).includes(q) ||
+        f.name.toLowerCase().includes(rawQ) ||
+        f.userId.toLowerCase().includes(rawQ)
+    );
+  }, [zaloFriends, directorySearch]);
+
+  const handleInsertDirectTag = (displayName: string) => {
+    const token = `@${displayName.trim()} `;
+    const el = directTextareaRef.current;
+    if (!el) {
+      setDirectMessageText((prev) => `${prev}${prev && !prev.endsWith(' ') && !prev.endsWith('\n') ? ' ' : ''}${token}`.slice(0, MAX_CUSTOM_MESSAGE_LEN));
+      return;
+    }
+    const start = el.selectionStart ?? directMessageText.length;
+    const end = el.selectionEnd ?? directMessageText.length;
+    const before = directMessageText.slice(0, start);
+    const after = directMessageText.slice(end);
+    const needsLeadingSpace = before.length > 0 && !/\s$/.test(before);
+    const insertion = `${needsLeadingSpace ? ' ' : ''}${token}`;
+    const nextText = `${before}${insertion}${after}`.slice(0, MAX_CUSTOM_MESSAGE_LEN);
+    const nextPos = Math.min(start + insertion.length, nextText.length);
+    setDirectMessageText(nextText);
+    window.setTimeout(() => {
+      el.focus();
+      el.setSelectionRange(nextPos, nextPos);
+    }, 0);
+  };
+
+  const handleSendDirectZalo = async () => {
+    const trimmedTarget = directTargetId.trim();
+    const trimmedMsg = directMessageText.trim();
+    if (!trimmedTarget) {
+      onToast({
+        title: isVi ? 'Chưa chọn người nhận / Nhóm Zalo' : 'No recipient selected',
+        message: isVi
+          ? 'Chọn từ danh bạ bên trái hoặc nhập ID (dãy số hoặc group:<id>).'
+          : 'Pick from the directory on the left or enter an ID (digits or group:<id>).',
+        type: 'warning',
+      });
+      return;
+    }
+    if (!trimmedMsg) {
+      onToast({
+        title: isVi ? 'Nội dung tin nhắn đang trống' : 'Message text is empty',
+        type: 'warning',
+      });
+      return;
+    }
+
+    setSendingDirect(true);
+    try {
+      const extraMentions = directIsGroup
+        ? zaloFriends
+            .filter((f) => f.name.trim() && trimmedMsg.includes(`@${f.name.trim()}`))
+            .map((f) => ({ uid: f.userId, displayName: f.name.trim() }))
+        : undefined;
+
+      const res = await apiClient.sendZaloDirectMessage({
+        targetId: trimmedTarget,
+        targetName: directTargetName.trim() || undefined,
+        messageText: trimmedMsg,
+        ...(extraMentions && extraMentions.length > 0 ? { extraMentions } : {}),
+      });
+
+      if (Array.isArray(res.logs)) {
+        setLogs(res.logs);
+      }
+      setDirectMessageText('');
+      onToast({
+        title: isVi
+          ? `Đã gửi tin nhắn Zalo tới ${res.targetName}`
+          : `Sent Zalo message to ${res.targetName}`,
+        message: res.isGroup
+          ? isVi
+            ? `Đã gửi vào Nhóm (${res.mentionsCount} @tag thật).`
+            : `Sent to Group (${res.mentionsCount} live @mentions).`
+          : isVi
+            ? 'Tin nhắn đã được ghi vào Nhật ký gửi.'
+            : 'Recorded in Delivery Logs.',
+        type: 'success',
+      });
+    } catch (err) {
+      if (err instanceof ApiError && Array.isArray(err.data?.logs)) {
+        setLogs(err.data.logs as ReminderDeliveryLog[]);
+      }
+      onToast({
+        title: isVi ? 'Gửi tin nhắn Zalo thất bại' : 'Failed to send Zalo message',
+        message: err instanceof ApiError ? err.message : undefined,
+        type: 'error',
+      });
+    } finally {
+      setSendingDirect(false);
+    }
+  };
+
   const filteredMembers = useMemo(() => {
     const q = memberSearch.trim().toLowerCase();
     if (!q) return members;
@@ -1063,6 +1517,10 @@ export const DeadlineBotPanel: React.FC<DeadlineBotPanelProps> = ({ isVi, me, on
                 label: isVi
                   ? `Xem trước từng thành viên (${preview?.summary.membersWithDeadlines ?? 0})`
                   : `Live Member Preview (${preview?.summary.membersWithDeadlines ?? 0})`,
+              },
+              {
+                id: 'zalo-direct',
+                label: isVi ? 'Nhắn Zalo & Lấy ID' : 'Direct Zalo & IDs',
               },
               {
                 id: 'config',
@@ -2079,6 +2537,837 @@ export const DeadlineBotPanel: React.FC<DeadlineBotPanelProps> = ({ isVi, me, on
                 </div>
               )}
             </section>
+          </div>
+        );
+      })()}
+
+      {/* SUB-VIEW: DIRECT ZALO MESSENGER & DIRECTORY ID PICKER */}
+      {subView === 'zalo-direct' && (() => {
+        const webhookConfigured = Boolean(
+          config?.zaloMode === 'webhook' && config?.zaloWebhookUrl?.trim()
+        );
+        const normalizedSavedGroupTarget = normalizeGroupTargetId(config?.zaloGroupId || '');
+        const normalizedDirectGroupTarget = directIsGroup
+          ? normalizeGroupTargetId(directTargetId)
+          : '';
+        const matchedSavedGroup = normalizedSavedGroupTarget
+          ? zaloGroups.find(
+              (g) => normalizeGroupTargetId(g.groupId) === normalizedSavedGroupTarget
+            )
+          : undefined;
+
+        return (
+          <div className="space-y-4">
+            {!webhookConfigured && (
+              <div
+                className="rounded-2xl border px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs"
+                style={{
+                  background: 'rgba(245,158,11,0.1)',
+                  borderColor: 'var(--amber)',
+                  color: 'var(--amber)',
+                }}
+              >
+                <span>
+                  {isVi
+                    ? 'Chức năng lấy danh bạ & nhắn Zalo trực tiếp yêu cầu bật chế độ Zalo Webhook và nhập Webhook URL.'
+                    : 'Zalo directory & direct messaging requires Zalo Webhook mode and a configured Webhook URL.'}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setSubView('config')}
+                  className="px-3 py-1 rounded-lg text-[11px] font-bold border cursor-pointer"
+                  style={{
+                    background: 'var(--bg-raised)',
+                    borderColor: 'var(--amber)',
+                    color: 'var(--amber)',
+                  }}
+                >
+                  {isVi ? 'Mở Cấu hình Bot →' : 'Open Bot Settings →'}
+                </button>
+              </div>
+            )}
+
+            <div className="grid grid-cols-1 xl:grid-cols-2 gap-5 items-start">
+              {/* COLUMN 1: ZALO DIRECTORY & ID PICKER */}
+              <section
+                className="rounded-3xl border p-5 sm:p-6 space-y-4"
+                style={{
+                  background: 'var(--bg-glass)',
+                  borderColor: 'var(--line-strong)',
+                  boxShadow: 'var(--shadow-1)',
+                }}
+              >
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div className="space-y-1 min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span
+                        className="px-2.5 py-0.5 rounded-full text-[10px] font-mono font-bold uppercase tracking-wider border"
+                        style={{
+                          background: 'var(--accent-soft)',
+                          borderColor: 'var(--accent)',
+                          color: 'var(--accent)',
+                        }}
+                      >
+                        ZALO DIRECTORY
+                      </span>
+                      {directoryLoaded && (
+                        <span className="text-[11px] font-mono" style={{ color: 'var(--fg-faint)' }}>
+                          {zaloGroups.length} {isVi ? 'nhóm' : 'groups'} · {zaloFriends.length}{' '}
+                          {isVi ? 'bạn bè' : 'friends'}
+                        </span>
+                      )}
+                    </div>
+                    <h3 className="text-base font-bold" style={{ color: 'var(--fg)' }}>
+                      {isVi ? 'Danh bạ Zalo & Lấy ID trực tiếp' : 'Zalo Directory & Live ID Lookup'}
+                    </h3>
+                    <p className="text-xs" style={{ color: 'var(--fg-muted)' }}>
+                      {isVi
+                        ? 'Lấy danh sách Nhóm & Bạn bè từ Zalo Bridge để copy ID, chọn nhắn nhanh hoặc gán cho thành viên FTC.'
+                        : 'Fetch Groups & Friends directly from Zalo Bridge to copy IDs, message, or map FTC members.'}
+                    </p>
+                  </div>
+
+                  <button
+                    type="button"
+                    disabled={loadingDirectory || !webhookConfigured}
+                    onClick={() => void handleLoadZaloDirectory()}
+                    className="inline-flex items-center gap-2 px-3.5 py-2.5 rounded-xl text-xs font-bold border-0 cursor-pointer transition hover:brightness-110 disabled:opacity-45 disabled:cursor-not-allowed shrink-0"
+                    style={{ background: 'var(--accent-fill)', color: 'var(--on-accent)' }}
+                  >
+                    {loadingDirectory ? <SpinnerIcon size={14} /> : <RefreshIcon size={14} />}
+                    <span>
+                      {loadingDirectory
+                        ? isVi
+                          ? 'Đang tải danh bạ...'
+                          : 'Loading directory...'
+                        : isVi
+                          ? 'Tải danh sách Bạn bè & Nhóm Zalo'
+                          : 'Load Zalo Friends & Groups'}
+                    </span>
+                  </button>
+                </div>
+
+                {directoryError && (
+                  <div
+                    className="rounded-2xl border px-3.5 py-2.5 text-xs"
+                    style={{
+                      background: 'rgba(239,68,68,0.1)',
+                      borderColor: 'var(--danger)',
+                      color: 'var(--danger)',
+                    }}
+                  >
+                    {directoryError}
+                  </div>
+                )}
+
+                {/* Search + Segmented Groups / Friends toggle */}
+                <div className="flex flex-col sm:flex-row gap-2.5">
+                  <input
+                    type="text"
+                    value={directorySearch}
+                    onChange={(e) => setDirectorySearch(e.target.value)}
+                    placeholder={
+                      isVi ? 'Tìm nhanh theo tên hoặc ID...' : 'Search by name or ID...'
+                    }
+                    className="flex-1 rounded-xl border px-3 py-2 text-xs"
+                    style={{
+                      background: 'var(--bg-raised)',
+                      borderColor: 'var(--line-strong)',
+                      color: 'var(--fg)',
+                    }}
+                  />
+                  <div
+                    className="inline-flex rounded-xl border p-1 shrink-0"
+                    style={{ background: 'var(--bg-raised)', borderColor: 'var(--line-strong)' }}
+                  >
+                    {(
+                      [
+                        {
+                          id: 'groups',
+                          label: isVi
+                            ? `Nhóm Zalo (${zaloGroups.length})`
+                            : `Groups (${zaloGroups.length})`,
+                        },
+                        {
+                          id: 'friends',
+                          label: isVi
+                            ? `Bạn bè (${zaloFriends.length})`
+                            : `Friends (${zaloFriends.length})`,
+                        },
+                      ] as const
+                    ).map((t) => {
+                      const active = directoryTab === t.id;
+                      return (
+                        <button
+                          key={t.id}
+                          type="button"
+                          onClick={() => setDirectoryTab(t.id)}
+                          className="px-3 py-1.5 rounded-lg text-xs font-bold border-0 cursor-pointer transition"
+                          style={{
+                            background: active ? 'var(--accent-soft)' : 'transparent',
+                            color: active ? 'var(--accent)' : 'var(--fg-muted)',
+                          }}
+                        >
+                          {t.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Auto-match FTC members strip when on Friends tab */}
+                {directoryTab === 'friends' && zaloFriends.length > 0 && (
+                  <div
+                    className="rounded-2xl border px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2"
+                    style={{ background: 'var(--bg-raised)', borderColor: 'var(--line)' }}
+                  >
+                    <div className="text-[11px]" style={{ color: 'var(--fg-muted)' }}>
+                      {isVi
+                        ? `Đã gắn Zalo ID cá nhân: ${membersWithPersonalZalo.length}/${members.length} thành viên FTC`
+                        : `Mapped personal Zalo IDs: ${membersWithPersonalZalo.length}/${members.length} FTC members`}
+                    </div>
+                    <button
+                      type="button"
+                      disabled={autoMatchingIds}
+                      onClick={() => void handleAutoMatchFriendsToMembers()}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-[11px] font-bold border cursor-pointer transition hover:brightness-110 disabled:opacity-50"
+                      style={{
+                        background: 'var(--accent-soft)',
+                        borderColor: 'var(--accent)',
+                        color: 'var(--accent)',
+                      }}
+                    >
+                      {autoMatchingIds && <SpinnerIcon size={12} />}
+                      <span>
+                        {autoMatchingIds
+                          ? isVi
+                            ? 'Đang tự khớp...'
+                            : 'Matching...'
+                          : isVi
+                            ? `Tự khớp ID theo tên cho ${members.length} thành viên FTC`
+                            : `Auto-match IDs for ${members.length} FTC members`}
+                      </span>
+                    </button>
+                  </div>
+                )}
+
+                {/* Directory List */}
+                {!directoryLoaded && !loadingDirectory ? (
+                  <div
+                    className="rounded-2xl border p-8 text-center space-y-2"
+                    style={{ background: 'var(--bg-raised)', borderColor: 'var(--line)' }}
+                  >
+                    <div className="text-sm font-bold" style={{ color: 'var(--fg)' }}>
+                      {isVi ? 'Chưa tải danh bạ Zalo' : 'Zalo directory not loaded yet'}
+                    </div>
+                    <p className="text-xs" style={{ color: 'var(--fg-muted)' }}>
+                      {isVi
+                        ? 'Bấm nút "Tải danh sách Bạn bè & Nhóm Zalo" ở trên để lấy danh sách nhóm và bạn bè trực tiếp từ Zalo Bridge.'
+                        : 'Click "Load Zalo Friends & Groups" above to fetch live contacts and groups from Zalo Bridge.'}
+                    </p>
+                  </div>
+                ) : directoryTab === 'groups' ? (
+                  filteredZaloGroups.length === 0 ? (
+                    <div
+                      className="rounded-2xl border p-6 text-center text-xs"
+                      style={{
+                        background: 'var(--bg-raised)',
+                        borderColor: 'var(--line)',
+                        color: 'var(--fg-muted)',
+                      }}
+                    >
+                      {isVi ? 'Không tìm thấy nhóm Zalo phù hợp.' : 'No matching Zalo groups.'}
+                    </div>
+                  ) : (
+                    <div
+                      className="space-y-2 max-h-[460px] overflow-y-auto pr-1"
+                      data-lenis-prevent
+                      data-lenis-prevent-wheel
+                      data-lenis-prevent-touch
+                    >
+                      {filteredZaloGroups.map((g) => {
+                        const groupTarget = normalizeGroupTargetId(g.groupId);
+                        const isSelected =
+                          Boolean(groupTarget) &&
+                          normalizedDirectGroupTarget.toLowerCase() === groupTarget.toLowerCase();
+                        const isSharedGroup =
+                          Boolean(normalizedSavedGroupTarget) &&
+                          normalizedSavedGroupTarget === groupTarget;
+                        const copyIdKey = `dir-g-${groupTarget || g.groupId}`;
+
+                        return (
+                          <div
+                            key={groupTarget || g.groupId}
+                            className="rounded-2xl border p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 transition"
+                            style={{
+                              background: isSelected ? 'var(--accent-soft)' : 'var(--bg-raised)',
+                              borderColor: isSelected ? 'var(--accent)' : 'var(--line)',
+                            }}
+                          >
+                            <div className="min-w-0 flex-1 space-y-0.5">
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <span className="text-xs font-bold truncate" style={{ color: 'var(--fg)' }}>
+                                  {g.name}
+                                </span>
+                                {isSharedGroup && (
+                                  <span
+                                    className="px-1.5 py-0.5 rounded-full text-[9px] font-mono font-bold border"
+                                    style={{
+                                      background: 'rgba(34,197,94,0.12)',
+                                      borderColor: 'var(--green)',
+                                      color: 'var(--green)',
+                                    }}
+                                  >
+                                    {isVi ? 'NHÓM CHUNG' : 'SHARED GROUP'}
+                                  </span>
+                                )}
+                              </div>
+                              <div
+                                className="text-[11px] font-mono truncate"
+                                style={{ color: 'var(--fg-faint)' }}
+                              >
+                                {groupTarget}
+                              </div>
+                            </div>
+
+                            <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                              <button
+                                type="button"
+                                onClick={() => handleSelectDirectTarget(groupTarget, g.name)}
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-bold border-0 cursor-pointer transition hover:brightness-110"
+                                style={{
+                                  background: 'var(--accent-fill)',
+                                  color: 'var(--on-accent)',
+                                }}
+                              >
+                                <SendIcon size={12} />
+                                <span>{isVi ? 'Chọn nhắn' : 'Message'}</span>
+                              </button>
+
+                              <button
+                                type="button"
+                                onClick={() => void handleCopyRawId(groupTarget, copyIdKey, g.name)}
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-bold border cursor-pointer transition hover:brightness-110"
+                                style={{
+                                  background: 'var(--bg-glass)',
+                                  borderColor:
+                                    copiedKey === copyIdKey ? 'var(--green)' : 'var(--line-strong)',
+                                  color: copiedKey === copyIdKey ? 'var(--green)' : 'var(--fg)',
+                                }}
+                              >
+                                {copiedKey === copyIdKey ? (
+                                  <CheckIcon size={12} />
+                                ) : (
+                                  <CopyIcon size={12} />
+                                )}
+                                <span>
+                                  {copiedKey === copyIdKey
+                                    ? isVi
+                                      ? 'Đã copy'
+                                      : 'Copied'
+                                    : 'Copy ID'}
+                                </span>
+                              </button>
+
+                              <button
+                                type="button"
+                                disabled={savingQuickAssign || isSharedGroup}
+                                onClick={() => void handleSetAsSharedGroup(g)}
+                                className="px-2.5 py-1.5 rounded-lg text-[11px] font-bold border cursor-pointer transition hover:brightness-110 disabled:opacity-45 disabled:cursor-not-allowed"
+                                style={{
+                                  background: 'var(--bg-glass)',
+                                  borderColor: 'var(--line-strong)',
+                                  color: 'var(--fg-muted)',
+                                }}
+                              >
+                                {isSharedGroup
+                                  ? isVi
+                                    ? 'Đang là Nhóm chung'
+                                    : 'Active Group'
+                                  : isVi
+                                    ? 'Đặt làm Nhóm chung'
+                                    : 'Set Shared Group'}
+                              </button>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )
+                ) : filteredZaloFriends.length === 0 ? (
+                  <div
+                    className="rounded-2xl border p-6 text-center text-xs"
+                    style={{
+                      background: 'var(--bg-raised)',
+                      borderColor: 'var(--line)',
+                      color: 'var(--fg-muted)',
+                    }}
+                  >
+                    {isVi ? 'Không tìm thấy bạn bè Zalo phù hợp.' : 'No matching Zalo friends.'}
+                  </div>
+                ) : (
+                  <div
+                    className="space-y-2 max-h-[460px] overflow-y-auto pr-1"
+                    data-lenis-prevent
+                    data-lenis-prevent-wheel
+                    data-lenis-prevent-touch
+                  >
+                    {filteredZaloFriends.map((f) => {
+                      const isSelected = directTargetId.trim() === f.userId;
+                      const mappedMember = memberByZaloUid.get(f.userId);
+                      const copyIdKey = `dir-f-${f.userId}`;
+                      const isAssigning = assigningFriendId === f.userId;
+
+                      return (
+                        <div
+                          key={f.userId}
+                          className="rounded-2xl border p-3 space-y-2 transition"
+                          style={{
+                            background: isSelected ? 'var(--accent-soft)' : 'var(--bg-raised)',
+                            borderColor: isSelected ? 'var(--accent)' : 'var(--line)',
+                          }}
+                        >
+                          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                            <div className="min-w-0 flex-1 space-y-0.5">
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <span className="text-xs font-bold truncate" style={{ color: 'var(--fg)' }}>
+                                  {f.name}
+                                </span>
+                                {mappedMember && (
+                                  <span
+                                    className="px-1.5 py-0.5 rounded-full text-[9px] font-mono font-bold border"
+                                    style={{
+                                      background: 'rgba(34,197,94,0.12)',
+                                      borderColor: 'var(--green)',
+                                      color: 'var(--green)',
+                                    }}
+                                  >
+                                    FTC: {mappedMember.displayName}
+                                  </span>
+                                )}
+                              </div>
+                              <div
+                                className="text-[11px] font-mono truncate"
+                                style={{ color: 'var(--fg-faint)' }}
+                              >
+                                {f.userId}
+                              </div>
+                            </div>
+
+                            <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                              <button
+                                type="button"
+                                onClick={() => handleSelectDirectTarget(f.userId, f.name)}
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-bold border-0 cursor-pointer transition hover:brightness-110"
+                                style={{
+                                  background: 'var(--accent-fill)',
+                                  color: 'var(--on-accent)',
+                                }}
+                              >
+                                <SendIcon size={12} />
+                                <span>{isVi ? 'Chọn nhắn' : 'Message'}</span>
+                              </button>
+
+                              <button
+                                type="button"
+                                onClick={() => void handleCopyRawId(f.userId, copyIdKey, f.name)}
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-bold border cursor-pointer transition hover:brightness-110"
+                                style={{
+                                  background: 'var(--bg-glass)',
+                                  borderColor:
+                                    copiedKey === copyIdKey ? 'var(--green)' : 'var(--line-strong)',
+                                  color: copiedKey === copyIdKey ? 'var(--green)' : 'var(--fg)',
+                                }}
+                              >
+                                {copiedKey === copyIdKey ? (
+                                  <CheckIcon size={12} />
+                                ) : (
+                                  <CopyIcon size={12} />
+                                )}
+                                <span>
+                                  {copiedKey === copyIdKey
+                                    ? isVi
+                                      ? 'Đã copy'
+                                      : 'Copied'
+                                    : 'Copy ID'}
+                                </span>
+                              </button>
+
+                              {directIsGroup && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleInsertDirectTag(f.name)}
+                                  className="px-2.5 py-1.5 rounded-lg text-[11px] font-bold border cursor-pointer transition hover:brightness-110"
+                                  style={{
+                                    background: 'rgba(37, 99, 235, 0.14)',
+                                    borderColor: 'rgba(59, 130, 246, 0.4)',
+                                    color: 'color-mix(in srgb, #3b82f6 55%, var(--fg))',
+                                  }}
+                                  title={
+                                    isVi
+                                      ? `Chèn @${f.name} vào tin nhắn Nhóm`
+                                      : `Insert @${f.name} into Group message`
+                                  }
+                                >
+                                  @Tag
+                                </button>
+                              )}
+
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setAssigningFriendId(isAssigning ? null : f.userId)
+                                }
+                                className="px-2.5 py-1.5 rounded-lg text-[11px] font-bold border cursor-pointer transition hover:brightness-110"
+                                style={{
+                                  background: isAssigning ? 'var(--accent-soft)' : 'var(--bg-glass)',
+                                  borderColor: isAssigning ? 'var(--accent)' : 'var(--line-strong)',
+                                  color: isAssigning ? 'var(--accent)' : 'var(--fg-muted)',
+                                }}
+                              >
+                                {isVi ? 'Gán cho thành viên...' : 'Assign member...'}
+                              </button>
+                            </div>
+                          </div>
+
+                          {isAssigning && (
+                            <div
+                              className="pt-2 border-t flex flex-wrap items-center gap-2"
+                              style={{ borderColor: 'var(--line)' }}
+                            >
+                              <select
+                                defaultValue={mappedMember?.id || ''}
+                                disabled={savingQuickAssign}
+                                onChange={(e) => {
+                                  if (e.target.value) {
+                                    void handleAssignFriendToMember(f, e.target.value);
+                                  }
+                                }}
+                                className="flex-1 min-w-[200px] rounded-lg border px-2.5 py-1.5 text-xs"
+                                style={{
+                                  background: 'var(--bg-glass)',
+                                  borderColor: 'var(--accent)',
+                                  color: 'var(--fg)',
+                                }}
+                              >
+                                <option value="">
+                                  {isVi
+                                    ? '-- Chọn thành viên FTC để gán ID này --'
+                                    : '-- Select FTC member to assign this ID --'}
+                                </option>
+                                {members.map((m) => (
+                                  <option key={m.id} value={m.id}>
+                                    {m.displayName} ({m.className || m.department})
+                                    {hasValidPersonalZaloId(m.zaloUserId) ? ' ✓' : ''}
+                                  </option>
+                                ))}
+                              </select>
+                              <button
+                                type="button"
+                                onClick={() => setAssigningFriendId(null)}
+                                className="px-2.5 py-1.5 rounded-lg text-[11px] font-bold border cursor-pointer"
+                                style={{
+                                  background: 'transparent',
+                                  borderColor: 'var(--line)',
+                                  color: 'var(--fg-muted)',
+                                }}
+                              >
+                                {isVi ? 'Đóng' : 'Close'}
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </section>
+
+              {/* COLUMN 2: DIRECT ZALO MESSAGE COMPOSER */}
+              <section
+                className="rounded-3xl border p-5 sm:p-6 space-y-4"
+                style={{
+                  background: 'var(--bg-glass)',
+                  borderColor: 'var(--line-strong)',
+                  boxShadow: 'var(--shadow-1)',
+                }}
+              >
+                <div className="flex flex-wrap items-start justify-between gap-2">
+                  <div className="space-y-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span
+                        className="px-2.5 py-0.5 rounded-full text-[10px] font-mono font-bold uppercase tracking-wider border"
+                        style={{
+                          background: directIsGroup
+                            ? 'rgba(37, 99, 235, 0.14)'
+                            : 'var(--accent-soft)',
+                          borderColor: 'var(--accent)',
+                          color: 'var(--accent)',
+                        }}
+                      >
+                        {directTargetId.trim()
+                          ? directIsGroup
+                            ? isVi
+                              ? 'GỬI VÀO NHÓM ZALO'
+                              : 'ZALO GROUP'
+                            : isVi
+                              ? 'NHẮN CÁ NHÂN (DM)'
+                              : 'DIRECT MESSAGE'
+                          : 'DIRECT ZALO'}
+                      </span>
+                      {directIsGroup && (
+                        <span
+                          className="px-2.5 py-0.5 rounded-full text-[10px] font-mono font-bold border"
+                          style={{
+                            background:
+                              liveDirectMentions.length > 0
+                                ? 'rgba(37, 99, 235, 0.14)'
+                                : 'var(--bg-raised)',
+                            borderColor:
+                              liveDirectMentions.length > 0
+                                ? 'rgba(59, 130, 246, 0.4)'
+                                : 'var(--line)',
+                            color:
+                              liveDirectMentions.length > 0
+                                ? 'color-mix(in srgb, #3b82f6 55%, var(--fg))'
+                                : 'var(--fg-faint)',
+                          }}
+                        >
+                          {isVi
+                            ? `@tag thật: ${liveDirectMentions.length}`
+                            : `Live @mentions: ${liveDirectMentions.length}`}
+                        </span>
+                      )}
+                    </div>
+                    <h3 className="text-base font-bold" style={{ color: 'var(--fg)' }}>
+                      {isVi ? 'Soạn & Gửi tin nhắn Zalo trực tiếp' : 'Compose & Send Direct Zalo'}
+                    </h3>
+                    <p className="text-xs" style={{ color: 'var(--fg-muted)' }}>
+                      {isVi
+                        ? 'Chọn người nhận hoặc Nhóm ở cột bên trái (hoặc dán ID trực tiếp), soạn nội dung và gửi ngay.'
+                        : 'Pick a recipient or Group on the left (or paste an ID), compose your message, and send.'}
+                    </p>
+                  </div>
+
+                  {normalizedSavedGroupTarget && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        handleSelectDirectTarget(
+                          normalizedSavedGroupTarget,
+                          matchedSavedGroup?.name || (isVi ? 'Nhóm Zalo F3DN' : 'F3DN Zalo Group')
+                        )
+                      }
+                      className="px-2.5 py-1.5 rounded-xl text-[11px] font-bold border cursor-pointer transition hover:brightness-110 shrink-0"
+                      style={{
+                        background: 'var(--bg-raised)',
+                        borderColor: 'var(--line-strong)',
+                        color: 'var(--accent)',
+                      }}
+                    >
+                      {isVi ? 'Chọn Nhóm chung' : 'Pick Shared Group'}
+                    </button>
+                  )}
+                </div>
+
+                {/* Recipient Inputs */}
+                <div
+                  className="rounded-2xl border p-3.5 grid grid-cols-1 sm:grid-cols-2 gap-3"
+                  style={{ background: 'var(--bg-raised)', borderColor: 'var(--line)' }}
+                >
+                  <label className="space-y-1">
+                    <span
+                      className="block text-[11px] font-semibold"
+                      style={{ color: 'var(--fg-muted)' }}
+                    >
+                      {isVi ? 'Zalo User ID hoặc group:<id>' : 'Zalo User ID or group:<id>'}
+                    </span>
+                    <input
+                      type="text"
+                      value={directTargetId}
+                      onChange={(e) => setDirectTargetId(e.target.value)}
+                      placeholder={
+                        isVi
+                          ? 'VD: 1234567890 hoặc group:6977...'
+                          : 'e.g. 1234567890 or group:6977...'
+                      }
+                      className="w-full rounded-xl border px-3 py-2 text-xs font-mono"
+                      style={{
+                        background: 'var(--bg-glass)',
+                        borderColor: directTargetId.trim() ? 'var(--accent)' : 'var(--line-strong)',
+                        color: 'var(--fg)',
+                      }}
+                    />
+                  </label>
+
+                  <label className="space-y-1">
+                    <span
+                      className="block text-[11px] font-semibold"
+                      style={{ color: 'var(--fg-muted)' }}
+                    >
+                      {isVi ? 'Tên người nhận / Nhóm (ghi Nhật ký)' : 'Recipient Name (for logs)'}
+                    </span>
+                    <input
+                      type="text"
+                      value={directTargetName}
+                      onChange={(e) => setDirectTargetName(e.target.value)}
+                      placeholder={isVi ? 'Tự điền khi chọn từ danh bạ...' : 'Auto-filled from directory...'}
+                      className="w-full rounded-xl border px-3 py-2 text-xs"
+                      style={{
+                        background: 'var(--bg-glass)',
+                        borderColor: 'var(--line-strong)',
+                        color: 'var(--fg)',
+                      }}
+                    />
+                  </label>
+                </div>
+
+                {/* Quick @Tag insertion bar */}
+                <div
+                  className="rounded-2xl border p-3 space-y-2"
+                  style={{ background: 'var(--bg-raised)', borderColor: 'var(--line)' }}
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span
+                      className="text-[11px] font-mono uppercase tracking-wider font-bold"
+                      style={{ color: 'var(--fg-faint)' }}
+                    >
+                      {isVi
+                        ? `Chèn nhanh @Tag (${membersWithPersonalZalo.length} thành viên có Zalo ID)`
+                        : `Quick @Tag Insert (${membersWithPersonalZalo.length} mapped members)`}
+                    </span>
+                    {directIsGroup && (
+                      <span className="text-[10px] font-mono" style={{ color: 'var(--accent)' }}>
+                        {isVi
+                          ? 'Tự động tag xanh thật trên Zalo khi gửi Nhóm'
+                          : 'Auto-resolved to real Zalo mentions in Groups'}
+                      </span>
+                    )}
+                  </div>
+
+                  {membersWithPersonalZalo.length === 0 ? (
+                    <div className="text-[11px]" style={{ color: 'var(--fg-muted)' }}>
+                      {isVi
+                        ? 'Chưa có thành viên nào gắn Zalo ID cá nhân. Tải danh sách Bạn bè ở cột bên trái rồi bấm "Tự khớp ID theo tên".'
+                        : 'No members have personal Zalo IDs yet. Load Friends on the left and click "Auto-match IDs".'}
+                    </div>
+                  ) : (
+                    <div
+                      className="flex flex-wrap gap-1.5 max-h-[96px] overflow-y-auto pr-1"
+                      data-lenis-prevent
+                      data-lenis-prevent-wheel
+                      data-lenis-prevent-touch
+                    >
+                      {membersWithPersonalZalo.map((m) => (
+                        <button
+                          key={m.id}
+                          type="button"
+                          onClick={() => handleInsertDirectTag(m.displayName)}
+                          className="px-2.5 py-1 rounded-full text-[11px] font-semibold border cursor-pointer transition hover:brightness-110"
+                          style={{
+                            background: 'var(--bg-glass)',
+                            borderColor: 'var(--line-strong)',
+                            color: 'var(--fg)',
+                          }}
+                        >
+                          @{m.displayName}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                {/* Message Composer Textarea */}
+                <div className="space-y-1.5">
+                  <textarea
+                    ref={directTextareaRef}
+                    value={directMessageText}
+                    onChange={(e) => setDirectMessageText(e.target.value)}
+                    onKeyDown={(e) => {
+                      if ((e.ctrlKey || e.metaKey) && e.key === 'Enter' && !sendingDirect) {
+                        e.preventDefault();
+                        void handleSendDirectZalo();
+                      }
+                    }}
+                    maxLength={MAX_CUSTOM_MESSAGE_LEN}
+                    rows={9}
+                    placeholder={
+                      isVi
+                        ? 'Nhập nội dung tin nhắn Zalo cần gửi... (nhấn Ctrl+Enter để gửi nhanh)'
+                        : 'Write your Zalo message here... (press Ctrl+Enter to send)'
+                    }
+                    className="w-full rounded-2xl border px-4 py-3 text-[13px] leading-relaxed font-sans resize-y focus:outline-none"
+                    style={{
+                      background: 'var(--bg-raised)',
+                      borderColor: 'var(--line-strong)',
+                      color: 'var(--fg)',
+                    }}
+                    data-lenis-prevent
+                    data-lenis-prevent-wheel
+                    data-lenis-prevent-touch
+                  />
+
+                  <div className="flex flex-wrap items-center justify-between gap-2 px-1 text-[11px] font-mono">
+                    <span style={{ color: 'var(--fg-faint)' }}>
+                      {isVi
+                        ? 'Mẹo: Ctrl+Enter gửi nhanh · Mọi tin gửi đều lưu trong Nhật ký gửi.'
+                        : 'Tip: Ctrl+Enter to send · Logged automatically in Delivery Logs.'}
+                    </span>
+                    <span
+                      style={{
+                        color:
+                          directMessageText.length >= MAX_CUSTOM_MESSAGE_LEN
+                            ? 'var(--danger)'
+                            : 'var(--fg-faint)',
+                      }}
+                    >
+                      {directMessageText.length}/{MAX_CUSTOM_MESSAGE_LEN}
+                    </span>
+                  </div>
+                </div>
+
+                {/* Send Action Bar */}
+                <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
+                  {directMessageText && (
+                    <button
+                      type="button"
+                      onClick={() => setDirectMessageText('')}
+                      className="px-3.5 py-2.5 rounded-xl text-xs font-bold border cursor-pointer transition"
+                      style={{
+                        background: 'var(--bg-raised)',
+                        borderColor: 'var(--line-strong)',
+                        color: 'var(--fg-muted)',
+                      }}
+                    >
+                      {isVi ? 'Xóa nội dung' : 'Clear'}
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    disabled={
+                      sendingDirect ||
+                      !webhookConfigured ||
+                      !directTargetId.trim() ||
+                      !directMessageText.trim()
+                    }
+                    onClick={() => void handleSendDirectZalo()}
+                    className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl text-xs font-bold border-0 cursor-pointer transition hover:brightness-110 disabled:opacity-45 disabled:cursor-not-allowed"
+                    style={{ background: 'var(--accent-fill)', color: 'var(--on-accent)' }}
+                  >
+                    {sendingDirect ? <SpinnerIcon size={14} /> : <SendIcon size={14} />}
+                    <span>
+                      {sendingDirect
+                        ? isVi
+                          ? 'Đang gửi tin nhắn Zalo...'
+                          : 'Sending Zalo message...'
+                        : isVi
+                          ? 'Gửi tin nhắn Zalo ngay'
+                          : 'Send Zalo Message Now'}
+                    </span>
+                  </button>
+                </div>
+              </section>
+            </div>
           </div>
         );
       })()}

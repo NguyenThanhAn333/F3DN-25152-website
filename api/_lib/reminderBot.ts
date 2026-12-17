@@ -1718,6 +1718,508 @@ async function runDeadlineRemindersInternal(opts: {
   };
 }
 
+export interface ZaloDirectoryFriend {
+  name: string;
+  userId: string;
+}
+
+export interface ZaloDirectoryGroup {
+  name: string;
+  groupId: string;
+}
+
+export interface ZaloDirectoryResult {
+  ok: boolean;
+  friends: ZaloDirectoryFriend[];
+  groups: ZaloDirectoryGroup[];
+  error?: string;
+  statusCode?: number;
+  code?: string;
+}
+
+export interface DirectZaloMentionInput {
+  uid: string;
+  displayName: string;
+}
+
+export interface DirectZaloSendResult {
+  ok: boolean;
+  sent: boolean;
+  targetId: string;
+  targetName: string;
+  isGroup: boolean;
+  mentionsCount: number;
+  mentions: ZaloGroupMention[];
+  provider?: string;
+  error?: string;
+  statusCode?: number;
+  code?: string;
+  log?: ReminderDeliveryLog;
+}
+
+const DIRECT_NUMERIC_ID_RE = /^\d{1,40}$/;
+
+export function normalizeDirectZaloTargetId(
+  rawTargetId: string
+): { valid: boolean; normalizedId: string; isGroup: boolean; error?: string } {
+  const trimmed = (rawTargetId || '').trim();
+  if (!trimmed) {
+    return {
+      valid: false,
+      normalizedId: '',
+      isGroup: false,
+      error: 'Vui lòng nhập Zalo User ID hoặc Group ID (group:<id>).',
+    };
+  }
+  if (/^group:/i.test(trimmed)) {
+    const normalized = normalizeZaloGroupId(trimmed);
+    const inner = normalized.slice('group:'.length);
+    if (!inner || !DIRECT_NUMERIC_ID_RE.test(inner)) {
+      return {
+        valid: false,
+        normalizedId: '',
+        isGroup: true,
+        error: 'Zalo Group ID không hợp lệ (cần định dạng group:<dãy số>).',
+      };
+    }
+    return { valid: true, normalizedId: normalized, isGroup: true };
+  }
+  if (!DIRECT_NUMERIC_ID_RE.test(trimmed)) {
+    return {
+      valid: false,
+      normalizedId: '',
+      isGroup: false,
+      error: 'Zalo User ID không hợp lệ (chỉ gồm chữ số, hoặc dùng group:<id> cho Nhóm).',
+    };
+  }
+  return { valid: true, normalizedId: trimmed, isGroup: false };
+}
+
+export function deriveZaloDirectoryUrl(normalizedWebhookUrl: string): string {
+  const parsed = new URL(normalizedWebhookUrl);
+  const cleanPath = parsed.pathname.replace(/\/+$/, '');
+  parsed.pathname = cleanPath.endsWith('/ids') ? cleanPath : `${cleanPath}/ids`;
+  return parsed.toString();
+}
+
+export async function fetchZaloDirectory(config: ReminderBotConfig): Promise<ZaloDirectoryResult> {
+  const cfg = normalizeReminderBotConfig(config);
+  if (cfg.zaloMode !== 'webhook') {
+    return {
+      ok: false,
+      friends: [],
+      groups: [],
+      statusCode: 400,
+      code: 'ZALO_MODE_NOT_WEBHOOK',
+      error:
+        'Lấy danh bạ Zalo chỉ hỗ trợ chế độ Zalo Webhook (zca-js bridge). Vui lòng chuyển sang chế độ Webhook trong Cấu hình Bot.',
+    };
+  }
+
+  const validation = await validateExternalWebhookUrl(cfg.zaloWebhookUrl, { resolveDns: true });
+  if (!validation.valid || !validation.normalizedUrl) {
+    return {
+      ok: false,
+      friends: [],
+      groups: [],
+      statusCode: 400,
+      code: 'INVALID_WEBHOOK_URL',
+      error: validation.error || 'Chưa cấu hình Zalo Webhook URL hợp lệ.',
+    };
+  }
+
+  const idsUrl = deriveZaloDirectoryUrl(validation.normalizedUrl);
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), OUTBOUND_TIMEOUT_MS);
+
+  try {
+    const headers: Record<string, string> = {
+      Accept: 'application/json',
+      'User-Agent': 'F3DN-Deadline-Bot/1.0',
+    };
+    if (cfg.zaloWebhookSecret.trim()) {
+      headers['X-Webhook-Secret'] = cfg.zaloWebhookSecret.trim();
+    }
+
+    const resp = await fetch(idsUrl, {
+      method: 'GET',
+      redirect: 'manual',
+      signal: controller.signal,
+      headers,
+    });
+
+    if (resp.status >= 300 && resp.status < 400) {
+      return {
+        ok: false,
+        friends: [],
+        groups: [],
+        statusCode: 502,
+        code: 'WEBHOOK_REDIRECT',
+        error: `Zalo Bridge không được phép chuyển hướng (HTTP ${resp.status}) để đảm bảo an toàn SSRF.`,
+      };
+    }
+
+    if (resp.status === 503) {
+      return {
+        ok: false,
+        friends: [],
+        groups: [],
+        statusCode: 503,
+        code: 'BRIDGE_NOT_READY',
+        error:
+          'Zalo Bridge chưa đăng nhập QR hoặc đang khởi động (HTTP 503). Vui lòng kiểm tra trạng thái đăng nhập trên Zalo Bridge.',
+      };
+    }
+
+    if (resp.status === 401 || resp.status === 403) {
+      return {
+        ok: false,
+        friends: [],
+        groups: [],
+        statusCode: 502,
+        code: 'BRIDGE_AUTH_FAILED',
+        error: `Zalo Bridge từ chối xác thực (HTTP ${resp.status}). Kiểm tra lại X-Webhook-Secret trong Cấu hình Bot.`,
+      };
+    }
+
+    const rawText = await resp.text().catch(() => '');
+    if (!resp.ok) {
+      return {
+        ok: false,
+        friends: [],
+        groups: [],
+        statusCode: 502,
+        code: 'BRIDGE_HTTP_ERROR',
+        error: `Zalo Bridge lỗi HTTP ${resp.status}: ${rawText.slice(0, 160)}`,
+      };
+    }
+
+    let parsed: unknown = null;
+    try {
+      parsed = JSON.parse(rawText);
+    } catch {
+      return {
+        ok: false,
+        friends: [],
+        groups: [],
+        statusCode: 502,
+        code: 'BRIDGE_INVALID_JSON',
+        error: 'Zalo Bridge trả về dữ liệu không phải JSON hợp lệ.',
+      };
+    }
+
+    const obj = parsed && typeof parsed === 'object' ? (parsed as Record<string, unknown>) : {};
+    if (obj.ok === false) {
+      const bridgeErr = typeof obj.error === 'string' && obj.error.trim() ? obj.error.trim() : '';
+      return {
+        ok: false,
+        friends: [],
+        groups: [],
+        statusCode: 502,
+        code: 'BRIDGE_REPORTED_ERROR',
+        error: bridgeErr
+          ? `Zalo Bridge báo lỗi: ${bridgeErr.slice(0, 160)}`
+          : 'Zalo Bridge trả về trạng thái lỗi.',
+      };
+    }
+    const rawFriends = Array.isArray(obj.friends) ? obj.friends : [];
+    const rawGroups = Array.isArray(obj.groups) ? obj.groups : [];
+
+    const friends: ZaloDirectoryFriend[] = [];
+    const seenFriendIds = new Set<string>();
+    for (const item of rawFriends) {
+      if (!item || typeof item !== 'object') continue;
+      const rec = item as Record<string, unknown>;
+      const userId = String(rec.userId ?? rec.id ?? '').trim();
+      if (!userId || seenFriendIds.has(userId)) continue;
+      seenFriendIds.add(userId);
+      const name = String(rec.name ?? rec.displayName ?? '').trim() || userId;
+      friends.push({ name, userId });
+    }
+
+    const groups: ZaloDirectoryGroup[] = [];
+    const seenGroupIds = new Set<string>();
+    for (const item of rawGroups) {
+      if (!item || typeof item !== 'object') continue;
+      const rec = item as Record<string, unknown>;
+      const rawGroupId = String(rec.groupId ?? rec.id ?? '').trim();
+      const groupId = normalizeZaloGroupId(rawGroupId);
+      if (!groupId || seenGroupIds.has(groupId)) continue;
+      seenGroupIds.add(groupId);
+      const name = String(rec.name ?? rec.groupName ?? '').trim() || groupId;
+      groups.push({ name, groupId });
+    }
+
+    return { ok: true, friends, groups };
+  } catch (err) {
+    const isAbort = err instanceof Error && err.name === 'AbortError';
+    return {
+      ok: false,
+      friends: [],
+      groups: [],
+      statusCode: isAbort ? 504 : 502,
+      code: isAbort ? 'BRIDGE_TIMEOUT' : 'BRIDGE_NETWORK_ERROR',
+      error: isAbort
+        ? 'Hết thời gian kết nối Zalo Bridge (12s). Bridge có thể đang khởi động lại, vui lòng thử lại.'
+        : err instanceof Error
+          ? err.message
+          : 'Không thể kết nối tới Zalo Bridge.',
+    };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+export async function sendDirectZaloMessage(opts: {
+  targetId: string;
+  targetName?: string;
+  messageText: string;
+  extraMentions?: DirectZaloMentionInput[];
+}): Promise<DirectZaloSendResult> {
+  const targetCheck = normalizeDirectZaloTargetId(opts.targetId);
+  if (!targetCheck.valid) {
+    return {
+      ok: false,
+      sent: false,
+      targetId: '',
+      targetName: '',
+      isGroup: targetCheck.isGroup,
+      mentionsCount: 0,
+      mentions: [],
+      statusCode: 400,
+      code: 'INVALID_TARGET_ID',
+      error: targetCheck.error || 'Target ID không hợp lệ.',
+    };
+  }
+
+  const trimmedMessage = (opts.messageText || '').trim();
+  if (!trimmedMessage) {
+    return {
+      ok: false,
+      sent: false,
+      targetId: targetCheck.normalizedId,
+      targetName: (opts.targetName || '').trim() || targetCheck.normalizedId,
+      isGroup: targetCheck.isGroup,
+      mentionsCount: 0,
+      mentions: [],
+      statusCode: 400,
+      code: 'INVALID_MESSAGE_TEXT',
+      error: 'Nội dung tin nhắn không được để trống.',
+    };
+  }
+
+  const safeMessageText = truncateUtf16Safe(trimmedMessage, MAX_CUSTOM_MESSAGE_LEN);
+  const safeTargetName =
+    (opts.targetName || '').trim().slice(0, 120) || targetCheck.normalizedId;
+
+  const dbSnapshot = await readDb();
+  const teamSnap = dbSnapshot.teamManagement || createDefaultTeamManagementState();
+  const cfg = normalizeReminderBotConfig(teamSnap.reminderBot);
+
+  if (cfg.zaloMode !== 'webhook') {
+    return {
+      ok: false,
+      sent: false,
+      targetId: targetCheck.normalizedId,
+      targetName: safeTargetName,
+      isGroup: targetCheck.isGroup,
+      mentionsCount: 0,
+      mentions: [],
+      provider: 'zalo-oa',
+      statusCode: 400,
+      code: 'ZALO_MODE_NOT_WEBHOOK',
+      error:
+        'Nhắn Zalo trực tiếp chỉ hỗ trợ chế độ Zalo Webhook (zca-js bridge). Vui lòng chuyển sang chế độ Webhook trong Cấu hình Bot.',
+    };
+  }
+
+  const validation = await validateExternalWebhookUrl(cfg.zaloWebhookUrl, { resolveDns: true });
+  if (!validation.valid || !validation.normalizedUrl) {
+    return {
+      ok: false,
+      sent: false,
+      targetId: targetCheck.normalizedId,
+      targetName: safeTargetName,
+      isGroup: targetCheck.isGroup,
+      mentionsCount: 0,
+      mentions: [],
+      provider: 'zalo-webhook',
+      statusCode: 400,
+      code: 'INVALID_WEBHOOK_URL',
+      error: validation.error || 'Chưa cấu hình Zalo Webhook URL hợp lệ.',
+    };
+  }
+
+  let computedMentions: ZaloGroupMention[] = [];
+  if (targetCheck.isGroup) {
+    const allowedMembers =
+      dbSnapshot.attendance && Array.isArray(dbSnapshot.attendance.allowedMembers)
+        ? dbSnapshot.attendance.allowedMembers
+        : createDefaultAllowedMembers();
+    const candidates: Array<{ displayName: string; zaloUserId: string }> = [];
+    for (const m of allowedMembers) {
+      if (!m.enabled) continue;
+      const uid = extractPersonalZaloUid(cfg.zaloUserIdByMemberId[m.id]);
+      if (uid && m.displayName.trim()) {
+        candidates.push({ displayName: m.displayName.trim(), zaloUserId: uid });
+      }
+    }
+    if (Array.isArray(opts.extraMentions)) {
+      for (const em of opts.extraMentions.slice(0, 200)) {
+        if (!em || typeof em !== 'object') continue;
+        const uid = extractPersonalZaloUid(typeof em.uid === 'string' ? em.uid : '');
+        const displayName = typeof em.displayName === 'string' ? em.displayName.trim() : '';
+        if (uid && displayName) {
+          candidates.push({ displayName, zaloUserId: uid });
+        }
+      }
+    }
+    computedMentions = computeZaloMentionsForText(safeMessageText, candidates);
+  }
+
+  const webhookMentions = computedMentions.map(({ pos, uid, len }) => ({ pos, uid, len }));
+  const sentAt = new Date().toISOString();
+  const vnNow = getNowVnParts();
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), OUTBOUND_TIMEOUT_MS);
+
+  let sent = false;
+  let sendError: string | undefined;
+  let statusCode = 200;
+  let errorCode: string | undefined;
+
+  try {
+    const headers: Record<string, string> = {
+      'Content-Type': 'application/json',
+      'User-Agent': 'F3DN-Deadline-Bot/1.0',
+    };
+    if (cfg.zaloWebhookSecret.trim()) {
+      headers['X-Webhook-Secret'] = cfg.zaloWebhookSecret.trim();
+    }
+
+    const resp = await fetch(validation.normalizedUrl, {
+      method: 'POST',
+      redirect: 'manual',
+      signal: controller.signal,
+      headers,
+      body: JSON.stringify({
+        event: 'direct_message',
+        sentAt,
+        member: {
+          id: 'direct',
+          displayName: safeTargetName,
+          department: 'all',
+          zaloUserId: targetCheck.normalizedId,
+        },
+        messageText: safeMessageText,
+        mentions: webhookMentions,
+      }),
+    });
+
+    if (resp.status >= 300 && resp.status < 400) {
+      statusCode = 502;
+      errorCode = 'WEBHOOK_REDIRECT';
+      sendError = `Webhook không được phép chuyển hướng (HTTP ${resp.status}) để đảm bảo an toàn SSRF.`;
+    } else if (resp.status === 503) {
+      statusCode = 503;
+      errorCode = 'BRIDGE_NOT_READY';
+      sendError =
+        'Zalo Bridge chưa đăng nhập QR hoặc đang khởi động (HTTP 503). Vui lòng kiểm tra Zalo Bridge.';
+    } else if (resp.status === 401 || resp.status === 403) {
+      statusCode = 502;
+      errorCode = 'BRIDGE_AUTH_FAILED';
+      sendError = `Zalo Bridge từ chối xác thực (HTTP ${resp.status}). Kiểm tra lại X-Webhook-Secret trong Cấu hình Bot.`;
+    } else if (!resp.ok) {
+      const bodyText = await resp.text().catch(() => '');
+      statusCode = 502;
+      errorCode = 'BRIDGE_HTTP_ERROR';
+      sendError = `Webhook HTTP ${resp.status}: ${bodyText.slice(0, 160)}`;
+    } else {
+      const bodyText = await resp.text().catch(() => '');
+      let bridgeReportedFailure = false;
+      if (bodyText.trim()) {
+        try {
+          const parsedBody = JSON.parse(bodyText) as Record<string, unknown>;
+          if (parsedBody && typeof parsedBody === 'object' && parsedBody.ok === false) {
+            bridgeReportedFailure = true;
+            statusCode = 502;
+            errorCode = 'BRIDGE_REPORTED_ERROR';
+            const bridgeErr =
+              typeof parsedBody.error === 'string' && parsedBody.error.trim()
+                ? parsedBody.error.trim()
+                : '';
+            sendError = bridgeErr
+              ? `Zalo Bridge báo lỗi: ${bridgeErr.slice(0, 160)}`
+              : 'Zalo Bridge trả về trạng thái gửi thất bại.';
+          }
+        } catch {
+          // Non-JSON 2xx response is accepted as success
+        }
+      }
+      if (!bridgeReportedFailure) {
+        sent = true;
+      }
+    }
+  } catch (err) {
+    const isAbort = err instanceof Error && err.name === 'AbortError';
+    statusCode = isAbort ? 504 : 502;
+    errorCode = isAbort ? 'BRIDGE_TIMEOUT' : 'BRIDGE_NETWORK_ERROR';
+    sendError = isAbort
+      ? 'Hết thời gian gửi tin nhắn qua Zalo Bridge (12s).'
+      : err instanceof Error
+        ? err.message
+        : 'Lỗi kết nối Zalo Bridge.';
+  } finally {
+    clearTimeout(timer);
+  }
+
+  const logEntry: ReminderDeliveryLog = {
+    id: `remlog_${crypto.randomBytes(6).toString('hex')}`,
+    dateKey: vnNow.dateKey,
+    memberId: targetCheck.isGroup ? 'direct_group' : 'direct_user',
+    memberName: safeTargetName,
+    memberEmail: targetCheck.normalizedId,
+    channel: 'zalo',
+    status: sent ? 'sent' : 'failed',
+    itemCount: 1,
+    fingerprint: crypto
+      .createHash('sha256')
+      .update(`direct|${targetCheck.normalizedId}|${safeMessageText}|${sentAt}`)
+      .digest('hex')
+      .slice(0, 16),
+    provider: 'zalo-webhook',
+    error: sendError,
+    triggeredBy: 'manual',
+    sentAt,
+  };
+
+  await mutateDb((db) => {
+    if (!db.teamManagement) {
+      db.teamManagement = createDefaultTeamManagementState();
+    }
+    const existing = Array.isArray(db.teamManagement.reminderLogs)
+      ? db.teamManagement.reminderLogs
+      : [];
+    db.teamManagement.reminderLogs = [logEntry, ...existing].slice(0, MAX_REMINDER_LOGS);
+  });
+
+  return {
+    ok: sent,
+    sent,
+    targetId: targetCheck.normalizedId,
+    targetName: safeTargetName,
+    isGroup: targetCheck.isGroup,
+    mentionsCount: computedMentions.length,
+    mentions: computedMentions,
+    provider: 'zalo-webhook',
+    error: sendError,
+    statusCode,
+    code: errorCode,
+    log: logEntry,
+  };
+}
+
 let schedulerRunning = false;
 
 /**

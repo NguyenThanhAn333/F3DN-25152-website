@@ -44,6 +44,8 @@ import type {
   TeamTaskPriority,
   TeamTaskStatus,
   TeamWeeklyStats,
+  ZaloDirectoryResponse,
+  ZaloDirectSendResponse,
 } from '../types/team';
 
 const CLIENT_ID_KEY = 'f3dn_client_id_v1';
@@ -1038,6 +1040,18 @@ export const apiClient = {
     forceSheet?: boolean;
   }) =>
     requestJson<ReminderSendResponse>('/api/team/reminders/send', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  getZaloDirectory: () =>
+    requestJson<ZaloDirectoryResponse>('/api/team/reminders/zalo-directory'),
+  sendZaloDirectMessage: (payload: {
+    targetId: string;
+    targetName?: string;
+    messageText: string;
+    extraMentions?: Array<{ uid: string; displayName: string }>;
+  }) =>
+    requestJson<ZaloDirectSendResponse>('/api/team/reminders/zalo-direct', {
       method: 'POST',
       body: JSON.stringify(payload),
     }),

@@ -8,6 +8,7 @@ import {
   type AttendancePunctuality,
   type AttendanceRecordItem,
   type AttendanceWorkMode,
+  type OfficialFtcRosterStatusRow,
 } from '../../types/attendance';
 
 interface AdminAttendancePanelProps {
@@ -87,6 +88,25 @@ export const AdminAttendancePanel: React.FC<AdminAttendancePanelProps> = ({
   const [defaultGrace, setDefaultGrace] = useState(10);
   const [cfgBusy, setCfgBusy] = useState(false);
 
+  // Admin Whitelist Member Management
+  const [newMemberName, setNewMemberName] = useState('');
+  const [newMemberEmail, setNewMemberEmail] = useState('');
+  const [newMemberClass, setNewMemberClass] = useState('');
+  const [newMemberCode, setNewMemberCode] = useState('');
+  const [newMemberDept, setNewMemberDept] = useState<AttendanceDepartment>('tech');
+  const [addMemberBusy, setAddMemberBusy] = useState(false);
+
+  const [editingMember, setEditingMember] = useState<OfficialFtcRosterStatusRow | null>(null);
+  const [editMName, setEditMName] = useState('');
+  const [editMEmail, setEditMEmail] = useState('');
+  const [editMClass, setEditMClass] = useState('');
+  const [editMCode, setEditMCode] = useState('');
+  const [editMDept, setEditMDept] = useState<AttendanceDepartment>('tech');
+  const [editMEnabled, setEditMEnabled] = useState(true);
+  const [editMemberBusy, setEditMemberBusy] = useState(false);
+  const [memberActionId, setMemberActionId] = useState<string | null>(null);
+  const [confirmDeleteMemberId, setConfirmDeleteMemberId] = useState<string | null>(null);
+
   const loadOverview = useCallback(async () => {
     setLoading(true);
     try {
@@ -119,7 +139,10 @@ export const AdminAttendancePanel: React.FC<AdminAttendancePanelProps> = ({
     void loadOverview();
   }, [loadOverview]);
 
-  const officialRosterStatus = useMemo(() => data?.officialRosterStatus || [], [data?.officialRosterStatus]);
+  const officialRosterStatus = useMemo(
+    () => data?.allowedMembers || data?.officialRosterStatus || [],
+    [data?.allowedMembers, data?.officialRosterStatus]
+  );
   const officialNonTech = useMemo(
     () => officialRosterStatus.filter((m) => m.department === 'non-tech'),
     [officialRosterStatus]
@@ -130,10 +153,11 @@ export const AdminAttendancePanel: React.FC<AdminAttendancePanelProps> = ({
   );
   const officialStats = useMemo(() => {
     const total = officialRosterStatus.length;
+    const enabled = officialRosterStatus.filter((m) => m.enabled !== false).length;
     const linked = officialRosterStatus.filter((m) => m.linked).length;
     const faceReady = officialRosterStatus.filter((m) => m.hasFace && m.faceStatus !== 'rejected').length;
     const passkeyReady = officialRosterStatus.filter((m) => m.hasPasskey).length;
-    return { total, linked, faceReady, passkeyReady };
+    return { total, enabled, linked, faceReady, passkeyReady };
   }, [officialRosterStatus]);
 
   const filteredRecords = useMemo(() => {
@@ -313,6 +337,131 @@ export const AdminAttendancePanel: React.FC<AdminAttendancePanelProps> = ({
     }
   };
 
+  const handleAddMember = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newMemberName.trim() || !newMemberEmail.trim()) return;
+    setAddMemberBusy(true);
+    try {
+      const res = await apiClient.adminAddAttendanceMember({
+        displayName: newMemberName.trim(),
+        email: newMemberEmail.trim(),
+        className: newMemberClass.trim() || undefined,
+        studentCode: newMemberCode.trim() || undefined,
+        department: newMemberDept,
+      });
+      setNewMemberName('');
+      setNewMemberEmail('');
+      setNewMemberClass('');
+      setNewMemberCode('');
+      onToast({
+        title: isVi ? `Đã thêm ${res.member.displayName} vào chấm công` : `Added ${res.member.displayName} to roster`,
+        message: res.member.email,
+        type: 'success',
+      });
+      await loadOverview();
+      onDataChanged();
+    } catch (err) {
+      onToast({
+        title: isVi ? 'Không thể thêm thành viên' : 'Failed to add member',
+        message: err instanceof ApiError ? err.message : undefined,
+        type: 'error',
+      });
+    } finally {
+      setAddMemberBusy(false);
+    }
+  };
+
+  const openEditMember = (m: OfficialFtcRosterStatusRow) => {
+    setEditingMember(m);
+    setEditMName(m.displayName || m.fullName);
+    setEditMEmail(m.email || '');
+    setEditMClass(m.className || '');
+    setEditMCode(m.studentCode || '');
+    setEditMDept(m.department);
+    setEditMEnabled(m.enabled !== false);
+  };
+
+  const handleSaveEditMember = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingMember) return;
+    setEditMemberBusy(true);
+    try {
+      await apiClient.adminUpdateAttendanceMember(editingMember.id, {
+        displayName: editMName.trim(),
+        email: editMEmail.trim(),
+        className: editMClass.trim(),
+        studentCode: editMCode.trim(),
+        department: editMDept,
+        enabled: editMEnabled,
+      });
+      onToast({
+        title: isVi ? 'Đã cập nhật thông tin thành viên' : 'Updated member info',
+        type: 'success',
+      });
+      setEditingMember(null);
+      await loadOverview();
+      onDataChanged();
+    } catch (err) {
+      onToast({
+        title: isVi ? 'Cập nhật thất bại' : 'Update failed',
+        message: err instanceof ApiError ? err.message : undefined,
+        type: 'error',
+      });
+    } finally {
+      setEditMemberBusy(false);
+    }
+  };
+
+  const handleToggleMemberEnabled = async (m: OfficialFtcRosterStatusRow) => {
+    setMemberActionId(m.id);
+    try {
+      const nextEnabled = m.enabled === false;
+      await apiClient.adminUpdateAttendanceMember(m.id, { enabled: nextEnabled });
+      onToast({
+        title: nextEnabled
+          ? isVi
+            ? `Đã bật quyền chấm công: ${m.fullName}`
+            : `Enabled attendance: ${m.fullName}`
+          : isVi
+            ? `Đã tạm tắt quyền chấm công: ${m.fullName}`
+            : `Disabled attendance: ${m.fullName}`,
+        type: 'info',
+      });
+      await loadOverview();
+      onDataChanged();
+    } catch (err) {
+      onToast({
+        title: isVi ? 'Không thể đổi trạng thái' : 'Toggle failed',
+        message: err instanceof ApiError ? err.message : undefined,
+        type: 'error',
+      });
+    } finally {
+      setMemberActionId(null);
+    }
+  };
+
+  const handleDeleteMember = async (m: OfficialFtcRosterStatusRow) => {
+    setMemberActionId(m.id);
+    try {
+      await apiClient.adminDeleteAttendanceMember(m.id);
+      setConfirmDeleteMemberId(null);
+      onToast({
+        title: isVi ? `Đã gỡ ${m.fullName} khỏi danh sách chấm công` : `Removed ${m.fullName} from roster`,
+        type: 'info',
+      });
+      await loadOverview();
+      onDataChanged();
+    } catch (err) {
+      onToast({
+        title: isVi ? 'Không thể gỡ thành viên' : 'Failed to remove member',
+        message: err instanceof ApiError ? err.message : undefined,
+        type: 'error',
+      });
+    } finally {
+      setMemberActionId(null);
+    }
+  };
+
   const handleSaveConfig = async (e: React.FormEvent) => {
     e.preventDefault();
     setCfgBusy(true);
@@ -395,8 +544,8 @@ export const AdminAttendancePanel: React.FC<AdminAttendancePanelProps> = ({
               {
                 id: 'roster',
                 label: isVi
-                  ? `📋 14 TV FTC (${officialStats.linked}/${officialStats.total || 14})`
-                  : `📋 14 FTC Roster (${officialStats.linked}/${officialStats.total || 14})`,
+                  ? `👥 Danh sách chấm công (${officialStats.enabled}/${officialStats.total})`
+                  : `👥 Allowed Roster (${officialStats.enabled}/${officialStats.total})`,
               },
               { id: 'sessions', label: isVi ? 'Lịch buổi chuẩn' : 'Standard Sessions' },
               { id: 'biometrics', label: isVi ? 'Quản lý khuôn mặt & Passkey' : 'Faces & Passkeys' },
@@ -592,11 +741,118 @@ export const AdminAttendancePanel: React.FC<AdminAttendancePanelProps> = ({
         </div>
       )}
 
-      {/* TAB 1B: Official 14 FTC Members Roster */}
+      {/* TAB 1B: Admin-Managed Attendance Whitelist Roster */}
       {subTab === 'roster' && (
         <div className="space-y-5">
+          {/* Quick Add Member to Attendance Whitelist */}
+          <form
+            onSubmit={handleAddMember}
+            className="rounded-2xl border p-5 space-y-3.5"
+            style={{ background: 'var(--bg-raised)', borderColor: 'var(--line-strong)' }}
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <div className="text-[11px] font-mono uppercase tracking-wider" style={{ color: 'var(--accent)' }}>
+                  {isVi ? 'CHỈ THÀNH VIÊN TRONG DANH SÁCH NÀY MỚI ĐƯỢC HIỆN & CHẤM CÔNG' : 'ONLY MEMBERS IN THIS LIST CAN ACCESS ATTENDANCE'}
+                </div>
+                <h3 className="font-bold text-sm mt-0.5">
+                  {isVi ? '➕ Thêm thành viên mới vào danh sách chấm công' : '➕ Add Member to Attendance Roster'}
+                </h3>
+              </div>
+              <span className="text-[11px] font-mono" style={{ color: 'var(--fg-faint)' }}>
+                {officialStats.enabled}/{officialStats.total} {isVi ? 'đang bật' : 'enabled'}
+              </span>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5">
+              <label className="block space-y-1 text-xs">
+                <span style={{ color: 'var(--fg-muted)' }}>{isVi ? 'Họ và tên *' : 'Full Name *'}</span>
+                <input
+                  required
+                  value={newMemberName}
+                  onChange={(e) => setNewMemberName(e.target.value)}
+                  placeholder={isVi ? 'VD: Nguyễn Văn A' : 'e.g. Nguyen Van A'}
+                  className="w-full rounded-xl border px-3 py-2 text-xs outline-none"
+                  style={{ background: 'var(--bg-sunken)', borderColor: 'var(--line-strong)', color: 'var(--fg)' }}
+                />
+              </label>
+              <label className="block space-y-1 text-xs">
+                <span style={{ color: 'var(--fg-muted)' }}>Email *</span>
+                <input
+                  required
+                  type="email"
+                  value={newMemberEmail}
+                  onChange={(e) => setNewMemberEmail(e.target.value)}
+                  placeholder="member@gmail.com"
+                  className="w-full rounded-xl border px-3 py-2 text-xs outline-none"
+                  style={{ background: 'var(--bg-sunken)', borderColor: 'var(--line-strong)', color: 'var(--fg)' }}
+                />
+              </label>
+              <label className="block space-y-1 text-xs">
+                <span style={{ color: 'var(--fg-muted)' }}>{isVi ? 'Lớp' : 'Class'}</span>
+                <input
+                  value={newMemberClass}
+                  onChange={(e) => setNewMemberClass(e.target.value)}
+                  placeholder="11A2"
+                  className="w-full rounded-xl border px-3 py-2 text-xs outline-none font-mono"
+                  style={{ background: 'var(--bg-sunken)', borderColor: 'var(--line-strong)', color: 'var(--fg)' }}
+                />
+              </label>
+              <label className="block space-y-1 text-xs">
+                <span style={{ color: 'var(--fg-muted)' }}>{isVi ? 'Mã học sinh' : 'Student ID'}</span>
+                <input
+                  value={newMemberCode}
+                  onChange={(e) => setNewMemberCode(e.target.value.toUpperCase())}
+                  placeholder="FHH31692"
+                  className="w-full rounded-xl border px-3 py-2 text-xs outline-none font-mono"
+                  style={{ background: 'var(--bg-sunken)', borderColor: 'var(--line-strong)', color: 'var(--fg)' }}
+                />
+              </label>
+              <label className="block space-y-1 text-xs">
+                <span style={{ color: 'var(--fg-muted)' }}>{isVi ? 'Ban *' : 'Department *'}</span>
+                <select
+                  value={newMemberDept}
+                  onChange={(e) => setNewMemberDept(e.target.value as AttendanceDepartment)}
+                  className="w-full rounded-xl border px-2.5 py-2 text-xs"
+                  style={{ background: 'var(--bg-sunken)', borderColor: 'var(--line-strong)', color: 'var(--fg)' }}
+                >
+                  <option value="tech">{isVi ? '⚙️ Ban Tech' : '⚙️ Tech Dept'}</option>
+                  <option value="non-tech">{isVi ? '🎨 Ban Non-Tech' : '🎨 Non-Tech Dept'}</option>
+                </select>
+              </label>
+            </div>
+
+            <div className="flex justify-end">
+              <button
+                type="submit"
+                disabled={addMemberBusy || !newMemberName.trim() || !newMemberEmail.trim()}
+                className="px-5 py-2 rounded-full text-xs font-bold border-0 cursor-pointer transition hover:brightness-110 disabled:opacity-50"
+                style={{ background: 'var(--green)', color: 'var(--fg-inverse)' }}
+              >
+                {addMemberBusy
+                  ? isVi
+                    ? 'Đang thêm...'
+                    : 'Adding...'
+                  : isVi
+                    ? '+ Thêm vào chấm công'
+                    : '+ Add to Attendance'}
+              </button>
+            </div>
+          </form>
+
           {/* Roster Readiness Summary Bar */}
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+            <div
+              className="rounded-2xl border p-4"
+              style={{ background: 'var(--bg-raised)', borderColor: 'var(--line)' }}
+            >
+              <div className="text-[11px] font-mono uppercase" style={{ color: 'var(--fg-faint)' }}>
+                {isVi ? 'ĐANG BẬT QUYỀN' : 'ENABLED'}
+              </div>
+              <div className="text-xl font-bold mt-1" style={{ color: 'var(--green)' }}>
+                {officialStats.enabled} / {officialStats.total}
+              </div>
+            </div>
             <div
               className="rounded-2xl border p-4"
               style={{ background: 'var(--bg-raised)', borderColor: 'var(--line)' }}
@@ -605,7 +861,7 @@ export const AdminAttendancePanel: React.FC<AdminAttendancePanelProps> = ({
                 {isVi ? 'ĐÃ LIÊN KẾT TÀI KHOẢN' : 'LINKED ACCOUNTS'}
               </div>
               <div className="text-xl font-bold mt-1" style={{ color: 'var(--accent)' }}>
-                {officialStats.linked} / {officialStats.total || 14}
+                {officialStats.linked} / {officialStats.total}
               </div>
             </div>
             <div
@@ -616,7 +872,7 @@ export const AdminAttendancePanel: React.FC<AdminAttendancePanelProps> = ({
                 {isVi ? 'ĐÃ ĐĂNG KÝ KHUÔN MẶT AI' : 'FACE AI ENROLLED'}
               </div>
               <div className="text-xl font-bold mt-1" style={{ color: 'var(--green)' }}>
-                {officialStats.faceReady} / {officialStats.total || 14}
+                {officialStats.faceReady} / {officialStats.total}
               </div>
             </div>
             <div
@@ -627,7 +883,7 @@ export const AdminAttendancePanel: React.FC<AdminAttendancePanelProps> = ({
                 {isVi ? 'ĐÃ ĐĂNG KÝ PASSKEY' : 'PASSKEY ENROLLED'}
               </div>
               <div className="text-xl font-bold mt-1" style={{ color: 'var(--amber)' }}>
-                {officialStats.passkeyReady} / {officialStats.total || 14}
+                {officialStats.passkeyReady} / {officialStats.total}
               </div>
             </div>
           </div>
@@ -636,8 +892,8 @@ export const AdminAttendancePanel: React.FC<AdminAttendancePanelProps> = ({
             {
               key: 'non-tech',
               title: isVi
-                ? `🎨 Ban Non-Tech (${officialNonTech.length} thành viên chính thức)`
-                : `🎨 Non-Tech Dept (${officialNonTech.length} official members)`,
+                ? `🎨 Ban Non-Tech (${officialNonTech.length} thành viên)`
+                : `🎨 Non-Tech Dept (${officialNonTech.length} members)`,
               badgeColor: 'var(--amber)',
               rows: officialNonTech,
               startIndex: 1,
@@ -645,8 +901,8 @@ export const AdminAttendancePanel: React.FC<AdminAttendancePanelProps> = ({
             {
               key: 'tech',
               title: isVi
-                ? `⚙️ Ban Tech (${officialTech.length} thành viên chính thức)`
-                : `⚙️ Tech Dept (${officialTech.length} official members)`,
+                ? `⚙️ Ban Tech (${officialTech.length} thành viên)`
+                : `⚙️ Tech Dept (${officialTech.length} members)`,
               badgeColor: 'var(--accent)',
               rows: officialTech,
               startIndex: officialNonTech.length + 1,
@@ -665,7 +921,8 @@ export const AdminAttendancePanel: React.FC<AdminAttendancePanelProps> = ({
                   {group.title}
                 </h3>
                 <span className="text-[11px] font-mono" style={{ color: 'var(--fg-faint)' }}>
-                  {group.rows.filter((r) => r.linked).length}/{group.rows.length}{' '}
+                  {group.rows.filter((r) => r.enabled !== false).length}/{group.rows.length}{' '}
+                  {isVi ? 'đang bật' : 'enabled'} · {group.rows.filter((r) => r.linked).length}{' '}
                   {isVi ? 'đã liên kết' : 'linked'}
                 </span>
               </div>
@@ -674,130 +931,211 @@ export const AdminAttendancePanel: React.FC<AdminAttendancePanelProps> = ({
                   <thead>
                     <tr className="border-b" style={{ borderColor: 'var(--line)', color: 'var(--fg-faint)' }}>
                       <th className="py-2.5 px-3">#</th>
-                      <th className="py-2.5 px-3">{isVi ? 'Họ và tên' : 'Full Name'}</th>
+                      <th className="py-2.5 px-3">{isVi ? 'Họ tên & Email' : 'Name & Email'}</th>
                       <th className="py-2.5 px-3">{isVi ? 'Lớp · Mã HS' : 'Class · ID'}</th>
-                      <th className="py-2.5 px-3">{isVi ? 'Tài khoản liên kết' : 'Linked Account'}</th>
-                      <th className="py-2.5 px-3">{isVi ? 'Khuôn mặt AI' : 'Face AI'}</th>
+                      <th className="py-2.5 px-3">{isVi ? 'Tài khoản' : 'Account'}</th>
+                      <th className="py-2.5 px-3">{isVi ? 'Khuôn mặt' : 'Face AI'}</th>
                       <th className="py-2.5 px-3">Passkey</th>
                       <th className="py-2.5 px-3 text-right">{isVi ? 'Giờ công' : 'Hours'}</th>
+                      <th className="py-2.5 px-3 text-right">{isVi ? 'Thao tác' : 'Actions'}</th>
                     </tr>
                   </thead>
                   <tbody>
-                    {group.rows.map((m, idx) => (
-                      <tr key={m.studentCode} className="border-b" style={{ borderColor: 'var(--line)' }}>
-                        <td className="py-2.5 px-3 font-mono" style={{ color: 'var(--fg-faint)' }}>
-                          {group.startIndex + idx}
-                        </td>
-                        <td className="py-2.5 px-3">
-                          <div className="font-semibold flex items-center gap-1.5">
-                            <span>{m.fullName}</span>
-                            {m.isActiveNow && (
-                              <span
-                                className="px-1.5 py-0.5 rounded-full text-[9px] font-mono font-bold"
-                                style={{ background: 'rgba(125,211,176,0.18)', color: 'var(--green)' }}
-                              >
-                                LIVE
-                              </span>
-                            )}
-                          </div>
-                          {m.subteam && (
-                            <div className="text-[10px]" style={{ color: 'var(--fg-faint)' }}>
-                              {getSubteamLabel(m.department, m.subteam, isVi)}
-                            </div>
-                          )}
-                        </td>
-                        <td className="py-2.5 px-3 font-mono whitespace-nowrap">
-                          <span
-                            className="px-2 py-0.5 rounded-full border text-[11px]"
-                            style={{
-                              background: 'var(--bg-sunken)',
-                              borderColor: 'var(--line-strong)',
-                              color: 'var(--fg)',
-                            }}
-                          >
-                            {m.className} · {m.studentCode}
-                          </span>
-                        </td>
-                        <td className="py-2.5 px-3 whitespace-nowrap">
-                          {m.linked ? (
-                            <span
-                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-mono font-semibold"
-                              style={{ background: 'rgba(125,211,176,0.16)', color: 'var(--green)' }}
-                            >
-                              ✓ @{m.linkedUsername}
-                            </span>
-                          ) : (
-                            <span
-                              className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-mono"
-                              style={{ background: 'var(--bg-sunken)', color: 'var(--fg-faint)' }}
-                            >
-                              {isVi ? 'Chưa liên kết' : 'Not linked'}
-                            </span>
-                          )}
-                        </td>
-                        <td className="py-2.5 px-3 whitespace-nowrap">
-                          <span
-                            className="px-2 py-0.5 rounded-full text-[10px] font-mono font-semibold"
-                            style={{
-                              background:
-                                m.hasFace && m.faceStatus === 'approved'
-                                  ? 'rgba(125,211,176,0.16)'
-                                  : m.hasFace && m.faceStatus === 'pending'
-                                    ? 'rgba(240,207,133,0.16)'
-                                    : m.faceStatus === 'rejected'
-                                      ? 'rgba(242,139,130,0.16)'
-                                      : 'var(--bg-sunken)',
-                              color:
-                                m.hasFace && m.faceStatus === 'approved'
-                                  ? 'var(--green)'
-                                  : m.hasFace && m.faceStatus === 'pending'
-                                    ? 'var(--amber)'
-                                    : m.faceStatus === 'rejected'
-                                      ? 'var(--danger)'
-                                      : 'var(--fg-faint)',
-                            }}
-                          >
-                            {m.hasFace
-                              ? m.faceStatus === 'approved'
-                                ? isVi
-                                  ? '✓ Đã đăng ký'
-                                  : '✓ Ready'
-                                : m.faceStatus === 'pending'
-                                  ? isVi
-                                    ? 'Chờ duyệt'
-                                    : 'Pending'
-                                  : m.faceStatus === 'rejected'
-                                    ? isVi
-                                      ? 'Bị từ chối'
-                                      : 'Rejected'
-                                    : m.faceStatus
-                              : isVi
-                                ? 'Chưa có'
-                                : 'None'}
-                          </span>
-                        </td>
-                        <td className="py-2.5 px-3 whitespace-nowrap">
-                          {m.hasPasskey ? (
-                            <span
-                              className="px-2 py-0.5 rounded-full text-[10px] font-mono font-semibold"
-                              style={{ background: 'rgba(125,211,176,0.16)', color: 'var(--green)' }}
-                            >
-                              ✓ {m.passkeysCount} {isVi ? 'thiết bị' : 'keys'}
-                            </span>
-                          ) : (
-                            <span
-                              className="px-2 py-0.5 rounded-full text-[10px] font-mono"
-                              style={{ background: 'var(--bg-sunken)', color: 'var(--fg-faint)' }}
-                            >
-                              {isVi ? 'Chưa có' : 'None'}
-                            </span>
-                          )}
-                        </td>
-                        <td className="py-2.5 px-3 text-right font-mono whitespace-nowrap">
-                          {formatHours(m.totalMinutes)}
+                    {group.rows.length === 0 ? (
+                      <tr>
+                        <td colSpan={8} className="py-6 text-center text-xs" style={{ color: 'var(--fg-faint)' }}>
+                          {isVi ? 'Chưa có thành viên nào trong ban này.' : 'No members in this department yet.'}
                         </td>
                       </tr>
-                    ))}
+                    ) : (
+                      group.rows.map((m, idx) => {
+                        const isRowBusy = memberActionId === m.id;
+                        const isEnabled = m.enabled !== false;
+                        return (
+                          <tr
+                            key={m.id || m.email}
+                            className="border-b"
+                            style={{
+                              borderColor: 'var(--line)',
+                              opacity: isEnabled ? 1 : 0.58,
+                            }}
+                          >
+                            <td className="py-2.5 px-3 font-mono" style={{ color: 'var(--fg-faint)' }}>
+                              {group.startIndex + idx}
+                            </td>
+                            <td className="py-2.5 px-3">
+                              <div className="font-semibold flex items-center gap-1.5 flex-wrap">
+                                <span>{m.displayName || m.fullName}</span>
+                                {m.isActiveNow && (
+                                  <span
+                                    className="px-1.5 py-0.5 rounded-full text-[9px] font-mono font-bold"
+                                    style={{ background: 'rgba(125,211,176,0.18)', color: 'var(--green)' }}
+                                  >
+                                    LIVE
+                                  </span>
+                                )}
+                                {!isEnabled && (
+                                  <span
+                                    className="px-1.5 py-0.5 rounded-full text-[9px] font-mono font-bold"
+                                    style={{ background: 'rgba(242,139,130,0.16)', color: 'var(--danger)' }}
+                                  >
+                                    {isVi ? 'ĐÃ TẮT' : 'DISABLED'}
+                                  </span>
+                                )}
+                              </div>
+                              <div className="text-[11px] font-mono" style={{ color: 'var(--fg-faint)' }}>
+                                {m.email}
+                              </div>
+                              {m.subteam && (
+                                <div className="text-[10px]" style={{ color: 'var(--fg-muted)' }}>
+                                  {getSubteamLabel(m.department, m.subteam, isVi)}
+                                </div>
+                              )}
+                            </td>
+                            <td className="py-2.5 px-3 font-mono whitespace-nowrap">
+                              {m.className || m.studentCode ? (
+                                <span
+                                  className="px-2 py-0.5 rounded-full border text-[11px]"
+                                  style={{
+                                    background: 'var(--bg-sunken)',
+                                    borderColor: 'var(--line-strong)',
+                                    color: 'var(--fg)',
+                                  }}
+                                >
+                                  {[m.className, m.studentCode].filter(Boolean).join(' · ')}
+                                </span>
+                              ) : (
+                                <span style={{ color: 'var(--fg-faint)' }}>—</span>
+                              )}
+                            </td>
+                            <td className="py-2.5 px-3 whitespace-nowrap">
+                              {m.linked ? (
+                                <span
+                                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-mono font-semibold"
+                                  style={{ background: 'rgba(125,211,176,0.16)', color: 'var(--green)' }}
+                                >
+                                  ✓ @{m.linkedUsername}
+                                </span>
+                              ) : (
+                                <span
+                                  className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-mono"
+                                  style={{ background: 'var(--bg-sunken)', color: 'var(--fg-faint)' }}
+                                >
+                                  {isVi ? 'Chưa liên kết' : 'Not linked'}
+                                </span>
+                              )}
+                            </td>
+                            <td className="py-2.5 px-3 whitespace-nowrap">
+                              <span
+                                className="px-2 py-0.5 rounded-full text-[10px] font-mono font-semibold"
+                                style={{
+                                  background:
+                                    m.hasFace && m.faceStatus === 'approved'
+                                      ? 'rgba(125,211,176,0.16)'
+                                      : m.hasFace && m.faceStatus === 'pending'
+                                        ? 'rgba(240,207,133,0.16)'
+                                        : m.faceStatus === 'rejected'
+                                          ? 'rgba(242,139,130,0.16)'
+                                          : 'var(--bg-sunken)',
+                                  color:
+                                    m.hasFace && m.faceStatus === 'approved'
+                                      ? 'var(--green)'
+                                      : m.hasFace && m.faceStatus === 'pending'
+                                        ? 'var(--amber)'
+                                        : m.faceStatus === 'rejected'
+                                          ? 'var(--danger)'
+                                          : 'var(--fg-faint)',
+                                }}
+                              >
+                                {m.hasFace
+                                  ? m.faceStatus === 'approved'
+                                    ? isVi
+                                      ? '✓ Đã đăng ký'
+                                      : '✓ Ready'
+                                    : m.faceStatus === 'pending'
+                                      ? isVi
+                                        ? 'Chờ duyệt'
+                                        : 'Pending'
+                                      : m.faceStatus === 'rejected'
+                                        ? isVi
+                                          ? 'Bị từ chối'
+                                          : 'Rejected'
+                                        : m.faceStatus
+                                  : isVi
+                                    ? 'Chưa có'
+                                    : 'None'}
+                              </span>
+                            </td>
+                            <td className="py-2.5 px-3 whitespace-nowrap">
+                              {m.hasPasskey ? (
+                                <span
+                                  className="px-2 py-0.5 rounded-full text-[10px] font-mono font-semibold"
+                                  style={{ background: 'rgba(125,211,176,0.16)', color: 'var(--green)' }}
+                                >
+                                  ✓ {m.passkeysCount} {isVi ? 'thiết bị' : 'keys'}
+                                </span>
+                              ) : (
+                                <span
+                                  className="px-2 py-0.5 rounded-full text-[10px] font-mono"
+                                  style={{ background: 'var(--bg-sunken)', color: 'var(--fg-faint)' }}
+                                >
+                                  {isVi ? 'Chưa có' : 'None'}
+                                </span>
+                              )}
+                            </td>
+                            <td className="py-2.5 px-3 text-right font-mono whitespace-nowrap">
+                              {formatHours(m.totalMinutes)}
+                            </td>
+                            <td className="py-2.5 px-3 text-right whitespace-nowrap space-x-1">
+                              <button
+                                type="button"
+                                disabled={isRowBusy}
+                                onClick={() => void handleToggleMemberEnabled(m)}
+                                className="px-2 py-1 rounded-lg border text-[11px] font-semibold cursor-pointer disabled:opacity-50"
+                                style={{
+                                  background: isEnabled ? 'rgba(125,211,176,0.14)' : 'var(--bg-sunken)',
+                                  borderColor: isEnabled ? 'var(--green)' : 'var(--line-strong)',
+                                  color: isEnabled ? 'var(--green)' : 'var(--fg-muted)',
+                                }}
+                                title={isEnabled ? (isVi ? 'Tạm tắt quyền chấm công' : 'Disable') : isVi ? 'Bật lại quyền chấm công' : 'Enable'}
+                              >
+                                {isEnabled ? (isVi ? 'Bật' : 'On') : isVi ? 'Tắt' : 'Off'}
+                              </button>
+                              <button
+                                type="button"
+                                disabled={isRowBusy}
+                                onClick={() => openEditMember(m)}
+                                className="px-2 py-1 rounded-lg border text-[11px] cursor-pointer disabled:opacity-50"
+                                style={{ background: 'var(--bg-sunken)', borderColor: 'var(--line-strong)', color: 'var(--fg)' }}
+                              >
+                                {isVi ? 'Sửa' : 'Edit'}
+                              </button>
+                              {confirmDeleteMemberId === m.id ? (
+                                <button
+                                  type="button"
+                                  disabled={isRowBusy}
+                                  onClick={() => void handleDeleteMember(m)}
+                                  className="px-2 py-1 rounded-lg border-0 text-[11px] font-bold cursor-pointer disabled:opacity-50"
+                                  style={{ background: 'var(--danger)', color: '#fff' }}
+                                >
+                                  {isVi ? 'Chắc chắn gỡ?' : 'Confirm?'}
+                                </button>
+                              ) : (
+                                <button
+                                  type="button"
+                                  disabled={isRowBusy}
+                                  onClick={() => setConfirmDeleteMemberId(m.id)}
+                                  className="px-2 py-1 rounded-lg border text-[11px] cursor-pointer disabled:opacity-50"
+                                  style={{ background: 'transparent', borderColor: 'var(--danger)', color: 'var(--danger)' }}
+                                >
+                                  {isVi ? 'Gỡ' : 'Remove'}
+                                </button>
+                              )}
+                            </td>
+                          </tr>
+                        );
+                      })
+                    )}
                   </tbody>
                 </table>
               </div>
@@ -1121,6 +1459,124 @@ export const AdminAttendancePanel: React.FC<AdminAttendancePanelProps> = ({
             {cfgBusy ? '...' : isVi ? 'Lưu cấu hình' : 'Save Settings'}
           </button>
         </form>
+      )}
+
+      {/* Edit Allowed Member Modal */}
+      {editingMember && (
+        <div
+          data-lenis-prevent
+          data-lenis-prevent-wheel
+          data-lenis-prevent-touch
+          className="fixed inset-0 z-[120] flex items-center justify-center p-4 overflow-y-auto overscroll-contain"
+          style={{ background: 'rgba(2,18,47,0.78)', backdropFilter: 'blur(8px)' }}
+        >
+          <form
+            onSubmit={handleSaveEditMember}
+            onWheel={(e) => e.stopPropagation()}
+            className="w-full max-w-lg rounded-2xl border p-5 space-y-3"
+            style={{ background: 'var(--bg-raised)', borderColor: 'var(--line-strong)', color: 'var(--fg)' }}
+          >
+            <div className="flex items-center justify-between">
+              <h3 className="font-bold text-base">
+                {isVi ? `Sửa thành viên · ${editingMember.fullName}` : `Edit Member · ${editingMember.fullName}`}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setEditingMember(null)}
+                className="h-8 w-8 rounded-full border cursor-pointer"
+                style={{ background: 'var(--bg-sunken)', borderColor: 'var(--line)', color: 'var(--fg)' }}
+              >
+                ✕
+              </button>
+            </div>
+
+            <label className="block space-y-1 text-xs">
+              <span>{isVi ? 'Họ và tên *' : 'Full Name *'}</span>
+              <input
+                required
+                value={editMName}
+                onChange={(e) => setEditMName(e.target.value)}
+                className="w-full rounded-xl border px-3 py-2 text-xs outline-none"
+                style={{ background: 'var(--bg-sunken)', borderColor: 'var(--line-strong)', color: 'var(--fg)' }}
+              />
+            </label>
+
+            <label className="block space-y-1 text-xs">
+              <span>Email *</span>
+              <input
+                required
+                type="email"
+                value={editMEmail}
+                onChange={(e) => setEditMEmail(e.target.value)}
+                className="w-full rounded-xl border px-3 py-2 text-xs font-mono outline-none"
+                style={{ background: 'var(--bg-sunken)', borderColor: 'var(--line-strong)', color: 'var(--fg)' }}
+              />
+            </label>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+              <label className="block space-y-1 text-xs">
+                <span>{isVi ? 'Lớp' : 'Class'}</span>
+                <input
+                  value={editMClass}
+                  onChange={(e) => setEditMClass(e.target.value)}
+                  className="w-full rounded-xl border px-3 py-2 text-xs font-mono outline-none"
+                  style={{ background: 'var(--bg-sunken)', borderColor: 'var(--line-strong)', color: 'var(--fg)' }}
+                />
+              </label>
+              <label className="block space-y-1 text-xs">
+                <span>{isVi ? 'Mã học sinh' : 'Student ID'}</span>
+                <input
+                  value={editMCode}
+                  onChange={(e) => setEditMCode(e.target.value.toUpperCase())}
+                  className="w-full rounded-xl border px-3 py-2 text-xs font-mono outline-none"
+                  style={{ background: 'var(--bg-sunken)', borderColor: 'var(--line-strong)', color: 'var(--fg)' }}
+                />
+              </label>
+              <label className="block space-y-1 text-xs">
+                <span>{isVi ? 'Ban' : 'Department'}</span>
+                <select
+                  value={editMDept}
+                  onChange={(e) => setEditMDept(e.target.value as AttendanceDepartment)}
+                  className="w-full rounded-xl border px-2.5 py-2 text-xs"
+                  style={{ background: 'var(--bg-sunken)', borderColor: 'var(--line-strong)', color: 'var(--fg)' }}
+                >
+                  <option value="tech">{isVi ? 'Ban Tech' : 'Tech Dept'}</option>
+                  <option value="non-tech">{isVi ? 'Ban Non-Tech' : 'Non-Tech Dept'}</option>
+                </select>
+              </label>
+            </div>
+
+            <label className="flex items-center gap-2 text-xs cursor-pointer pt-1">
+              <input
+                type="checkbox"
+                checked={editMEnabled}
+                onChange={(e) => setEditMEnabled(e.target.checked)}
+              />
+              <span>
+                {isVi ? 'Cho phép tài khoản này truy cập & chấm công' : 'Allow this account to access attendance'}
+              </span>
+            </label>
+
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setEditingMember(null)}
+                className="px-4 py-2 rounded-full text-xs border cursor-pointer"
+                style={{ background: 'var(--bg-sunken)', borderColor: 'var(--line)', color: 'var(--fg)' }}
+              >
+                {isVi ? 'Hủy' : 'Cancel'}
+              </button>
+              <button
+                type="submit"
+                disabled={editMemberBusy}
+                className="px-4 py-2 rounded-full text-xs font-bold border-0 cursor-pointer"
+                style={{ background: 'var(--accent-fill)', color: 'var(--on-accent)' }}
+              >
+                {editMemberBusy ? '...' : isVi ? 'Lưu thông tin' : 'Save Member'}
+              </button>
+            </div>
+          </form>
+        </div>
       )}
 
       {/* Edit Record Modal */}

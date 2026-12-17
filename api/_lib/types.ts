@@ -337,7 +337,21 @@ export interface AttendanceConfig {
   defaultGraceMinutes: number;
 }
 
+export interface AttendanceAllowedMember {
+  id: string;
+  email: string;
+  displayName: string;
+  className: string;
+  studentCode: string;
+  department: AttendanceDepartment;
+  enabled: boolean;
+  addedBy?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface AttendanceState {
+  allowedMembers: AttendanceAllowedMember[];
   profilesByUserId: Record<string, AttendanceMemberProfile>;
   sessions: AttendanceSession[];
   records: AttendanceRecord[];

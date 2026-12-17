@@ -23,12 +23,14 @@ import {
   sendJson,
 } from './http.js';
 import {
+  createDefaultAllowedMembers,
   createDefaultAttendanceState,
   hashAttendancePin,
   mutateDb,
   readDb,
 } from './store.js';
 import type {
+  AttendanceAllowedMember,
   AttendanceAuthMethod,
   AttendanceDepartment,
   AttendanceMemberProfile,
@@ -50,137 +52,62 @@ const VALID_SUBTEAMS: Record<AttendanceDepartment, string[]> = {
   'non-tech': ['media', 'outreach', 'finance', 'design'],
 };
 
-interface OfficialFtcMemberRecord {
-  studentCode: string;
-  fullName: string;
-  className: string;
-  department: AttendanceDepartment;
-  /** Backend-only email for auto-matching/auto-fill. NEVER expose in public API responses. */
-  email: string;
+const NOT_ALLOWED_ERROR =
+  'Tài khoản của bạn chưa được Admin thêm vào danh sách chấm công F3DN. Vui lòng liên hệ Leader/Admin để được thêm vào danh sách.';
+
+function isValidEmail(email: string): boolean {
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
 }
 
-const OFFICIAL_FTC_ROSTER: readonly OfficialFtcMemberRecord[] = [
-  // Ban Non-Tech (5)
-  {
-    fullName: 'Nguyễn Trương Yến Oanh',
-    className: '11A1',
-    studentCode: 'FHH31814',
-    email: 'oanhntyfhh31814@gmail.com',
-    department: 'non-tech',
-  },
-  {
-    fullName: 'Trần Ngọc Tấn Khởi',
-    className: '10A1',
-    studentCode: 'FHH33090',
-    email: 'khoitntfhh33090@gmail.com',
-    department: 'non-tech',
-  },
-  {
-    fullName: 'Phạm Hà My',
-    className: '11A1',
-    studentCode: 'FHH31705',
-    email: 'hamypham212@gmail.com',
-    department: 'non-tech',
-  },
-  {
-    fullName: 'Nguyễn Trần Bảo Ngọc',
-    className: '10A12',
-    studentCode: 'FHH32797',
-    email: 'hellobaongoc123@gmail.com',
-    department: 'non-tech',
-  },
-  {
-    fullName: 'Nguyễn Hoàng Hải Nam',
-    className: '10A2',
-    studentCode: 'FHH32147',
-    email: 'hoanghainam414@gmail.com',
-    department: 'non-tech',
-  },
-  // Ban Tech (9)
-  {
-    fullName: 'Nguyễn Thành Long',
-    className: '10A2',
-    studentCode: 'FHH32513',
-    email: 'langnv.ndh114@gmail.com',
-    department: 'tech',
-  },
-  {
-    fullName: 'Lê Bá Thiện Nhân',
-    className: '11A2',
-    studentCode: 'FHH31692',
-    email: 'lebathiennhan2010@gmail.com',
-    department: 'tech',
-  },
-  {
-    fullName: 'Nguyễn Thành An',
-    className: '10A2',
-    studentCode: 'FHH32153',
-    email: 'bolego0406@gmail.com',
-    department: 'tech',
-  },
-  {
-    fullName: 'Phan Đặng Nguyên Minh',
-    className: '10A6',
-    studentCode: 'FHH32934',
-    email: 'minhpdnfhh32934@gmail.com',
-    department: 'tech',
-  },
-  {
-    fullName: 'Tạ Ngọc Lộc',
-    className: '11A6',
-    studentCode: 'FHH31735',
-    email: 'ngoclocta6@gmail.com',
-    department: 'tech',
-  },
-  {
-    fullName: 'Lê Năng Phú',
-    className: '10A6',
-    studentCode: 'FHH32150',
-    email: 'phulnfhh32150@gmail.com',
-    department: 'tech',
-  },
-  {
-    fullName: 'Trương Công Minh Quân',
-    className: '12A1',
-    studentCode: 'FHH31518',
-    email: 'truongcongminhquan09@gmail.com',
-    department: 'tech',
-  },
-  {
-    fullName: 'Trần Nguyên Bách',
-    className: '11A3',
-    studentCode: 'FHH31704',
-    email: 'bachnguyentran2010@gmail.com',
-    department: 'tech',
-  },
-  {
-    fullName: 'Nguyễn Thắng',
-    className: '11A3',
-    studentCode: 'FHH31714',
-    email: 'thangnfhh31714@gmail.com',
-    department: 'tech',
-  },
-];
-
-function toPublicOfficialRoster() {
-  return OFFICIAL_FTC_ROSTER.map((m) => ({
-    studentCode: m.studentCode,
-    fullName: m.fullName,
-    className: m.className,
-    department: m.department,
-  }));
+function safeDecodeUriComponent(raw: string): string | null {
+  try {
+    return decodeURIComponent(raw);
+  } catch {
+    return null;
+  }
 }
 
-function findOfficialMemberByEmail(email?: string): OfficialFtcMemberRecord | undefined {
+function getAllowedMembersList(att: AttendanceState): AttendanceAllowedMember[] {
+  if (!Array.isArray(att.allowedMembers)) {
+    att.allowedMembers = createDefaultAllowedMembers();
+  }
+  return att.allowedMembers;
+}
+
+function toPublicAllowedRoster(att: AttendanceState) {
+  return getAllowedMembersList(att)
+    .filter((m) => m.enabled)
+    .map((m) => ({
+      id: m.id,
+      studentCode: m.studentCode,
+      fullName: m.displayName,
+      className: m.className,
+      department: m.department,
+    }));
+}
+
+function findAllowedMemberByEmail(
+  att: AttendanceState,
+  email?: string,
+  opts?: { includeDisabled?: boolean }
+): AttendanceAllowedMember | undefined {
   const clean = (email || '').trim().toLowerCase();
   if (!clean) return undefined;
-  return OFFICIAL_FTC_ROSTER.find((m) => m.email.toLowerCase() === clean);
+  return getAllowedMembersList(att).find(
+    (m) => m.email.trim().toLowerCase() === clean && (opts?.includeDisabled || m.enabled)
+  );
 }
 
-function findOfficialMemberByStudentCode(studentCode?: string): OfficialFtcMemberRecord | undefined {
-  const clean = sanitizeStudentCode(studentCode);
-  if (!clean) return undefined;
-  return OFFICIAL_FTC_ROSTER.find((m) => m.studentCode.toUpperCase() === clean);
+function isUserAllowedForAttendance(
+  user: DbUser | null | undefined,
+  att: AttendanceState,
+  helpers: AttendanceHandlerHelpers
+): boolean {
+  if (!user) return false;
+  if (user.role === 'admin' || helpers.isAdminIdentity(user.email, user.username)) {
+    return true;
+  }
+  return Boolean(findAllowedMemberByEmail(att, user.email));
 }
 
 function sanitizeStudentCode(raw: unknown): string {
@@ -394,71 +321,109 @@ export async function handleAttendanceRoutes(
     const isAdmin = currentUser
       ? currentUser.role === 'admin' || helpers.isAdminIdentity(currentUser.email, currentUser.username)
       : false;
+    const isAllowedMember = isUserAllowedForAttendance(currentUser, att, helpers);
 
-    const myProfile = currentUser ? att.profilesByUserId[currentUser.id] : undefined;
-    const myRecords = currentUser
-      ? att.records
-          .filter((r) => r.userId === currentUser.id)
-          .sort((a, b) => Date.parse(b.checkInAt) - Date.parse(a.checkInAt))
-          .slice(0, 60)
-      : [];
-    const activeRecord = currentUser
-      ? att.records.find((r) => r.userId === currentUser.id && r.status === 'active') || null
-      : null;
+    const allowedUserIds = new Set(
+      db.users.filter((u) => isUserAllowedForAttendance(u, att, helpers)).map((u) => u.id)
+    );
 
     const activeRecords = att.records
-      .filter((r) => r.status === 'active')
+      .filter((r) => r.status === 'active' && allowedUserIds.has(r.userId))
       .sort((a, b) => Date.parse(b.checkInAt) - Date.parse(a.checkInAt));
 
-    const activeNow = currentUser
-      ? activeRecords.map((r) => ({
-          id: r.id,
-          userId: r.userId,
-          username: r.username,
-          displayName: r.displayName,
-          department: r.department,
-          subteam: r.subteam,
-          workMode: r.workMode,
-          sessionTitle: r.sessionTitle,
-          punctuality: r.punctuality,
-          checkInAt: r.checkInAt,
-          goal: r.goal,
-        }))
-      : [];
+    const enabledAllowed = getAllowedMembersList(att).filter((m) => m.enabled);
+    const techCount = enabledAllowed.filter((m) => m.department === 'tech').length;
+    const nonTechCount = enabledAllowed.filter((m) => m.department === 'non-tech').length;
+
+    if (!currentUser || !isAllowedMember) {
+      sendJson(res, 200, {
+        authenticated: Boolean(currentUser),
+        isAdmin,
+        isAllowedMember: false,
+        me: currentUser
+          ? {
+              userId: currentUser.id,
+              username: currentUser.username,
+              displayName: currentUser.displayName,
+              avatarUrl: currentUser.avatarUrl,
+              passkeysCount: 0,
+              profile: null,
+              suggestedProfile: null,
+              faceDescriptor: null,
+            }
+          : null,
+        officialRoster: [],
+        activeRecord: null,
+        myRecords: [],
+        sessions: [],
+        activeNow: [],
+        activeCount: currentUser ? 0 : activeRecords.length,
+        config: {
+          faceMatchThreshold: att.config.faceMatchThreshold,
+          requireFaceApproval: att.config.requireFaceApproval,
+          defaultGraceMinutes: att.config.defaultGraceMinutes,
+          hasCustomKioskPin: Boolean(att.config.hasCustomKioskPin),
+        },
+        rosterSummary: {
+          totalProfiles: enabledAllowed.length,
+          techCount,
+          nonTechCount,
+        },
+      });
+      return true;
+    }
+
+    const myProfile = att.profilesByUserId[currentUser.id];
+    const myRecords = att.records
+      .filter((r) => r.userId === currentUser.id)
+      .sort((a, b) => Date.parse(b.checkInAt) - Date.parse(a.checkInAt))
+      .slice(0, 60);
+    const activeRecord =
+      att.records.find((r) => r.userId === currentUser.id && r.status === 'active') || null;
+
+    const activeNow = activeRecords.map((r) => ({
+      id: r.id,
+      userId: r.userId,
+      username: r.username,
+      displayName: r.displayName,
+      department: r.department,
+      subteam: r.subteam,
+      workMode: r.workMode,
+      sessionTitle: r.sessionTitle,
+      punctuality: r.punctuality,
+      checkInAt: r.checkInAt,
+      goal: r.goal,
+    }));
 
     const sessions = att.sessions
       .filter((s) => !s.archived)
       .sort((a, b) => Date.parse(b.startTime) - Date.parse(a.startTime))
       .slice(0, 40);
 
-    const profilesList = Object.values(att.profilesByUserId);
-    const techCount = profilesList.filter((p) => p.department === 'tech').length;
-    const nonTechCount = profilesList.filter((p) => p.department === 'non-tech').length;
-    const matchedOfficial = currentUser ? findOfficialMemberByEmail(currentUser.email) : undefined;
+    const matchedAllowed = findAllowedMemberByEmail(att, currentUser.email);
 
     sendJson(res, 200, {
-      authenticated: Boolean(currentUser),
+      authenticated: true,
       isAdmin,
-      me: currentUser
-        ? {
-            userId: currentUser.id,
-            username: currentUser.username,
-            displayName: currentUser.displayName,
-            avatarUrl: currentUser.avatarUrl,
-            passkeysCount: (currentUser.passkeys || []).length,
-            profile: serializePublicProfile(myProfile),
-            suggestedProfile: matchedOfficial
-              ? {
-                  displayName: matchedOfficial.fullName,
-                  className: matchedOfficial.className,
-                  studentCode: matchedOfficial.studentCode,
-                  department: matchedOfficial.department,
-                }
-              : null,
-            faceDescriptor: myProfile?.faceDescriptor || null,
-          }
-        : null,
-      officialRoster: toPublicOfficialRoster(),
+      isAllowedMember: true,
+      me: {
+        userId: currentUser.id,
+        username: currentUser.username,
+        displayName: matchedAllowed?.displayName || currentUser.displayName,
+        avatarUrl: currentUser.avatarUrl,
+        passkeysCount: (currentUser.passkeys || []).length,
+        profile: serializePublicProfile(myProfile),
+        suggestedProfile: matchedAllowed
+          ? {
+              displayName: matchedAllowed.displayName,
+              className: matchedAllowed.className,
+              studentCode: matchedAllowed.studentCode,
+              department: matchedAllowed.department,
+            }
+          : null,
+        faceDescriptor: myProfile?.faceDescriptor || null,
+      },
+      officialRoster: toPublicAllowedRoster(att),
       activeRecord,
       myRecords,
       sessions,
@@ -471,7 +436,7 @@ export async function handleAttendanceRoutes(
         hasCustomKioskPin: Boolean(att.config.hasCustomKioskPin),
       },
       rosterSummary: {
-        totalProfiles: profilesList.length,
+        totalProfiles: enabledAllowed.length,
         techCount,
         nonTechCount,
       },
@@ -480,7 +445,7 @@ export async function handleAttendanceRoutes(
   }
 
   // ---------------------------------------------------------------------------
-  // 2. PUT /api/attendance/profile (Member sets subteam, role, personal PIN; official FTC identity is locked)
+  // 2. PUT /api/attendance/profile (Only Admin-allowed members or Admin/Owner)
   // ---------------------------------------------------------------------------
   if (path === '/api/attendance/profile' && method === 'PUT') {
     if (!session) {
@@ -491,7 +456,6 @@ export async function handleAttendanceRoutes(
     if (!body) return true;
 
     const requestedDepartment = sanitizeDepartment(body.department);
-    const requestedStudentCode = typeof body.studentCode === 'string' ? sanitizeStudentCode(body.studentCode) : undefined;
     const memberRole = sanitizeString(body.memberRole, 48);
     const rawPersonalPin = typeof body.personalPin === 'string' ? body.personalPin.trim() : undefined;
     if (rawPersonalPin !== undefined && rawPersonalPin !== '' && !/^\d{4,6}$/.test(rawPersonalPin)) {
@@ -508,28 +472,21 @@ export async function handleAttendanceRoutes(
       const user = resolveCurrentUser(db);
       if (!user) return { error: 'Không tìm thấy tài khoản.', status: 404 };
       const att = getAttendanceState(db);
+      if (!isUserAllowedForAttendance(user, att, helpers)) {
+        return { error: NOT_ALLOWED_ERROR, status: 403 };
+      }
       const prev = att.profilesByUserId[user.id];
       const now = new Date().toISOString();
 
-      // Official FTC identity enforcement:
-      // 1) If logged-in email matches an official FTC member, ALWAYS lock identity fields to OFFICIAL_FTC_ROSTER.
-      // 2) Otherwise, if client picks a studentCode belonging to OFFICIAL_FTC_ROSTER, sync all identity fields from that record.
-      // 3) Otherwise, preserve existing identity fields (cannot manually forge displayName/className/studentCode).
-      const matchedByEmail = findOfficialMemberByEmail(user.email);
-      const matchedByCode = !matchedByEmail
-        ? findOfficialMemberByStudentCode(requestedStudentCode) ||
-          findOfficialMemberByStudentCode(prev?.studentCode)
-        : undefined;
-      const officialRecord = matchedByEmail || matchedByCode;
+      // Identity enforcement from Admin-managed whitelist:
+      // If logged-in email matches an enabled allowed member, ALWAYS lock identity fields to that entry.
+      const matchedByEmail = findAllowedMemberByEmail(att, user.email);
 
-      const effectiveDepartment = officialRecord?.department || requestedDepartment || prev?.department || null;
-      if (!effectiveDepartment) {
-        return { error: 'Vui lòng chọn thành viên FTC hoặc ban hợp lệ (Tech / Non-Tech).', status: 400 };
-      }
+      const effectiveDepartment = matchedByEmail?.department || requestedDepartment || prev?.department || 'tech';
       const effectiveSubteam = sanitizeSubteam(effectiveDepartment, body.subteam);
-      const effectiveDisplayName = officialRecord ? officialRecord.fullName : user.displayName;
-      const effectiveClassName = officialRecord ? officialRecord.className : prev?.className;
-      const effectiveStudentCode = officialRecord ? officialRecord.studentCode : prev?.studentCode;
+      const effectiveDisplayName = matchedByEmail ? matchedByEmail.displayName : user.displayName;
+      const effectiveClassName = matchedByEmail ? matchedByEmail.className : prev?.className;
+      const effectiveStudentCode = matchedByEmail ? matchedByEmail.studentCode : prev?.studentCode;
 
       if (effectiveDisplayName && effectiveDisplayName !== user.displayName) {
         user.displayName = effectiveDisplayName;
@@ -607,21 +564,28 @@ export async function handleAttendanceRoutes(
       return true;
     }
 
-    const result = await mutateDb<{ profile?: ReturnType<typeof serializePublicProfile>; error?: string }>((db) => {
+    const result = await mutateDb<{
+      profile?: ReturnType<typeof serializePublicProfile>;
+      error?: string;
+      status?: number;
+    }>((db) => {
       const user = resolveCurrentUser(db);
-      if (!user) return { error: 'Không tìm thấy tài khoản.' };
+      if (!user) return { error: 'Không tìm thấy tài khoản.', status: 404 };
       const att = getAttendanceState(db);
+      if (!isUserAllowedForAttendance(user, att, helpers)) {
+        return { error: NOT_ALLOWED_ERROR, status: 403 };
+      }
       const prev = att.profilesByUserId[user.id];
-      const matchedOfficial = !prev ? findOfficialMemberByEmail(user.email) : undefined;
+      const matchedAllowed = findAllowedMemberByEmail(att, user.email);
       const now = new Date().toISOString();
       const nextStatus = att.config.requireFaceApproval ? 'pending' : 'approved';
-      const fallbackDept = prev?.department || matchedOfficial?.department || 'tech';
+      const fallbackDept = matchedAllowed?.department || prev?.department || 'tech';
       const next: AttendanceMemberProfile = {
         userId: user.id,
         department: fallbackDept,
         subteam: prev?.subteam || VALID_SUBTEAMS[fallbackDept][0],
-        className: prev?.className || matchedOfficial?.className,
-        studentCode: prev?.studentCode || matchedOfficial?.studentCode,
+        className: matchedAllowed?.className || prev?.className,
+        studentCode: matchedAllowed?.studentCode || prev?.studentCode,
         memberRole: prev?.memberRole,
         faceDescriptor: descriptor,
         faceStatus: nextStatus,
@@ -642,7 +606,7 @@ export async function handleAttendanceRoutes(
     });
 
     if (result.error) {
-      sendJson(res, 404, { error: result.error });
+      sendJson(res, result.status || 404, { error: result.error });
       return true;
     }
     sendJson(res, 200, { ok: true, profile: result.profile });
@@ -654,10 +618,17 @@ export async function handleAttendanceRoutes(
       sendJson(res, 401, { error: 'Vui lòng đăng nhập.' });
       return true;
     }
-    const result = await mutateDb<{ profile?: ReturnType<typeof serializePublicProfile>; error?: string }>((db) => {
+    const result = await mutateDb<{
+      profile?: ReturnType<typeof serializePublicProfile>;
+      error?: string;
+      status?: number;
+    }>((db) => {
       const user = resolveCurrentUser(db);
-      if (!user) return { error: 'Không tìm thấy tài khoản.' };
+      if (!user) return { error: 'Không tìm thấy tài khoản.', status: 404 };
       const att = getAttendanceState(db);
+      if (!isUserAllowedForAttendance(user, att, helpers)) {
+        return { error: NOT_ALLOWED_ERROR, status: 403 };
+      }
       const prev = att.profilesByUserId[user.id];
       if (prev) {
         delete prev.faceDescriptor;
@@ -670,7 +641,7 @@ export async function handleAttendanceRoutes(
       return { profile: serializePublicProfile(prev) };
     });
     if (result.error) {
-      sendJson(res, 404, { error: result.error });
+      sendJson(res, result.status || 404, { error: result.error });
       return true;
     }
     sendJson(res, 200, { ok: true, profile: result.profile });
@@ -713,6 +684,10 @@ export async function handleAttendanceRoutes(
 
     if (!targetUser) {
       sendJson(res, 401, { error: 'Vui lòng đăng nhập hoặc chọn tài khoản hợp lệ.' });
+      return true;
+    }
+    if (!isUserAllowedForAttendance(targetUser, attForPk, helpers)) {
+      sendJson(res, 403, { error: NOT_ALLOWED_ERROR });
       return true;
     }
     if (!targetUser.passkeys || targetUser.passkeys.length === 0) {
@@ -817,8 +792,17 @@ export async function handleAttendanceRoutes(
       });
 
       const att = getAttendanceState(db);
+      if (!isUserAllowedForAttendance(user, att, helpers)) {
+        sendJson(
+          res,
+          403,
+          { error: NOT_ALLOWED_ERROR },
+          { 'Set-Cookie': buildClearWebAuthnChallengeCookie() }
+        );
+        return true;
+      }
       const profile = att.profilesByUserId[user.id];
-      const matchedOfficial = findOfficialMemberByEmail(user.email);
+      const matchedAllowed = findAllowedMemberByEmail(att, user.email);
       const activeShift = att.records.find((r) => r.userId === user!.id && r.status === 'active') || null;
       const biometricToken = createBiometricToken(user.id);
 
@@ -837,12 +821,12 @@ export async function handleAttendanceRoutes(
           verifiedUser: {
             id: user.id,
             username: user.username,
-            displayName: user.displayName,
+            displayName: matchedAllowed?.displayName || user.displayName,
             avatarUrl: user.avatarUrl,
-            department: profile?.department || matchedOfficial?.department || 'tech',
-            subteam: profile?.subteam || VALID_SUBTEAMS[profile?.department || matchedOfficial?.department || 'tech'][0],
-            className: profile?.className || matchedOfficial?.className || '',
-            studentCode: profile?.studentCode || matchedOfficial?.studentCode || '',
+            department: matchedAllowed?.department || profile?.department || 'tech',
+            subteam: profile?.subteam || VALID_SUBTEAMS[matchedAllowed?.department || profile?.department || 'tech'][0],
+            className: matchedAllowed?.className || profile?.className || '',
+            studentCode: matchedAllowed?.studentCode || profile?.studentCode || '',
             memberRole: profile?.memberRole || '',
             deviceName: storedPk.deviceName || 'Passkey',
             hasActiveShift: Boolean(activeShift),
@@ -938,6 +922,11 @@ export async function handleAttendanceRoutes(
       sendJson(res, 401, { error: 'Phiên Kiosk chưa được mở khóa hoặc đã hết hạn.' });
       return true;
     }
+    const targetUser = db.users.find((u) => u.id === userId) || null;
+    if (!targetUser || !isUserAllowedForAttendance(targetUser, att, helpers)) {
+      sendJson(res, 403, { error: NOT_ALLOWED_ERROR });
+      return true;
+    }
     const expectedHash = att.profilesByUserId[userId]?.kioskPinHash;
     if (!expectedHash) {
       sendJson(res, 400, { error: 'Tài khoản này chưa cài mã PIN cá nhân Kiosk.' });
@@ -966,40 +955,42 @@ export async function handleAttendanceRoutes(
       if (r.status === 'active') activeByUser.set(r.userId, r);
     }
 
-    const members = db.users.map((u) => {
-      const profile = att.profilesByUserId[u.id];
-      const matchedOfficial = findOfficialMemberByEmail(u.email);
-      const active = activeByUser.get(u.id) || null;
-      const canUseFace =
-        Boolean(profile?.faceDescriptor?.length === 128) &&
-        profile?.faceStatus !== 'rejected' &&
-        (profile?.faceStatus === 'approved' || !att.config.requireFaceApproval);
-      const resolvedDept = profile?.department || matchedOfficial?.department || 'tech';
-      return {
-        userId: u.id,
-        username: u.username,
-        displayName: u.displayName,
-        avatarUrl: u.avatarUrl,
-        department: resolvedDept,
-        subteam: profile?.subteam || VALID_SUBTEAMS[resolvedDept][0],
-        className: profile?.className || matchedOfficial?.className || '',
-        studentCode: profile?.studentCode || matchedOfficial?.studentCode || '',
-        memberRole: profile?.memberRole || '',
-        faceStatus: profile?.faceStatus || 'none',
-        faceDescriptor: canUseFace ? profile?.faceDescriptor : null,
-        hasPasskey: (u.passkeys || []).length > 0,
-        hasPersonalPin: Boolean(profile?.kioskPinHash),
-        activeRecord: active
-          ? {
-              id: active.id,
-              checkInAt: active.checkInAt,
-              workMode: active.workMode,
-              goal: active.goal,
-              sessionTitle: active.sessionTitle,
-            }
-          : null,
-      };
-    });
+    const members = db.users
+      .filter((u) => isUserAllowedForAttendance(u, att, helpers))
+      .map((u) => {
+        const profile = att.profilesByUserId[u.id];
+        const matchedAllowed = findAllowedMemberByEmail(att, u.email);
+        const active = activeByUser.get(u.id) || null;
+        const canUseFace =
+          Boolean(profile?.faceDescriptor?.length === 128) &&
+          profile?.faceStatus !== 'rejected' &&
+          (profile?.faceStatus === 'approved' || !att.config.requireFaceApproval);
+        const resolvedDept = matchedAllowed?.department || profile?.department || 'tech';
+        return {
+          userId: u.id,
+          username: u.username,
+          displayName: matchedAllowed?.displayName || u.displayName,
+          avatarUrl: u.avatarUrl,
+          department: resolvedDept,
+          subteam: profile?.subteam || VALID_SUBTEAMS[resolvedDept][0],
+          className: matchedAllowed?.className || profile?.className || '',
+          studentCode: matchedAllowed?.studentCode || profile?.studentCode || '',
+          memberRole: profile?.memberRole || '',
+          faceStatus: profile?.faceStatus || 'none',
+          faceDescriptor: canUseFace ? profile?.faceDescriptor : null,
+          hasPasskey: (u.passkeys || []).length > 0,
+          hasPersonalPin: Boolean(profile?.kioskPinHash),
+          activeRecord: active
+            ? {
+                id: active.id,
+                checkInAt: active.checkInAt,
+                workMode: active.workMode,
+                goal: active.goal,
+                sessionTitle: active.sessionTitle,
+              }
+            : null,
+        };
+      });
 
     const sessions = att.sessions
       .filter((s) => !s.archived)
@@ -1058,6 +1049,10 @@ export async function handleAttendanceRoutes(
         if (!user) return { status: 401, error: 'Vui lòng đăng nhập để chấm công.' };
       }
 
+      if (!isUserAllowedForAttendance(user, att, helpers)) {
+        return { status: 403, error: NOT_ALLOWED_ERROR };
+      }
+
       const existingActive = att.records.find((r) => r.userId === user!.id && r.status === 'active');
       if (existingActive) {
         return {
@@ -1067,21 +1062,21 @@ export async function handleAttendanceRoutes(
       }
 
       const profile = att.profilesByUserId[user.id];
+      const matchedAllowed = findAllowedMemberByEmail(att, user.email);
       const department: AttendanceDepartment =
-        sanitizeDepartment(body.department) || profile?.department || 'tech';
+        matchedAllowed?.department || sanitizeDepartment(body.department) || profile?.department || 'tech';
       const subteam = body.subteam
         ? sanitizeSubteam(department, body.subteam)
         : profile?.subteam || VALID_SUBTEAMS[department][0];
 
       // Auto-create profile if missing
       if (!profile) {
-        const matchedOfficial = findOfficialMemberByEmail(user.email);
         att.profilesByUserId[user.id] = {
           userId: user.id,
           department,
           subteam,
-          className: matchedOfficial?.className,
-          studentCode: matchedOfficial?.studentCode,
+          className: matchedAllowed?.className,
+          studentCode: matchedAllowed?.studentCode,
           faceStatus: 'none',
           updatedAt: new Date().toISOString(),
         };
@@ -1171,11 +1166,17 @@ export async function handleAttendanceRoutes(
       const nowIso = new Date(nowMs).toISOString();
       const { punctuality, lateMinutes } = computePunctuality(nowMs, linkedSession);
 
+      const resolvedDisplayName = matchedAllowed?.displayName || user.displayName;
+      if (resolvedDisplayName && resolvedDisplayName !== user.displayName) {
+        user.displayName = resolvedDisplayName;
+        user.updatedAt = new Date().toISOString();
+      }
+
       const record: AttendanceRecord = {
         id: `att_${nowMs}_${crypto.randomBytes(3).toString('hex')}`,
         userId: user.id,
         username: user.username,
-        displayName: user.displayName,
+        displayName: resolvedDisplayName,
         department,
         subteam,
         workMode,
@@ -1248,6 +1249,9 @@ export async function handleAttendanceRoutes(
         }
         user = db.users.find((u) => u.id === requestedUserId) || null;
         if (!user) return { status: 404, error: 'Không tìm thấy thành viên.' };
+        if (!isUserAllowedForAttendance(user, att, helpers)) {
+          return { status: 403, error: NOT_ALLOWED_ERROR };
+        }
 
         // Verify Kiosk identity
         let verified = false;
@@ -1284,6 +1288,9 @@ export async function handleAttendanceRoutes(
       } else {
         user = resolveCurrentUser(db);
         if (!user) return { status: 401, error: 'Vui lòng đăng nhập để Check-out.' };
+        if (!isUserAllowedForAttendance(user, att, helpers)) {
+          return { status: 403, error: NOT_ALLOWED_ERROR };
+        }
       }
 
       const active = att.records.find((r) => r.userId === user!.id && r.status === 'active');
@@ -1354,7 +1361,10 @@ export async function handleAttendanceRoutes(
         })
         .sort((a, b) => Date.parse(b.checkInAt) - Date.parse(a.checkInAt));
 
-      const activeNow = att.records.filter((r) => r.status === 'active');
+      const allowedUserIds = new Set(
+        dbCheck.users.filter((u) => isUserAllowedForAttendance(u, att, helpers)).map((u) => u.id)
+      );
+      const activeNow = att.records.filter((r) => r.status === 'active' && allowedUserIds.has(r.userId));
       const completedRecords = filteredRecords.filter((r) => r.status !== 'active');
       const totalMinutes = completedRecords.reduce((acc, r) => acc + (r.durationMinutes || 0), 0);
       const techMinutes = completedRecords
@@ -1368,83 +1378,68 @@ export async function handleAttendanceRoutes(
       const onTimeCount = scheduledRecords.filter((r) => r.punctuality === 'on-time').length;
       const lateCount = scheduledRecords.filter((r) => r.punctuality === 'late').length;
 
-      const members = dbCheck.users.map((u) => {
-        const p = att.profilesByUserId[u.id];
-        const userRecs = filteredRecords.filter((r) => r.userId === u.id);
-        const userMins = userRecs.reduce((acc, r) => acc + (r.durationMinutes || 0), 0);
-        return {
-          userId: u.id,
-          uid: u.uid,
-          username: u.username,
-          displayName: u.displayName,
-          email: u.email,
-          avatarUrl: u.avatarUrl,
-          role: u.role,
-          passkeysCount: (u.passkeys || []).length,
-          profile: serializePublicProfile(p),
-          totalShifts: userRecs.length,
-          totalMinutes: userMins,
-          isActiveNow: activeNow.some((a) => a.userId === u.id),
-        };
-      });
+      const members = dbCheck.users
+        .filter((u) => allowedUserIds.has(u.id))
+        .map((u) => {
+          const p = att.profilesByUserId[u.id];
+          const matchedAllowed = findAllowedMemberByEmail(att, u.email, { includeDisabled: true });
+          const userRecs = filteredRecords.filter((r) => r.userId === u.id);
+          const userMins = userRecs.reduce((acc, r) => acc + (r.durationMinutes || 0), 0);
+          return {
+            userId: u.id,
+            uid: u.uid,
+            username: u.username,
+            displayName: matchedAllowed?.displayName || u.displayName,
+            email: u.email,
+            avatarUrl: u.avatarUrl,
+            role: u.role,
+            passkeysCount: (u.passkeys || []).length,
+            profile: serializePublicProfile(p),
+            totalShifts: userRecs.length,
+            totalMinutes: userMins,
+            isActiveNow: activeNow.some((a) => a.userId === u.id),
+          };
+        });
 
-      // 3-pass matching so verified official emails always claim their own roster slot first,
-      // preventing spoofing or cross-stealing via manually typed studentCode / displayName.
+      const allUserMinutesById = new Map<string, number>();
+      for (const r of filteredRecords) {
+        allUserMinutesById.set(r.userId, (allUserMinutesById.get(r.userId) || 0) + (r.durationMinutes || 0));
+      }
+
+      // Match Admin-managed allowedMembers strictly by verified email (same rule as isUserAllowedForAttendance)
+      const allowedList = getAllowedMembersList(att);
       const usedUserIds = new Set<string>();
-      const matchedByCode = new Map<string, DbUser>();
+      const matchedByAllowedId = new Map<string, DbUser>();
 
-      // Pass 1: Verified official email match (highest trust)
-      for (const official of OFFICIAL_FTC_ROSTER) {
-        const targetEmail = official.email.toLowerCase();
+      for (const entry of allowedList) {
+        const targetEmail = entry.email.trim().toLowerCase();
         const found = dbCheck.users.find(
           (u) => !usedUserIds.has(u.id) && (u.email || '').trim().toLowerCase() === targetEmail
         );
         if (found) {
           usedUserIds.add(found.id);
-          matchedByCode.set(official.studentCode, found);
+          matchedByAllowedId.set(entry.id, found);
         }
       }
 
-      // Pass 2: Profile studentCode match for remaining unmatched official members
-      for (const official of OFFICIAL_FTC_ROSTER) {
-        if (matchedByCode.has(official.studentCode)) continue;
-        const targetCode = official.studentCode.toUpperCase();
-        const found = dbCheck.users.find((u) => {
-          if (usedUserIds.has(u.id)) return false;
-          const p = att.profilesByUserId[u.id];
-          return Boolean(p?.studentCode && p.studentCode.trim().toUpperCase() === targetCode);
-        });
-        if (found) {
-          usedUserIds.add(found.id);
-          matchedByCode.set(official.studentCode, found);
-        }
-      }
-
-      // Pass 3: Exact displayName match for remaining unmatched official members
-      for (const official of OFFICIAL_FTC_ROSTER) {
-        if (matchedByCode.has(official.studentCode)) continue;
-        const targetName = official.fullName.trim().toLowerCase();
-        const found = dbCheck.users.find(
-          (u) => !usedUserIds.has(u.id) && (u.displayName || '').trim().toLowerCase() === targetName
-        );
-        if (found) {
-          usedUserIds.add(found.id);
-          matchedByCode.set(official.studentCode, found);
-        }
-      }
-
-      const officialRosterStatus = OFFICIAL_FTC_ROSTER.map((official) => {
-        const matchedUser = matchedByCode.get(official.studentCode);
+      const allowedMembers = allowedList.map((entry) => {
+        const matchedUser = matchedByAllowedId.get(entry.id);
         const matchedProfile = matchedUser ? att.profilesByUserId[matchedUser.id] : undefined;
-        const matchedMemberRow = matchedUser ? members.find((m) => m.userId === matchedUser.id) : undefined;
         const passkeysCount = matchedUser ? (matchedUser.passkeys || []).length : 0;
         const hasFace = Boolean(matchedProfile?.faceDescriptor && matchedProfile.faceDescriptor.length === 128);
 
         return {
-          studentCode: official.studentCode,
-          fullName: official.fullName,
-          className: official.className,
-          department: official.department,
+          id: entry.id,
+          email: entry.email,
+          displayName: entry.displayName,
+          fullName: entry.displayName,
+          className: entry.className,
+          studentCode: entry.studentCode,
+          department: entry.department,
+          enabled: entry.enabled,
+          addedBy: entry.addedBy,
+          createdAt: entry.createdAt,
+          updatedAt: entry.updatedAt,
           linked: Boolean(matchedUser),
           linkedUserId: matchedUser?.id,
           linkedUsername: matchedUser?.username,
@@ -1454,8 +1449,8 @@ export async function handleAttendanceRoutes(
           faceStatus: matchedProfile?.faceStatus || 'none',
           hasPasskey: passkeysCount > 0,
           passkeysCount,
-          isActiveNow: Boolean(matchedMemberRow?.isActiveNow),
-          totalMinutes: matchedMemberRow?.totalMinutes ?? 0,
+          isActiveNow: Boolean(matchedUser && activeNow.some((a) => a.userId === matchedUser.id)),
+          totalMinutes: matchedUser ? (allUserMinutesById.get(matchedUser.id) || 0) : 0,
         };
       });
 
@@ -1474,7 +1469,8 @@ export async function handleAttendanceRoutes(
         records: filteredRecords.slice(0, 500),
         sessions: att.sessions.sort((a, b) => Date.parse(b.startTime) - Date.parse(a.startTime)),
         members,
-        officialRosterStatus,
+        allowedMembers,
+        officialRosterStatus: allowedMembers,
         config: {
           faceMatchThreshold: att.config.faceMatchThreshold,
           requireFaceApproval: att.config.requireFaceApproval,
@@ -1483,6 +1479,213 @@ export async function handleAttendanceRoutes(
           kioskPinUpdatedAt: att.config.kioskPinUpdatedAt,
         },
       });
+      return true;
+    }
+
+    // 8a-2. POST /api/attendance/admin/members (Add member to attendance whitelist)
+    if (path === '/api/attendance/admin/members' && method === 'POST') {
+      const body = await parseJsonOrReply(req, res);
+      if (!body) return true;
+
+      const email = sanitizeString(body.email, 120).toLowerCase();
+      const displayName = sanitizeString(body.displayName ?? body.fullName, 80);
+      const className = sanitizeString(body.className, 24);
+      const studentCode = sanitizeStudentCode(body.studentCode);
+      const department = sanitizeDepartment(body.department);
+
+      if (!email || !isValidEmail(email)) {
+        sendJson(res, 400, { error: 'Vui lòng nhập địa chỉ email hợp lệ.' });
+        return true;
+      }
+      if (displayName.length < 2) {
+        sendJson(res, 400, { error: 'Vui lòng nhập họ và tên thành viên (ít nhất 2 ký tự).' });
+        return true;
+      }
+      if (!department) {
+        sendJson(res, 400, { error: 'Vui lòng chọn ban hợp lệ (Tech hoặc Non-Tech).' });
+        return true;
+      }
+
+      const outcome = await mutateDb<{
+        member?: AttendanceAllowedMember;
+        status?: number;
+        error?: string;
+      }>((db) => {
+        const att = getAttendanceState(db);
+        const list = getAllowedMembersList(att);
+        if (list.some((m) => m.email.trim().toLowerCase() === email)) {
+          return { status: 409, error: `Email "${email}" đã có trong danh sách chấm công.` };
+        }
+        if (studentCode && list.some((m) => m.studentCode && m.studentCode.toUpperCase() === studentCode)) {
+          return { status: 409, error: `Mã học sinh "${studentCode}" đã tồn tại trong danh sách chấm công.` };
+        }
+        const nowIso = new Date().toISOString();
+        const entry: AttendanceAllowedMember = {
+          id: `am_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`,
+          email,
+          displayName,
+          className,
+          studentCode,
+          department,
+          enabled: true,
+          addedBy: adminUser.username,
+          createdAt: nowIso,
+          updatedAt: nowIso,
+        };
+        list.push(entry);
+        helpers.pushActivity(
+          db,
+          adminUser.id,
+          'attendance',
+          `Admin thêm "${displayName}" (${email}) vào danh sách chấm công`,
+          entry.id
+        );
+        return { member: entry };
+      });
+
+      if (outcome.error || !outcome.member) {
+        sendJson(res, outcome.status || 400, { error: outcome.error || 'Không thể thêm thành viên.' });
+        return true;
+      }
+      sendJson(res, 201, { ok: true, member: outcome.member });
+      return true;
+    }
+
+    // 8a-3. PATCH & DELETE /api/attendance/admin/members/:id
+    const adminMemberMatch = path.match(/^\/api\/attendance\/admin\/members\/([^/]+)$/);
+    if (adminMemberMatch && method === 'PATCH') {
+      const memberId = safeDecodeUriComponent(adminMemberMatch[1]);
+      if (!memberId) {
+        sendJson(res, 400, { error: 'ID thành viên không hợp lệ.' });
+        return true;
+      }
+      const body = await parseJsonOrReply(req, res);
+      if (!body) return true;
+
+      const outcome = await mutateDb<{
+        member?: AttendanceAllowedMember;
+        status?: number;
+        error?: string;
+      }>((db) => {
+        const att = getAttendanceState(db);
+        const list = getAllowedMembersList(att);
+        const entry = list.find((m) => m.id === memberId);
+        if (!entry) return { status: 404, error: 'Không tìm thấy thành viên trong danh sách chấm công.' };
+
+        if (typeof body.email === 'string') {
+          const nextEmail = sanitizeString(body.email, 120).toLowerCase();
+          if (!nextEmail || !isValidEmail(nextEmail)) {
+            return { status: 400, error: 'Địa chỉ email không hợp lệ.' };
+          }
+          if (list.some((m) => m.id !== memberId && m.email.trim().toLowerCase() === nextEmail)) {
+            return { status: 409, error: `Email "${nextEmail}" đã thuộc về thành viên khác.` };
+          }
+          entry.email = nextEmail;
+        }
+        if (typeof body.displayName === 'string' || typeof body.fullName === 'string') {
+          const nextName = sanitizeString(body.displayName ?? body.fullName, 80);
+          if (nextName.length < 2) {
+            return { status: 400, error: 'Họ và tên phải có ít nhất 2 ký tự.' };
+          }
+          entry.displayName = nextName;
+        }
+        if (typeof body.className === 'string') {
+          entry.className = sanitizeString(body.className, 24);
+        }
+        if (typeof body.studentCode === 'string') {
+          const nextCode = sanitizeStudentCode(body.studentCode);
+          if (nextCode && list.some((m) => m.id !== memberId && m.studentCode && m.studentCode.toUpperCase() === nextCode)) {
+            return { status: 409, error: `Mã học sinh "${nextCode}" đã thuộc về thành viên khác.` };
+          }
+          entry.studentCode = nextCode;
+        }
+        if (body.department !== undefined) {
+          const nextDept = sanitizeDepartment(body.department);
+          if (!nextDept) return { status: 400, error: 'Ban không hợp lệ (tech hoặc non-tech).' };
+          entry.department = nextDept;
+        }
+        if (typeof body.enabled === 'boolean') {
+          entry.enabled = body.enabled;
+        }
+
+        const nowIso = new Date().toISOString();
+        entry.updatedAt = nowIso;
+
+        // Sync updated identity fields to linked user account, profile, and active shift
+        const linkedUser = db.users.find(
+          (u) => (u.email || '').trim().toLowerCase() === entry.email.trim().toLowerCase()
+        );
+        if (linkedUser) {
+          if (entry.displayName && linkedUser.displayName !== entry.displayName) {
+            linkedUser.displayName = entry.displayName;
+            linkedUser.updatedAt = nowIso;
+          }
+          const linkedProfile = att.profilesByUserId[linkedUser.id];
+          if (linkedProfile) {
+            linkedProfile.department = entry.department;
+            if (!VALID_SUBTEAMS[entry.department].includes(linkedProfile.subteam)) {
+              linkedProfile.subteam = VALID_SUBTEAMS[entry.department][0];
+            }
+            linkedProfile.className = entry.className;
+            linkedProfile.studentCode = entry.studentCode;
+            linkedProfile.updatedAt = nowIso;
+          }
+          for (const rec of att.records) {
+            if (rec.userId === linkedUser.id && rec.status === 'active') {
+              rec.displayName = entry.displayName;
+              rec.department = entry.department;
+              if (!VALID_SUBTEAMS[entry.department].includes(rec.subteam)) {
+                rec.subteam = VALID_SUBTEAMS[entry.department][0];
+              }
+              rec.updatedAt = nowIso;
+            }
+          }
+        }
+
+        helpers.pushActivity(
+          db,
+          adminUser.id,
+          'attendance',
+          `Admin cập nhật thành viên chấm công "${entry.displayName}" (${entry.enabled ? 'bật' : 'tắt'})`,
+          entry.id
+        );
+        return { member: entry };
+      });
+
+      if (outcome.error || !outcome.member) {
+        sendJson(res, outcome.status || 400, { error: outcome.error || 'Không thể cập nhật thành viên.' });
+        return true;
+      }
+      sendJson(res, 200, { ok: true, member: outcome.member });
+      return true;
+    }
+
+    if (adminMemberMatch && method === 'DELETE') {
+      const memberId = safeDecodeUriComponent(adminMemberMatch[1]);
+      if (!memberId) {
+        sendJson(res, 400, { error: 'ID thành viên không hợp lệ.' });
+        return true;
+      }
+      const removed = await mutateDb<boolean>((db) => {
+        const att = getAttendanceState(db);
+        const list = getAllowedMembersList(att);
+        const idx = list.findIndex((m) => m.id === memberId);
+        if (idx === -1) return false;
+        const [entry] = list.splice(idx, 1);
+        helpers.pushActivity(
+          db,
+          adminUser.id,
+          'attendance',
+          `Admin gỡ "${entry.displayName}" (${entry.email}) khỏi danh sách chấm công`,
+          memberId
+        );
+        return true;
+      });
+      if (!removed) {
+        sendJson(res, 404, { error: 'Không tìm thấy thành viên trong danh sách chấm công.' });
+        return true;
+      }
+      sendJson(res, 200, { ok: true });
       return true;
     }
 
@@ -1539,7 +1742,11 @@ export async function handleAttendanceRoutes(
     // 8c. DELETE /api/attendance/admin/sessions/:id
     const delSessionMatch = path.match(/^\/api\/attendance\/admin\/sessions\/([^/]+)$/);
     if (delSessionMatch && method === 'DELETE') {
-      const sessId = decodeURIComponent(delSessionMatch[1]);
+      const sessId = safeDecodeUriComponent(delSessionMatch[1]);
+      if (!sessId) {
+        sendJson(res, 400, { error: 'ID buổi chuẩn không hợp lệ.' });
+        return true;
+      }
       const removed = await mutateDb<boolean>((db) => {
         const att = getAttendanceState(db);
         const idx = att.sessions.findIndex((s) => s.id === sessId);
@@ -1559,7 +1766,11 @@ export async function handleAttendanceRoutes(
     // 8d. PATCH & DELETE /api/attendance/admin/records/:id
     const recordMatch = path.match(/^\/api\/attendance\/admin\/records\/([^/]+)$/);
     if (recordMatch && method === 'PATCH') {
-      const recId = decodeURIComponent(recordMatch[1]);
+      const recId = safeDecodeUriComponent(recordMatch[1]);
+      if (!recId) {
+        sendJson(res, 400, { error: 'ID bản ghi không hợp lệ.' });
+        return true;
+      }
       const body = await parseJsonOrReply(req, res);
       if (!body) return true;
 
@@ -1669,7 +1880,11 @@ export async function handleAttendanceRoutes(
     }
 
     if (recordMatch && method === 'DELETE') {
-      const recId = decodeURIComponent(recordMatch[1]);
+      const recId = safeDecodeUriComponent(recordMatch[1]);
+      if (!recId) {
+        sendJson(res, 400, { error: 'ID bản ghi không hợp lệ.' });
+        return true;
+      }
       const removed = await mutateDb<boolean>((db) => {
         const att = getAttendanceState(db);
         const idx = att.records.findIndex((r) => r.id === recId);
@@ -1689,7 +1904,11 @@ export async function handleAttendanceRoutes(
     // 8e. POST /api/attendance/admin/face/:userId (approve | reject | reset)
     const faceActionMatch = path.match(/^\/api\/attendance\/admin\/face\/([^/]+)$/);
     if (faceActionMatch && method === 'POST') {
-      const targetUserId = decodeURIComponent(faceActionMatch[1]);
+      const targetUserId = safeDecodeUriComponent(faceActionMatch[1]);
+      if (!targetUserId) {
+        sendJson(res, 400, { error: 'ID thành viên không hợp lệ.' });
+        return true;
+      }
       const body = await parseJsonOrReply(req, res);
       if (!body) return true;
       const action = body.action === 'approve' || body.action === 'reject' || body.action === 'reset' ? body.action : null;

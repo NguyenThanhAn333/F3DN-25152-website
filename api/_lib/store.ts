@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import type {
+  AttendanceAllowedMember,
   AttendanceState,
   ClientCommunityPost,
   DatabaseState,
@@ -37,8 +38,134 @@ export function hashAttendancePin(pin: string): string {
   return crypto.createHash('sha256').update(`f3dn:att:pin:v1:${pin.trim()}`).digest('hex');
 }
 
+const SEED_ALLOWED_FTC_MEMBERS: ReadonlyArray<{
+  displayName: string;
+  className: string;
+  studentCode: string;
+  email: string;
+  department: 'tech' | 'non-tech';
+}> = [
+  // Ban Non-Tech (5)
+  {
+    displayName: 'Nguyễn Trương Yến Oanh',
+    className: '11A1',
+    studentCode: 'FHH31814',
+    email: 'oanhntyfhh31814@gmail.com',
+    department: 'non-tech',
+  },
+  {
+    displayName: 'Trần Ngọc Tấn Khởi',
+    className: '10A1',
+    studentCode: 'FHH33090',
+    email: 'khoitntfhh33090@gmail.com',
+    department: 'non-tech',
+  },
+  {
+    displayName: 'Phạm Hà My',
+    className: '11A1',
+    studentCode: 'FHH31705',
+    email: 'hamypham212@gmail.com',
+    department: 'non-tech',
+  },
+  {
+    displayName: 'Nguyễn Trần Bảo Ngọc',
+    className: '10A12',
+    studentCode: 'FHH32797',
+    email: 'hellobaongoc123@gmail.com',
+    department: 'non-tech',
+  },
+  {
+    displayName: 'Nguyễn Hoàng Hải Nam',
+    className: '10A2',
+    studentCode: 'FHH32147',
+    email: 'hoanghainam414@gmail.com',
+    department: 'non-tech',
+  },
+  // Ban Tech (9)
+  {
+    displayName: 'Nguyễn Thành Long',
+    className: '10A2',
+    studentCode: 'FHH32513',
+    email: 'langnv.ndh114@gmail.com',
+    department: 'tech',
+  },
+  {
+    displayName: 'Lê Bá Thiện Nhân',
+    className: '11A2',
+    studentCode: 'FHH31692',
+    email: 'lebathiennhan2010@gmail.com',
+    department: 'tech',
+  },
+  {
+    displayName: 'Nguyễn Thành An',
+    className: '10A2',
+    studentCode: 'FHH32153',
+    email: 'bolego0406@gmail.com',
+    department: 'tech',
+  },
+  {
+    displayName: 'Phan Đặng Nguyên Minh',
+    className: '10A6',
+    studentCode: 'FHH32934',
+    email: 'minhpdnfhh32934@gmail.com',
+    department: 'tech',
+  },
+  {
+    displayName: 'Tạ Ngọc Lộc',
+    className: '11A6',
+    studentCode: 'FHH31735',
+    email: 'ngoclocta6@gmail.com',
+    department: 'tech',
+  },
+  {
+    displayName: 'Lê Năng Phú',
+    className: '10A6',
+    studentCode: 'FHH32150',
+    email: 'phulnfhh32150@gmail.com',
+    department: 'tech',
+  },
+  {
+    displayName: 'Trương Công Minh Quân',
+    className: '12A1',
+    studentCode: 'FHH31518',
+    email: 'truongcongminhquan09@gmail.com',
+    department: 'tech',
+  },
+  {
+    displayName: 'Trần Nguyên Bách',
+    className: '11A3',
+    studentCode: 'FHH31704',
+    email: 'bachnguyentran2010@gmail.com',
+    department: 'tech',
+  },
+  {
+    displayName: 'Nguyễn Thắng',
+    className: '11A3',
+    studentCode: 'FHH31714',
+    email: 'thangnfhh31714@gmail.com',
+    department: 'tech',
+  },
+];
+
+export function createDefaultAllowedMembers(): AttendanceAllowedMember[] {
+  const now = new Date().toISOString();
+  return SEED_ALLOWED_FTC_MEMBERS.map((m) => ({
+    id: `am_${m.studentCode.toLowerCase()}`,
+    email: m.email.trim().toLowerCase(),
+    displayName: m.displayName,
+    className: m.className,
+    studentCode: m.studentCode,
+    department: m.department,
+    enabled: true,
+    addedBy: 'seed',
+    createdAt: now,
+    updatedAt: now,
+  }));
+}
+
 export function createDefaultAttendanceState(): AttendanceState {
   return {
+    allowedMembers: createDefaultAllowedMembers(),
     profilesByUserId: {},
     sessions: [],
     records: [],
@@ -56,7 +183,27 @@ export function normalizeAttendanceState(raw: Partial<AttendanceState> | null | 
   const def = createDefaultAttendanceState();
   if (!raw || typeof raw !== 'object') return def;
   const rawCfg = raw.config && typeof raw.config === 'object' ? raw.config : undefined;
+  const now = new Date().toISOString();
+  const normalizedAllowed: AttendanceAllowedMember[] = Array.isArray(raw.allowedMembers)
+    ? raw.allowedMembers
+        .filter((item): item is AttendanceAllowedMember => Boolean(item && typeof item === 'object'))
+        .map((item, idx) => ({
+          id: typeof item.id === 'string' && item.id.trim() ? item.id.trim() : `am_migrated_${idx}`,
+          email: typeof item.email === 'string' ? item.email.trim().toLowerCase() : '',
+          displayName: typeof item.displayName === 'string' ? item.displayName.trim() : '',
+          className: typeof item.className === 'string' ? item.className.trim() : '',
+          studentCode: typeof item.studentCode === 'string' ? item.studentCode.trim().toUpperCase() : '',
+          department: (item.department === 'non-tech' ? 'non-tech' : 'tech') as AttendanceAllowedMember['department'],
+          enabled: typeof item.enabled === 'boolean' ? item.enabled : true,
+          addedBy: typeof item.addedBy === 'string' ? item.addedBy : undefined,
+          createdAt: typeof item.createdAt === 'string' ? item.createdAt : now,
+          updatedAt: typeof item.updatedAt === 'string' ? item.updatedAt : now,
+        }))
+        .filter((item) => Boolean(item.email && item.displayName))
+    : def.allowedMembers;
+
   return {
+    allowedMembers: normalizedAllowed,
     profilesByUserId:
       raw.profilesByUserId && typeof raw.profilesByUserId === 'object' && !Array.isArray(raw.profilesByUserId)
         ? raw.profilesByUserId

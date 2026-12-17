@@ -52,6 +52,7 @@ export interface AttendancePublicProfile {
 }
 
 export interface OfficialFtcMemberOption {
+  id?: string;
   studentCode: string;
   fullName: string;
   className: string;
@@ -65,11 +66,31 @@ export interface OfficialFtcSuggestedProfile {
   department: AttendanceDepartment;
 }
 
+export interface AttendanceAllowedMemberItem {
+  id: string;
+  email: string;
+  displayName: string;
+  className: string;
+  studentCode: string;
+  department: AttendanceDepartment;
+  enabled: boolean;
+  addedBy?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface OfficialFtcRosterStatusRow {
+  id: string;
+  email: string;
+  displayName: string;
   studentCode: string;
   fullName: string;
   className: string;
   department: AttendanceDepartment;
+  enabled: boolean;
+  addedBy?: string;
+  createdAt?: string;
+  updatedAt?: string;
   linked: boolean;
   linkedUserId?: string;
   linkedUsername?: string;
@@ -146,6 +167,7 @@ export interface AttendanceActiveMember {
 export interface AttendanceBootstrapResponse {
   authenticated: boolean;
   isAdmin: boolean;
+  isAllowedMember: boolean;
   me: {
     userId: string;
     username: string;
@@ -269,6 +291,7 @@ export interface AttendanceAdminOverviewResponse {
   records: AttendanceRecordItem[];
   sessions: AttendanceSessionItem[];
   members: AttendanceAdminMemberRow[];
+  allowedMembers?: OfficialFtcRosterStatusRow[];
   officialRosterStatus?: OfficialFtcRosterStatusRow[];
   config: {
     faceMatchThreshold: number;

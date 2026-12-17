@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   analyzeVideoFrame,
   createLivenessTracker,
@@ -6,6 +6,14 @@ import {
   euclideanDistance,
   loadFaceModels,
 } from './faceEngine';
+import {
+  getSavedCameraId,
+  listVideoInputDevices,
+  openAttendanceCameraStream,
+  saveCameraId,
+  stopMediaStream,
+  type CameraDeviceOption,
+} from './cameraUtils';
 import {
   getDepartmentLabel,
   getSubteamLabel,
@@ -56,6 +64,8 @@ export const FaceScannerModal: React.FC<FaceScannerModalProps> = ({
   const streamRef = useRef<MediaStream | null>(null);
   const runningRef = useRef(false);
   const completedRef = useRef(false);
+  const switchingRef = useRef(false);
+  const switchSeqRef = useRef(0);
   const onSuccessRef = useRef(onSuccess);
   const memberInfoRef = useRef(memberInfo);
   useEffect(() => {
@@ -73,6 +83,72 @@ export const FaceScannerModal: React.FC<FaceScannerModalProps> = ({
   const [liveDistance, setLiveDistance] = useState<number | null>(null);
   const [matchedBanner, setMatchedBanner] = useState<{ matchPercent: number; distance: number } | null>(null);
   const [hintText, setHintText] = useState('');
+  const [cameras, setCameras] = useState<CameraDeviceOption[]>([]);
+  const [selectedCameraId, setSelectedCameraId] = useState<string>(() => getSavedCameraId());
+  const [switchingCamera, setSwitchingCamera] = useState(false);
+  const selectedCameraIdRef = useRef(selectedCameraId);
+  useEffect(() => {
+    selectedCameraIdRef.current = selectedCameraId;
+  }, [selectedCameraId]);
+
+  const switchCamera = useCallback(
+    async (nextDeviceId: string) => {
+      if (!runningRef.current || completedRef.current) return;
+      const seq = ++switchSeqRef.current;
+      switchingRef.current = true;
+      setSwitchingCamera(true);
+      try {
+        stopMediaStream(streamRef.current);
+        streamRef.current = null;
+        if (videoRef.current) {
+          videoRef.current.srcObject = null;
+        }
+        if (canvasRef.current) {
+          const ctx = canvasRef.current.getContext('2d');
+          ctx?.clearRect(0, 0, canvasRef.current.width, canvasRef.current.height);
+        }
+
+        const { stream, activeDeviceId } = await openAttendanceCameraStream(nextDeviceId);
+        if (!runningRef.current || completedRef.current || seq !== switchSeqRef.current) {
+          stopMediaStream(stream);
+          return;
+        }
+        streamRef.current = stream;
+        if (videoRef.current) {
+          videoRef.current.srcObject = stream;
+          await videoRef.current.play();
+        }
+        const list = await listVideoInputDevices();
+        if (!runningRef.current || seq !== switchSeqRef.current) return;
+        setCameras(list);
+        const resolvedId =
+          activeDeviceId && (list.length === 0 || list.some((d) => d.deviceId === activeDeviceId))
+            ? activeDeviceId
+            : list[0]?.deviceId || '';
+        saveCameraId(resolvedId);
+        setSelectedCameraId(resolvedId);
+      } catch (err) {
+        if (!runningRef.current || seq !== switchSeqRef.current) return;
+        const msg = err instanceof Error ? err.message : '';
+        setHintText(
+          isVi
+            ? `Không thể chuyển sang camera đã chọn (${msg || 'lỗi thiết bị'}).`
+            : `Could not switch to selected camera (${msg || 'device error'}).`
+        );
+      } finally {
+        if (seq === switchSeqRef.current) {
+          switchingRef.current = false;
+          setSwitchingCamera(false);
+        }
+      }
+    },
+    [isVi]
+  );
+
+  const switchCameraRef = useRef(switchCamera);
+  useEffect(() => {
+    switchCameraRef.current = switchCamera;
+  }, [switchCamera]);
 
   useEffect(() => {
     if (!open) return undefined;
@@ -93,16 +169,28 @@ export const FaceScannerModal: React.FC<FaceScannerModalProps> = ({
 
     const stopAll = () => {
       runningRef.current = false;
+      switchingRef.current = false;
       if (timerId) window.clearTimeout(timerId);
       if (finishTimerId) window.clearTimeout(finishTimerId);
-      if (streamRef.current) {
-        streamRef.current.getTracks().forEach((t) => t.stop());
-        streamRef.current = null;
-      }
+      stopMediaStream(streamRef.current);
+      streamRef.current = null;
       if (videoRef.current) {
         videoRef.current.srcObject = null;
       }
     };
+
+    const handleDeviceChange = async () => {
+      if (!runningRef.current) return;
+      const list = await listVideoInputDevices();
+      if (!runningRef.current) return;
+      setCameras(list);
+      const currentId = selectedCameraIdRef.current;
+      if (currentId && list.length > 0 && !list.some((d) => d.deviceId === currentId)) {
+        void switchCameraRef.current('');
+      }
+    };
+
+    navigator.mediaDevices?.addEventListener?.('devicechange', handleDeviceChange);
 
     const start = async () => {
       if (mode === 'verify' && (!referenceDescriptor || referenceDescriptor.length !== 128)) {
@@ -129,18 +217,25 @@ export const FaceScannerModal: React.FC<FaceScannerModalProps> = ({
         if (!runningRef.current) return;
 
         setHintText(isVi ? 'Đang mở camera...' : 'Opening camera...');
-        const stream = await navigator.mediaDevices.getUserMedia({
-          video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 } },
-          audio: false,
-        });
+        const { stream, activeDeviceId } = await openAttendanceCameraStream(getSavedCameraId());
         if (!runningRef.current) {
-          stream.getTracks().forEach((t) => t.stop());
+          stopMediaStream(stream);
           return;
         }
         streamRef.current = stream;
         if (videoRef.current) {
           videoRef.current.srcObject = stream;
           await videoRef.current.play();
+        }
+        const list = await listVideoInputDevices();
+        if (runningRef.current) {
+          setCameras(list);
+          const resolvedId =
+            activeDeviceId && (list.length === 0 || list.some((d) => d.deviceId === activeDeviceId))
+              ? activeDeviceId
+              : list[0]?.deviceId || '';
+          saveCameraId(resolvedId);
+          setSelectedCameraId(resolvedId);
         }
         setStatus('ready');
         setHintText(
@@ -153,7 +248,7 @@ export const FaceScannerModal: React.FC<FaceScannerModalProps> = ({
           if (!runningRef.current || completedRef.current) return;
           const video = videoRef.current;
           const canvas = canvasRef.current;
-          if (video && video.readyState >= 2) {
+          if (!switchingRef.current && video && video.readyState >= 2) {
             try {
               const frame = await analyzeVideoFrame(video, tracker);
               if (!runningRef.current) return;
@@ -290,6 +385,7 @@ export const FaceScannerModal: React.FC<FaceScannerModalProps> = ({
     void start();
 
     return () => {
+      navigator.mediaDevices?.removeEventListener?.('devicechange', handleDeviceChange);
       stopAll();
     };
   }, [open, mode, isVi, referenceDescriptor, threshold]);
@@ -373,6 +469,46 @@ export const FaceScannerModal: React.FC<FaceScannerModalProps> = ({
           </div>
         ) : (
           <div className="space-y-4">
+            {/* Camera Device Selector Bar */}
+            {cameras.length > 0 && (
+              <div
+                className="flex flex-wrap items-center justify-between gap-2 rounded-xl border px-3 py-2 text-xs"
+                style={{ background: 'var(--bg-sunken)', borderColor: 'var(--line)' }}
+              >
+                <label
+                  htmlFor="face-modal-camera-select"
+                  className="font-mono text-[11px] uppercase tracking-wider shrink-0 flex items-center gap-1.5"
+                  style={{ color: 'var(--fg-muted)' }}
+                >
+                  <span>📷</span>
+                  <span>{isVi ? 'Chọn Camera' : 'Camera'}</span>
+                </label>
+                <select
+                  id="face-modal-camera-select"
+                  value={selectedCameraId}
+                  disabled={switchingCamera || status === 'loading'}
+                  onChange={(e) => void switchCamera(e.target.value)}
+                  className="flex-1 min-w-[160px] max-w-full rounded-lg border px-2.5 py-1.5 text-xs outline-none cursor-pointer disabled:opacity-50"
+                  style={{
+                    background: 'var(--bg-raised)',
+                    borderColor: 'var(--line-strong)',
+                    color: 'var(--fg)',
+                  }}
+                >
+                  {cameras.map((cam) => (
+                    <option key={cam.deviceId} value={cam.deviceId}>
+                      {cam.label}
+                    </option>
+                  ))}
+                </select>
+                {switchingCamera && (
+                  <span className="text-[11px] font-mono shrink-0" style={{ color: 'var(--accent)' }}>
+                    {isVi ? 'Đang đổi...' : 'Switching...'}
+                  </span>
+                )}
+              </div>
+            )}
+
             <div
               className="relative w-full aspect-[4/3] rounded-xl overflow-hidden border"
               style={{ borderColor: 'var(--line-strong)', background: '#010b1f' }}

@@ -8,7 +8,6 @@ import {
   type AttendanceBootstrapResponse,
   type AttendanceDepartment,
   type AttendanceWorkMode,
-  type OfficialFtcMemberOption,
   type RecognizedIdentityResult,
 } from '../types/attendance';
 import { FaceScannerModal, type FaceScanResult } from '../features/attendance/FaceScannerModal';
@@ -59,7 +58,6 @@ export const AttendancePage: React.FC = () => {
   const [memberRole, setMemberRole] = useState('');
   const [personalPin, setPersonalPin] = useState('');
   const [profileSaving, setProfileSaving] = useState(false);
-  const [rosterPickerOpen, setRosterPickerOpen] = useState(false);
 
   // Passkey list & Lucian #232 sheet state
   const [passkeys, setPasskeys] = useState<Array<{ id: string; deviceName: string; createdAt: string }>>([]);
@@ -207,32 +205,10 @@ export const AttendancePage: React.FC = () => {
   }, [dept, subteam]);
 
   const isAdmin = Boolean(data?.isAdmin || user?.role === 'admin' || user?.isOwner);
+  const isAllowedMember = Boolean(data?.isAllowedMember || isAdmin);
   const me = data?.me || null;
   const isOfficialEmailLocked = Boolean(me?.suggestedProfile);
   const activeRecord = data?.activeRecord || null;
-  const officialRoster = useMemo(() => data?.officialRoster || [], [data?.officialRoster]);
-  const nonTechOfficial = useMemo(
-    () => officialRoster.filter((m) => m.department === 'non-tech'),
-    [officialRoster]
-  );
-  const techOfficial = useMemo(
-    () => officialRoster.filter((m) => m.department === 'tech'),
-    [officialRoster]
-  );
-
-  const handlePickOfficialMember = (member: OfficialFtcMemberOption) => {
-    if (isOfficialEmailLocked) return;
-    setDisplayNameInput(member.fullName);
-    setClassNameInput(member.className);
-    setStudentCodeInput(member.studentCode);
-    setDept(member.department);
-    setRosterPickerOpen(false);
-    pushToast({
-      title: isVi ? `Đã định danh: ${member.fullName}` : `Identified as: ${member.fullName}`,
-      message: `${member.className} · ${member.studentCode} · ${getDepartmentLabel(member.department, isVi)}`,
-      type: 'info',
-    });
-  };
 
   const availableSessions = useMemo(() => {
     const list = data?.sessions || [];
@@ -247,19 +223,7 @@ export const AttendancePage: React.FC = () => {
 
   const handleSaveProfile = async (e: React.FormEvent) => {
     e.preventDefault();
-    const cleanName = displayNameInput.trim();
-    if (cleanName.length < 2) {
-      pushToast({
-        title: isVi
-          ? 'Vui lòng chọn đúng tên của bạn trong danh sách thành viên FTC'
-          : 'Please select yourself from the Official FTC Members list',
-        type: 'warning',
-      });
-      if (!isOfficialEmailLocked) {
-        setRosterPickerOpen(true);
-      }
-      return;
-    }
+    const cleanName = displayNameInput.trim() || me?.displayName || '';
     setProfileSaving(true);
     try {
       const res = await apiClient.updateAttendanceProfile({
@@ -605,14 +569,16 @@ export const AttendancePage: React.FC = () => {
             </div>
           </div>
 
-          <button
-            type="button"
-            onClick={() => setTab('biometrics')}
-            className="px-4 py-3 rounded-2xl text-xs font-bold border-0 cursor-pointer transition hover:brightness-110"
-            style={{ background: 'var(--accent-fill)', color: 'var(--on-accent)' }}
-          >
-            ⚙️ {isVi ? 'Setup Khuôn mặt & Passkey' : 'Setup Face & Passkey'}
-          </button>
+          {(!data?.authenticated || isAllowedMember) && (
+            <button
+              type="button"
+              onClick={() => setTab('biometrics')}
+              className="px-4 py-3 rounded-2xl text-xs font-bold border-0 cursor-pointer transition hover:brightness-110"
+              style={{ background: 'var(--accent-fill)', color: 'var(--on-accent)' }}
+            >
+              ⚙️ {isVi ? 'Setup Khuôn mặt & Passkey' : 'Setup Face & Passkey'}
+            </button>
+          )}
 
           <button
             type="button"
@@ -625,8 +591,8 @@ export const AttendancePage: React.FC = () => {
         </div>
       </section>
 
-      {/* Setup Readiness Strip (when logged in) */}
-      {me && (
+      {/* Setup Readiness Strip (when logged in & allowed) */}
+      {me && isAllowedMember && (
         <div
           className="rounded-2xl border p-3.5 flex flex-wrap items-center justify-between gap-3"
           style={{ background: 'var(--bg-raised)', borderColor: 'var(--line)' }}
@@ -769,6 +735,50 @@ export const AttendancePage: React.FC = () => {
 
       {/* TAB 1: CHECK-IN / CHECK-OUT */}
       {tab === 'checkin' && (
+        data?.authenticated && !isAllowedMember ? (
+          <div
+            className="rounded-2xl border p-8 text-center space-y-4 max-w-xl mx-auto"
+            style={{ background: 'var(--bg-raised)', borderColor: 'var(--amber)' }}
+          >
+            <div
+              className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-mono uppercase tracking-wider border"
+              style={{ background: 'rgba(240,207,133,0.14)', borderColor: 'var(--amber)', color: 'var(--amber)' }}
+            >
+              🔒 {isVi ? 'CHƯA ĐƯỢC CẤP QUYỀN CHẤM CÔNG' : 'ATTENDANCE ACCESS REQUIRED'}
+            </div>
+            <h2 className="text-lg font-bold" style={{ color: 'var(--fg)' }}>
+              {isVi
+                ? 'Tài khoản của bạn chưa có trong danh sách chấm công'
+                : 'Your account is not in the attendance roster yet'}
+            </h2>
+            <p className="text-sm leading-relaxed" style={{ color: 'var(--fg-muted)' }}>
+              {isVi
+                ? 'Tài khoản của bạn chưa được Admin thêm vào danh sách chấm công F3DN. Vui lòng liên hệ Leader/Admin để được thêm vào danh sách.'
+                : 'Your account has not been added to the F3DN attendance roster by an Admin. Please contact a Leader/Admin to be added to the list.'}
+            </p>
+            {me && (
+              <div
+                className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl border text-xs font-mono"
+                style={{ background: 'var(--bg-sunken)', borderColor: 'var(--line)', color: 'var(--fg-muted)' }}
+              >
+                <span>{me.displayName}</span>
+                <span style={{ color: 'var(--fg-faint)' }}>·</span>
+                <span>@{me.username}</span>
+              </div>
+            )}
+            <div className="pt-1">
+              <button
+                type="button"
+                disabled={loading}
+                onClick={() => void loadBootstrap()}
+                className="px-5 py-2.5 rounded-full text-xs font-semibold border cursor-pointer transition hover:brightness-110 disabled:opacity-50"
+                style={{ background: 'var(--bg-sunken)', borderColor: 'var(--line-strong)', color: 'var(--fg)' }}
+              >
+                ↻ {loading ? (isVi ? 'Đang kiểm tra...' : 'Checking...') : isVi ? 'Kiểm tra lại quyền' : 'Re-check access'}
+              </button>
+            </div>
+          </div>
+        ) : (
         <div className="grid grid-cols-1 lg:grid-cols-[1.35fr_1fr] gap-6 items-start">
           {/* Left Column: Auth / Dual Biometric / Check-in Form */}
           <div className="space-y-5">
@@ -869,93 +879,6 @@ export const AttendancePage: React.FC = () => {
                           <span className="font-mono">{me.suggestedProfile.className} · {me.suggestedProfile.studentCode}</span> ·{' '}
                           <span>{getDepartmentLabel(me.suggestedProfile.department, isVi)}</span>
                         </div>
-                      </div>
-                    )}
-
-                    {!isOfficialEmailLocked && officialRoster.length > 0 && (
-                      <div className="space-y-2">
-                        <button
-                          type="button"
-                          onClick={() => setRosterPickerOpen((prev) => !prev)}
-                          className="w-full py-2 px-3.5 rounded-xl border text-xs font-semibold flex items-center justify-between cursor-pointer"
-                          style={{
-                            background: 'var(--bg-sunken)',
-                            borderColor: 'var(--accent)',
-                            color: 'var(--accent)',
-                          }}
-                        >
-                          <span>
-                            📋 {isVi ? `Chọn đúng bạn trong danh sách ${officialRoster.length} thành viên FTC` : `Select yourself from ${officialRoster.length} Official FTC Members`}
-                          </span>
-                          <span className="font-mono">{rosterPickerOpen ? '▲' : '▼'}</span>
-                        </button>
-                        {rosterPickerOpen && (
-                          <div
-                            data-lenis-prevent
-                            data-lenis-prevent-wheel
-                            data-lenis-prevent-touch
-                            onWheel={(e) => e.stopPropagation()}
-                            className="rounded-xl border p-3 space-y-3 max-h-64 overflow-y-auto overscroll-contain touch-pan-y"
-                            style={{ background: 'var(--bg-sunken)', borderColor: 'var(--line-strong)' }}
-                          >
-                            <div className="space-y-1.5">
-                              <div className="text-[10px] font-mono uppercase tracking-wider font-bold" style={{ color: 'var(--amber)' }}>
-                                🎨 {isVi ? `Ban Non-Tech (${nonTechOfficial.length})` : `Non-Tech (${nonTechOfficial.length})`}
-                              </div>
-                              <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
-                                {nonTechOfficial.map((m) => {
-                                  const selected = studentCodeInput.trim().toUpperCase() === m.studentCode;
-                                  return (
-                                    <button
-                                      key={m.studentCode}
-                                      type="button"
-                                      onClick={() => handlePickOfficialMember(m)}
-                                      className="rounded-lg border px-2.5 py-2 text-left text-xs cursor-pointer transition hover:brightness-110"
-                                      style={{
-                                        background: selected ? 'var(--accent-soft)' : 'var(--bg-raised)',
-                                        borderColor: selected ? 'var(--accent)' : 'var(--line)',
-                                        color: 'var(--fg)',
-                                      }}
-                                    >
-                                      <div className="font-semibold truncate">{m.fullName}</div>
-                                      <div className="text-[10px] font-mono" style={{ color: 'var(--fg-muted)' }}>
-                                        {m.className} · {m.studentCode} · Non-Tech
-                                      </div>
-                                    </button>
-                                  );
-                                })}
-                              </div>
-                            </div>
-                            <div className="space-y-1.5">
-                              <div className="text-[10px] font-mono uppercase tracking-wider font-bold" style={{ color: 'var(--accent)' }}>
-                                ⚙️ {isVi ? `Ban Tech (${techOfficial.length})` : `Tech (${techOfficial.length})`}
-                              </div>
-                              <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
-                                {techOfficial.map((m) => {
-                                  const selected = studentCodeInput.trim().toUpperCase() === m.studentCode;
-                                  return (
-                                    <button
-                                      key={m.studentCode}
-                                      type="button"
-                                      onClick={() => handlePickOfficialMember(m)}
-                                      className="rounded-lg border px-2.5 py-2 text-left text-xs cursor-pointer transition hover:brightness-110"
-                                      style={{
-                                        background: selected ? 'var(--accent-soft)' : 'var(--bg-raised)',
-                                        borderColor: selected ? 'var(--accent)' : 'var(--line)',
-                                        color: 'var(--fg)',
-                                      }}
-                                    >
-                                      <div className="font-semibold truncate">{m.fullName}</div>
-                                      <div className="text-[10px] font-mono" style={{ color: 'var(--fg-muted)' }}>
-                                        {m.className} · {m.studentCode} · Tech
-                                      </div>
-                                    </button>
-                                  );
-                                })}
-                              </div>
-                            </div>
-                          </div>
-                        )}
                       </div>
                     )}
 
@@ -1466,6 +1389,7 @@ export const AttendancePage: React.FC = () => {
             )}
           </div>
         </div>
+        )
       )}
 
       {/* TAB 2: UNIFIED IDENTITY, FACE & PASSKEY SETUP HUB */}
@@ -1505,6 +1429,38 @@ export const AttendancePage: React.FC = () => {
                 {isVi ? 'Đăng nhập / Đăng ký' : 'Sign In / Sign Up'}
               </button>
             </div>
+          </div>
+        ) : !isAllowedMember ? (
+          <div
+            className="rounded-2xl border p-8 text-center space-y-4 max-w-xl mx-auto"
+            style={{ background: 'var(--bg-raised)', borderColor: 'var(--amber)' }}
+          >
+            <div
+              className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-mono uppercase tracking-wider border"
+              style={{ background: 'rgba(240,207,133,0.14)', borderColor: 'var(--amber)', color: 'var(--amber)' }}
+            >
+              🔒 {isVi ? 'CHƯA ĐƯỢC CẤP QUYỀN CHẤM CÔNG' : 'ATTENDANCE ACCESS REQUIRED'}
+            </div>
+            <h2 className="text-lg font-bold" style={{ color: 'var(--fg)' }}>
+              {isVi
+                ? 'Tài khoản của bạn chưa có trong danh sách chấm công'
+                : 'Your account is not in the attendance roster yet'}
+            </h2>
+            <p className="text-sm leading-relaxed" style={{ color: 'var(--fg-muted)' }}>
+              {isVi
+                ? 'Tài khoản của bạn chưa được Admin thêm vào danh sách chấm công F3DN. Vui lòng liên hệ Leader/Admin để được thêm vào danh sách.'
+                : 'Your account has not been added to the F3DN attendance roster by an Admin. Please contact a Leader/Admin to be added to the list.'}
+            </p>
+            {me && (
+              <div
+                className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl border text-xs font-mono"
+                style={{ background: 'var(--bg-sunken)', borderColor: 'var(--line)', color: 'var(--fg-muted)' }}
+              >
+                <span>{me.displayName}</span>
+                <span style={{ color: 'var(--fg-faint)' }}>·</span>
+                <span>@{me.username}</span>
+              </div>
+            )}
           </div>
         ) : (
           <div className="space-y-6">
@@ -1605,96 +1561,6 @@ export const AttendancePage: React.FC = () => {
                       </span>{' '}
                       · <span>{getDepartmentLabel(me.suggestedProfile.department, isVi)}</span>
                     </div>
-                  </div>
-                )}
-
-                {/* Quick selector from 14 official FTC members (ONLY when email did not auto-match) */}
-                {!isOfficialEmailLocked && officialRoster.length > 0 && (
-                  <div className="space-y-2">
-                    <button
-                      type="button"
-                      onClick={() => setRosterPickerOpen((prev) => !prev)}
-                      className="w-full py-2.5 px-3.5 rounded-xl border text-xs font-semibold flex items-center justify-between cursor-pointer transition hover:brightness-110"
-                      style={{
-                        background: 'var(--bg-sunken)',
-                        borderColor: 'var(--accent)',
-                        color: 'var(--accent)',
-                      }}
-                    >
-                      <span>
-                        📋 {isVi
-                          ? `Chọn đúng bạn trong danh sách ${officialRoster.length} thành viên FTC để định danh`
-                          : `Select yourself from ${officialRoster.length} Official FTC Members`}
-                      </span>
-                      <span className="font-mono">{rosterPickerOpen ? '▲' : '▼'}</span>
-                    </button>
-                    {rosterPickerOpen && (
-                      <div
-                        data-lenis-prevent
-                        data-lenis-prevent-wheel
-                        data-lenis-prevent-touch
-                        onWheel={(e) => e.stopPropagation()}
-                        className="rounded-xl border p-3 space-y-3 max-h-72 overflow-y-auto overscroll-contain touch-pan-y"
-                        style={{ background: 'var(--bg-sunken)', borderColor: 'var(--line-strong)' }}
-                      >
-                        <div className="space-y-1.5">
-                          <div className="text-[10px] font-mono uppercase tracking-wider font-bold" style={{ color: 'var(--amber)' }}>
-                            🎨 {isVi ? `Ban Non-Tech (${nonTechOfficial.length} thành viên)` : `Non-Tech (${nonTechOfficial.length})`}
-                          </div>
-                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
-                            {nonTechOfficial.map((m) => {
-                              const selected = studentCodeInput.trim().toUpperCase() === m.studentCode;
-                              return (
-                                <button
-                                  key={m.studentCode}
-                                  type="button"
-                                  onClick={() => handlePickOfficialMember(m)}
-                                  className="rounded-lg border px-2.5 py-2 text-left text-xs cursor-pointer transition hover:brightness-110"
-                                  style={{
-                                    background: selected ? 'var(--accent-soft)' : 'var(--bg-raised)',
-                                    borderColor: selected ? 'var(--accent)' : 'var(--line)',
-                                    color: 'var(--fg)',
-                                  }}
-                                >
-                                  <div className="font-semibold truncate">{m.fullName}</div>
-                                  <div className="text-[10px] font-mono" style={{ color: 'var(--fg-muted)' }}>
-                                    {m.className} · {m.studentCode} · Non-Tech
-                                  </div>
-                                </button>
-                              );
-                            })}
-                          </div>
-                        </div>
-                        <div className="space-y-1.5">
-                          <div className="text-[10px] font-mono uppercase tracking-wider font-bold" style={{ color: 'var(--accent)' }}>
-                            ⚙️ {isVi ? `Ban Tech (${techOfficial.length} thành viên)` : `Tech (${techOfficial.length})`}
-                          </div>
-                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
-                            {techOfficial.map((m) => {
-                              const selected = studentCodeInput.trim().toUpperCase() === m.studentCode;
-                              return (
-                                <button
-                                  key={m.studentCode}
-                                  type="button"
-                                  onClick={() => handlePickOfficialMember(m)}
-                                  className="rounded-lg border px-2.5 py-2 text-left text-xs cursor-pointer transition hover:brightness-110"
-                                  style={{
-                                    background: selected ? 'var(--accent-soft)' : 'var(--bg-raised)',
-                                    borderColor: selected ? 'var(--accent)' : 'var(--line)',
-                                    color: 'var(--fg)',
-                                  }}
-                                >
-                                  <div className="font-semibold truncate">{m.fullName}</div>
-                                  <div className="text-[10px] font-mono" style={{ color: 'var(--fg-muted)' }}>
-                                    {m.className} · {m.studentCode} · Tech
-                                  </div>
-                                </button>
-                              );
-                            })}
-                          </div>
-                        </div>
-                      </div>
-                    )}
                   </div>
                 )}
 

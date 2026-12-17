@@ -14,6 +14,7 @@ import type { GamesProgressState } from '../features/games/ftcDeckData';
 import type { AiChatMessage } from '../features/ai/types';
 import type {
   AttendanceAdminOverviewResponse,
+  AttendanceAllowedMemberItem,
   AttendanceBootstrapResponse,
   AttendanceDepartment,
   AttendancePublicProfile,
@@ -706,6 +707,39 @@ export const apiClient = {
     }>('/api/attendance/admin/config', {
       method: 'PATCH',
       body: JSON.stringify(payload),
+    }),
+  adminAddAttendanceMember: (payload: {
+    email: string;
+    displayName: string;
+    className?: string;
+    studentCode?: string;
+    department: AttendanceDepartment;
+  }) =>
+    requestJson<{ ok: boolean; member: AttendanceAllowedMemberItem }>('/api/attendance/admin/members', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  adminUpdateAttendanceMember: (
+    id: string,
+    payload: {
+      email?: string;
+      displayName?: string;
+      className?: string;
+      studentCode?: string;
+      department?: AttendanceDepartment;
+      enabled?: boolean;
+    }
+  ) =>
+    requestJson<{ ok: boolean; member: AttendanceAllowedMemberItem }>(
+      `/api/attendance/admin/members/${encodeURIComponent(id)}`,
+      {
+        method: 'PATCH',
+        body: JSON.stringify(payload),
+      }
+    ),
+  adminDeleteAttendanceMember: (id: string) =>
+    requestJson<{ ok: boolean }>(`/api/attendance/admin/members/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
     }),
 };
 

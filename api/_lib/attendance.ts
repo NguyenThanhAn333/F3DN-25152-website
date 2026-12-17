@@ -1515,6 +1515,251 @@ export async function handleAttendanceRoutes(
   }
 
   // ---------------------------------------------------------------------------
+  // 7a. POST /api/attendance/makeup (Past/Today Makeup Shift — NEVER Future)
+  // ---------------------------------------------------------------------------
+  if (path === '/api/attendance/makeup' && method === 'POST') {
+    const rl = checkRateLimit(`att_makeup:${ip}`, 30, 10 * 60 * 1000);
+    if (!rl.allowed) {
+      sendJson(res, 429, { error: 'Thao tác quá nhanh. Vui lòng thử lại sau giây lát.' });
+      return true;
+    }
+    const body = await parseJsonOrReply(req, res);
+    if (!body) return true;
+
+    const workMode = sanitizeWorkMode(body.workMode);
+    const goal = sanitizeString(body.goal, 400);
+    const worklog = sanitizeString(body.worklog, 1000);
+    const sessionId = sanitizeString(body.sessionId, 64) || undefined;
+    const biometricToken = typeof body.biometricToken === 'string' ? body.biometricToken : undefined;
+    const incomingDescriptor = body.faceDescriptor ? sanitizeDescriptor(body.faceDescriptor) : null;
+    const livenessPassed = Boolean(body.livenessPassed);
+
+    if (goal.length < 3) {
+      sendJson(res, 400, { error: 'Vui lòng nhập mục tiêu công việc (ít nhất 3 ký tự).' });
+      return true;
+    }
+    if (worklog.length < 3) {
+      sendJson(res, 400, { error: 'Vui lòng nhập kết quả công việc (Worklog) đã hoàn thành (ít nhất 3 ký tự).' });
+      return true;
+    }
+
+    const checkInMs = typeof body.checkInAt === 'string' ? Date.parse(body.checkInAt) : NaN;
+    const checkOutMs = typeof body.checkOutAt === 'string' ? Date.parse(body.checkOutAt) : NaN;
+    if (!Number.isFinite(checkInMs) || !Number.isFinite(checkOutMs)) {
+      sendJson(res, 400, { error: 'Thời gian bắt đầu hoặc kết thúc chấm bù không hợp lệ.' });
+      return true;
+    }
+
+    const nowMs = Date.now();
+    const FUTURE_TOLERANCE_MS = 2 * 60 * 1000; // 2 minutes clock skew tolerance
+    if (checkInMs > nowMs + FUTURE_TOLERANCE_MS || checkOutMs > nowMs + FUTURE_TOLERANCE_MS) {
+      sendJson(res, 400, {
+        error: 'Không thể chấm công trước ngày (tương lai). Chỉ hỗ trợ chấm bù cho hôm nay hoặc ngày đã qua.',
+      });
+      return true;
+    }
+
+    if (checkOutMs <= checkInMs) {
+      sendJson(res, 400, { error: 'Giờ kết thúc phải lớn hơn giờ bắt đầu.' });
+      return true;
+    }
+
+    const diffMs = checkOutMs - checkInMs;
+    const MIN_DURATION_MS = 5 * 60 * 1000; // 5 minutes
+    const MAX_DURATION_MS = 16 * 60 * 60 * 1000; // 16 hours
+    if (diffMs < MIN_DURATION_MS || diffMs > MAX_DURATION_MS) {
+      sendJson(res, 400, { error: 'Thời lượng chấm bù phải từ 5 phút đến 16 giờ.' });
+      return true;
+    }
+
+    const MAX_MAKEUP_AGE_MS = 90 * 24 * 60 * 60 * 1000; // 90 days
+    if (nowMs - checkInMs > MAX_MAKEUP_AGE_MS) {
+      sendJson(res, 400, { error: 'Chỉ hỗ trợ chấm bù trong vòng 90 ngày gần nhất.' });
+      return true;
+    }
+
+    const durationMinutes = Math.max(5, Math.round(diffMs / 60000));
+
+    const outcome = await mutateDb<{
+      record?: AttendanceRecord;
+      status?: number;
+      error?: string;
+      code?: string;
+      missing?: AttendanceSetupMissingItem[];
+      setupStatus?: AttendanceSetupStatus;
+    }>((db) => {
+      const att = getAttendanceState(db);
+      const user = resolveCurrentUser(db);
+      if (!user) {
+        return { status: 401, error: 'Vui lòng đăng nhập để chấm công bù.' };
+      }
+
+      if (!isUserAllowedForAttendance(user, att, helpers)) {
+        return { status: 403, error: NOT_ALLOWED_ERROR };
+      }
+
+      const setupStatus = computeAttendanceSetupStatus(user, att);
+      if (!setupStatus.isComplete) {
+        return {
+          status: 403,
+          code: 'SETUP_REQUIRED',
+          error: formatSetupMissingError(setupStatus),
+          missing: setupStatus.missing,
+          setupStatus,
+        };
+      }
+
+      const profile = att.profilesByUserId[user.id];
+      const matchedAllowed = findAllowedMemberByEmail(att, user.email);
+      const department: AttendanceDepartment =
+        matchedAllowed?.department || sanitizeDepartment(body.department) || profile?.department || 'tech';
+      const subteam = body.subteam
+        ? sanitizeSubteam(department, body.subteam)
+        : profile?.subteam || VALID_SUBTEAMS[department][0];
+
+      const authMethods: AttendanceAuthMethod[] = [];
+      let faceDistance: number | undefined;
+
+      // Verify Passkey biometricToken if supplied
+      if (biometricToken) {
+        const bio = verifyBiometricToken(biometricToken);
+        if (bio && bio.userId === user.id) {
+          authMethods.push('passkey');
+        }
+      }
+
+      // Verify Face descriptor 1:1 + Liveness on server if supplied
+      const enrolledDescriptor = profile?.faceDescriptor;
+      const enrolledStatus = profile?.faceStatus || 'none';
+      if (incomingDescriptor && enrolledDescriptor && enrolledDescriptor.length === 128) {
+        if (!livenessPassed) {
+          return {
+            status: 400,
+            error: 'Cần vượt qua kiểm tra người thật (chớp mắt / quay đầu nhẹ) khi xác thực khuôn mặt.',
+          };
+        }
+        if (enrolledStatus === 'rejected') {
+          return {
+            status: 403,
+            error: 'Mẫu khuôn mặt của bạn đã bị Admin từ chối. Vui lòng đăng ký lại mẫu khuôn mặt mới.',
+          };
+        }
+        if (att.config.requireFaceApproval && enrolledStatus !== 'approved') {
+          return {
+            status: 403,
+            error: 'Mẫu khuôn mặt của bạn đang chờ Admin duyệt. Vui lòng dùng Passkey hoặc liên hệ Admin.',
+          };
+        }
+        const dist = euclideanDistance(incomingDescriptor, enrolledDescriptor);
+        faceDistance = Number(dist.toFixed(4));
+        if (dist > att.config.faceMatchThreshold) {
+          return {
+            status: 401,
+            error: `Khuôn mặt không khớp với hồ sơ (độ lệch ${faceDistance.toFixed(2)} > ngưỡng ${att.config.faceMatchThreshold}). Vui lòng thử lại ở nơi đủ sáng.`,
+          };
+        }
+        authMethods.push('face');
+      }
+
+      if (authMethods.length === 0) {
+        return {
+          status: 401,
+          error: 'Chấm bù yêu cầu xác thực sinh trắc học (Vân tay / Passkey hoặc Khuôn mặt 1:1 + Liveness).',
+        };
+      }
+
+      // Prevent duplicate / overlapping makeup shifts for the same member (back-to-back shifts remain allowed)
+      const overlappingRecord = att.records.find((r) => {
+        if (r.userId !== user.id) return false;
+        const rStart = Date.parse(r.checkInAt);
+        const rEnd = r.checkOutAt ? Date.parse(r.checkOutAt) : r.status === 'active' ? nowMs : NaN;
+        if (!Number.isFinite(rStart) || !Number.isFinite(rEnd)) return false;
+        return checkInMs < rEnd && checkOutMs > rStart;
+      });
+      if (overlappingRecord) {
+        return {
+          status: 409,
+          error: 'Khoảng thời gian chấm bù bị trùng lặp với một ca làm việc đã ghi nhận trước đó.',
+        };
+      }
+
+      const linkedSession = sessionId
+        ? att.sessions.find((s) => s.id === sessionId && !s.archived)
+        : undefined;
+      if (sessionId && !linkedSession) {
+        return { status: 400, error: 'Buổi chuẩn được chọn không tồn tại hoặc đã bị lưu trữ.' };
+      }
+      if (linkedSession && linkedSession.departmentScope !== 'all' && linkedSession.departmentScope !== department) {
+        return {
+          status: 400,
+          error: `Buổi chuẩn "${linkedSession.title}" chỉ áp dụng cho ban ${linkedSession.departmentScope === 'tech' ? 'Tech' : 'Non-Tech'}.`,
+        };
+      }
+
+      const { punctuality, lateMinutes } = computePunctuality(checkInMs, linkedSession);
+      const nowIso = new Date().toISOString();
+      const resolvedDisplayName = matchedAllowed?.displayName || user.displayName;
+      if (resolvedDisplayName && resolvedDisplayName !== user.displayName) {
+        user.displayName = resolvedDisplayName;
+        user.updatedAt = nowIso;
+      }
+
+      const record: AttendanceRecord = {
+        id: `att_mk_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`,
+        userId: user.id,
+        username: user.username,
+        displayName: resolvedDisplayName,
+        department,
+        subteam,
+        workMode,
+        sessionId: linkedSession?.id,
+        sessionTitle: linkedSession?.title,
+        punctuality,
+        lateMinutes,
+        checkInAt: new Date(checkInMs).toISOString(),
+        checkOutAt: new Date(checkOutMs).toISOString(),
+        durationMinutes,
+        goal,
+        worklog,
+        authMethods,
+        verificationMode: 'byod',
+        faceDistance,
+        livenessPassed: incomingDescriptor ? livenessPassed : undefined,
+        status: 'completed',
+        isMakeup: true,
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      };
+
+      att.records.unshift(record);
+      if (att.records.length > 5000) att.records.length = 5000;
+
+      helpers.pushActivity(
+        db,
+        user.id,
+        'attendance',
+        `@${user.username} Chấm bù (${durationMinutes} phút · ${workMode === 'lab' ? 'Lab' : 'Online'} · ${authMethods.join('+')})`,
+        record.id
+      );
+
+      return { record };
+    });
+
+    if (outcome.error || !outcome.record) {
+      sendJson(res, outcome.status || 400, {
+        error: outcome.error || 'Không thể chấm công bù.',
+        ...(outcome.code ? { code: outcome.code } : {}),
+        ...(outcome.missing ? { missing: outcome.missing } : {}),
+        ...(outcome.setupStatus ? { setupStatus: outcome.setupStatus } : {}),
+      });
+      return true;
+    }
+
+    sendJson(res, 201, { ok: true, record: outcome.record });
+    return true;
+  }
+
+  // ---------------------------------------------------------------------------
   // 7b. POST /api/attendance/kiosk/record-note (Quick Worklog / Goal update from Kiosk)
   // ---------------------------------------------------------------------------
   if (path === '/api/attendance/kiosk/record-note' && method === 'POST') {

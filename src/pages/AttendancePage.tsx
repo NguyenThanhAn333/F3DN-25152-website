@@ -29,6 +29,10 @@ import {
   type SetupStepIndex,
 } from '../features/attendance/AttendanceSetupU063';
 import {
+  AttendanceCalendarU431,
+  formatLocalDateIso,
+} from '../features/attendance/AttendanceCalendarU431';
+import {
   AdminShieldIllust,
   BiometricVaultIllust,
   CheckinScanIllust,
@@ -107,11 +111,23 @@ export const AttendancePage: React.FC = () => {
   const [scannerMode, setScannerMode] = useState<'enroll' | 'verify' | null>(null);
 
   // Check-in / Check-out form
+  const [entryMode, setEntryMode] = useState<'live' | 'makeup'>('live');
   const [workMode, setWorkMode] = useState<AttendanceWorkMode>('lab');
   const [selectedSessionId, setSelectedSessionId] = useState('');
   const [goal, setGoal] = useState('');
   const [worklog, setWorklog] = useState('');
   const [shiftBusy, setShiftBusy] = useState(false);
+
+  // Makeup attendance form (past or today only — never future)
+  const [makeupDate, setMakeupDate] = useState<string>(() => {
+    const d = new Date();
+    d.setDate(d.getDate() - 1);
+    return formatLocalDateIso(d);
+  });
+  const [makeupStartTime, setMakeupStartTime] = useState('14:00');
+  const [makeupEndTime, setMakeupEndTime] = useState('17:00');
+  const [makeupGoal, setMakeupGoal] = useState('');
+  const [makeupWorklog, setMakeupWorklog] = useState('');
 
   // Kiosk unlock state
   const [kioskPinInput, setKioskPinInput] = useState('');
@@ -275,10 +291,18 @@ export const AttendancePage: React.FC = () => {
 
   // Live timer while user has an active shift
   useEffect(() => {
-    if (!data?.activeRecord) return undefined;
-    const id = window.setInterval(() => setNowMs(Date.now()), 1000);
-    return () => window.clearInterval(id);
-  }, [data?.activeRecord]);
+    if (data?.activeRecord) {
+      setNowMs(Date.now());
+      const id = window.setInterval(() => setNowMs(Date.now()), 1000);
+      return () => window.clearInterval(id);
+    }
+    if (entryMode === 'makeup') {
+      setNowMs(Date.now());
+      const id = window.setInterval(() => setNowMs(Date.now()), 15000);
+      return () => window.clearInterval(id);
+    }
+    return undefined;
+  }, [data?.activeRecord, entryMode]);
 
   // Keep subteam valid when switching department
   useEffect(() => {
@@ -620,6 +644,118 @@ export const AttendancePage: React.FC = () => {
     } catch (err) {
       pushToast({
         title: isVi ? 'Check-out thất bại' : 'Check-out failed',
+        message: err instanceof ApiError ? err.message : err instanceof Error ? err.message : undefined,
+        type: 'error',
+      });
+    } finally {
+      setShiftBusy(false);
+    }
+  };
+
+  const makeupPreview = useMemo(() => {
+    const startDate = new Date(`${makeupDate}T${makeupStartTime}:00`);
+    const endDate = new Date(`${makeupDate}T${makeupEndTime}:00`);
+    const startMs = startDate.getTime();
+    const endMs = endDate.getTime();
+    if (!Number.isFinite(startMs) || !Number.isFinite(endMs)) {
+      return {
+        isValid: false,
+        isFuture: false,
+        isInvalidOrder: false,
+        isInvalidDuration: false,
+        durationMinutes: 0,
+        canSubmit: false,
+        checkInIso: '',
+        checkOutIso: '',
+      };
+    }
+    const toleranceMs = 2 * 60 * 1000;
+    const isFuture = startMs > nowMs + toleranceMs || endMs > nowMs + toleranceMs;
+    const isInvalidOrder = endMs <= startMs;
+    const diffMs = endMs - startMs;
+    const durationMinutes = isInvalidOrder ? 0 : Math.round(diffMs / 60000);
+    const isInvalidDuration = !isInvalidOrder && (diffMs < 5 * 60 * 1000 || diffMs > 16 * 60 * 60 * 1000);
+    return {
+      isValid: true,
+      isFuture,
+      isInvalidOrder,
+      isInvalidDuration,
+      durationMinutes,
+      canSubmit: !isFuture && !isInvalidOrder && !isInvalidDuration,
+      checkInIso: startDate.toISOString(),
+      checkOutIso: endDate.toISOString(),
+    };
+  }, [makeupDate, makeupStartTime, makeupEndTime, nowMs]);
+
+  const hasMakeupBiometric = Boolean(biometricToken || (verifiedFace && verifiedFace.livenessPassed));
+
+  const handleMakeupSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!hasMakeupBiometric) {
+      pushToast({
+        title: isVi ? 'Cần xác thực sinh trắc học trước khi chấm bù' : 'Biometric verification required',
+        message: isVi
+          ? 'Vui lòng xác thực Vân tay / Passkey hoặc Quét khuôn mặt 1:1 + Liveness ở khung phía trên.'
+          : 'Please verify with Passkey or 1:1 Face + Liveness above first.',
+        type: 'warning',
+      });
+      return;
+    }
+    if (!makeupPreview.canSubmit) {
+      pushToast({
+        title: makeupPreview.isFuture
+          ? isVi
+            ? 'Không thể chấm công trước ngày (tương lai)'
+            : 'Cannot log future date/time'
+          : makeupPreview.isInvalidOrder
+            ? isVi
+              ? 'Giờ kết thúc phải lớn hơn giờ bắt đầu'
+              : 'End time must be after start time'
+            : isVi
+              ? 'Thời lượng chấm bù phải từ 5 phút đến 16 giờ'
+              : 'Duration must be between 5 minutes and 16 hours',
+        type: 'warning',
+      });
+      return;
+    }
+    if (makeupGoal.trim().length < 3 || makeupWorklog.trim().length < 3) {
+      pushToast({
+        title: isVi ? 'Vui lòng nhập đầy đủ Mục tiêu & Kết quả công việc' : 'Please fill in both Goal and Worklog',
+        type: 'warning',
+      });
+      return;
+    }
+
+    setShiftBusy(true);
+    try {
+      const res = await apiClient.attendanceMakeup({
+        department: dept,
+        subteam,
+        workMode,
+        sessionId: selectedSessionId || undefined,
+        checkInAt: makeupPreview.checkInIso,
+        checkOutAt: makeupPreview.checkOutIso,
+        goal: makeupGoal.trim(),
+        worklog: makeupWorklog.trim(),
+        biometricToken: biometricToken || undefined,
+        faceDescriptor: verifiedFace?.descriptor,
+        livenessPassed: verifiedFace?.livenessPassed,
+      });
+      setMakeupGoal('');
+      setMakeupWorklog('');
+      setBiometricToken(null);
+      setVerifiedFace(null);
+      pushToast({
+        title: isVi ? 'Chấm công bù thành công!' : 'Makeup shift logged!',
+        message: isVi
+          ? `Đã ghi nhận ${formatDuration(res.record.durationMinutes)} cho ngày ${new Date(res.record.checkInAt).toLocaleDateString('vi-VN')}.`
+          : `Logged ${formatDuration(res.record.durationMinutes)} for ${new Date(res.record.checkInAt).toLocaleDateString('en-US')}.`,
+        type: 'success',
+      });
+      await loadBootstrap();
+    } catch (err) {
+      pushToast({
+        title: isVi ? 'Chấm công bù thất bại' : 'Makeup submission failed',
         message: err instanceof ApiError ? err.message : err instanceof Error ? err.message : undefined,
         type: 'error',
       });
@@ -1361,8 +1497,49 @@ export const AttendancePage: React.FC = () => {
                   </div>
                 )}
 
-                {/* Check-in OR Active Shift Check-out Form */}
-                {me && activeRecord ? (
+                {/* Mode Switcher: Live Shift vs Past-Only Makeup */}
+                {me && !mustCompleteSetup && (
+                  <div
+                    className="grid grid-cols-2 gap-2 p-1.5 rounded-2xl border"
+                    style={{ background: 'var(--bg-raised)', borderColor: 'var(--line-strong)' }}
+                    role="tablist"
+                    aria-label={isVi ? 'Chế độ chấm công' : 'Attendance entry mode'}
+                  >
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={entryMode === 'live'}
+                      onClick={() => setEntryMode('live')}
+                      className="py-2.5 px-3 rounded-xl text-xs font-bold border transition cursor-pointer flex items-center justify-center gap-1.5"
+                      style={{
+                        background: entryMode === 'live' ? 'var(--accent-fill)' : 'transparent',
+                        borderColor: entryMode === 'live' ? 'var(--accent)' : 'transparent',
+                        color: entryMode === 'live' ? 'var(--on-accent)' : 'var(--fg-muted)',
+                      }}
+                    >
+                      <span>●</span>
+                      <span>{isVi ? 'Chấm công trực tiếp (Hôm nay)' : 'Live Check-in (Today)'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={entryMode === 'makeup'}
+                      onClick={() => setEntryMode('makeup')}
+                      className="py-2.5 px-3 rounded-xl text-xs font-bold border transition cursor-pointer flex items-center justify-center gap-1.5"
+                      style={{
+                        background: entryMode === 'makeup' ? 'var(--accent-fill)' : 'transparent',
+                        borderColor: entryMode === 'makeup' ? 'var(--accent)' : 'transparent',
+                        color: entryMode === 'makeup' ? 'var(--on-accent)' : 'var(--fg-muted)',
+                      }}
+                    >
+                      <span>📅</span>
+                      <span>{isVi ? 'Chấm bù ngày trước' : 'Makeup Past Shift'}</span>
+                    </button>
+                  </div>
+                )}
+
+                {/* Check-in OR Active Shift Check-out OR Makeup Shift Form */}
+                {me && entryMode === 'live' && activeRecord ? (
                   <form
                     onSubmit={handleCheckOut}
                     className="rounded-2xl border p-5 space-y-4"
@@ -1511,6 +1688,255 @@ export const AttendancePage: React.FC = () => {
                       <span>{isVi ? 'Đi tới khu vực Setup bắt buộc ngay →' : 'Go to Mandatory Setup Now →'}</span>
                     </button>
                   </div>
+                ) : me && entryMode === 'makeup' ? (
+                  <form
+                    onSubmit={handleMakeupSubmit}
+                    className="rounded-2xl border p-5 space-y-4"
+                    style={{ background: 'var(--bg-raised)', borderColor: 'var(--line-strong)' }}
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <h3 className="text-base font-bold">
+                        {isVi ? 'Chấm công bù (Ngày đã qua / Hôm nay)' : 'Makeup Attendance (Past / Today)'}
+                      </h3>
+                      {me.profile && (
+                        <span className="text-xs font-mono" style={{ color: 'var(--accent)' }}>
+                          {getDepartmentLabel(me.profile.department, isVi)} ·{' '}
+                          {getSubteamLabel(me.profile.department, me.profile.subteam, isVi)}
+                        </span>
+                      )}
+                    </div>
+
+                    {/* Strict no-future policy notice */}
+                    <div
+                      className="rounded-xl border px-3.5 py-2.5 text-xs flex items-start gap-2"
+                      style={{
+                        background: 'rgba(240,207,133,0.1)',
+                        borderColor: 'rgba(240,207,133,0.38)',
+                        color: 'var(--amber)',
+                      }}
+                    >
+                      <span className="shrink-0">🔒</span>
+                      <span>
+                        {isVi
+                          ? 'Chỉ hỗ trợ chấm bù cho hôm nay hoặc ngày đã qua — không thể chấm trước ngày tương lai.'
+                          : 'Only today or past dates are allowed — future dates cannot be logged in advance.'}
+                      </span>
+                    </div>
+
+                    {/* Lucian #431 Spring-Sliding Calendar */}
+                    <div className="flex justify-center">
+                      <AttendanceCalendarU431 value={makeupDate} onChange={setMakeupDate} isVi={isVi} />
+                    </div>
+
+                    {/* Time range + Live duration preview */}
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 items-end">
+                      <label className="block space-y-1 text-xs font-semibold">
+                        <span>{isVi ? 'Giờ bắt đầu' : 'Start time'}</span>
+                        <input
+                          type="time"
+                          required
+                          value={makeupStartTime}
+                          onChange={(e) => setMakeupStartTime(e.target.value)}
+                          className="w-full rounded-xl border px-3 py-2 text-sm font-mono"
+                          style={{ background: 'var(--bg-sunken)', borderColor: 'var(--line-strong)', color: 'var(--fg)' }}
+                        />
+                      </label>
+                      <label className="block space-y-1 text-xs font-semibold">
+                        <span>{isVi ? 'Giờ kết thúc' : 'End time'}</span>
+                        <input
+                          type="time"
+                          required
+                          value={makeupEndTime}
+                          onChange={(e) => setMakeupEndTime(e.target.value)}
+                          className="w-full rounded-xl border px-3 py-2 text-sm font-mono"
+                          style={{ background: 'var(--bg-sunken)', borderColor: 'var(--line-strong)', color: 'var(--fg)' }}
+                        />
+                      </label>
+                      <div
+                        className="rounded-xl border px-3 py-2 text-center"
+                        style={{
+                          background: 'var(--bg-sunken)',
+                          borderColor: makeupPreview.canSubmit ? 'var(--green)' : 'var(--danger)',
+                        }}
+                      >
+                        <div className="text-[10px] font-mono uppercase" style={{ color: 'var(--fg-faint)' }}>
+                          {isVi ? 'Thời lượng' : 'Duration'}
+                        </div>
+                        <div
+                          className="text-sm font-mono font-bold"
+                          style={{ color: makeupPreview.canSubmit ? 'var(--green)' : 'var(--danger)' }}
+                        >
+                          {makeupPreview.canSubmit
+                            ? formatDuration(makeupPreview.durationMinutes)
+                            : '--'}
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Client-side time validation feedback */}
+                    {!makeupPreview.canSubmit && (
+                      <div
+                        className="rounded-xl border px-3 py-2 text-xs font-semibold"
+                        style={{
+                          background: 'rgba(242,139,130,0.12)',
+                          borderColor: 'var(--danger)',
+                          color: 'var(--danger)',
+                        }}
+                      >
+                        {!makeupPreview.isValid
+                          ? isVi
+                            ? '⚠ Vui lòng nhập đầy đủ giờ bắt đầu và giờ kết thúc.'
+                            : '⚠ Please enter both start time and end time.'
+                          : makeupPreview.isFuture
+                            ? isVi
+                              ? '⛔ Giờ chọn đang nằm ở tương lai — chỉ hỗ trợ chấm bù tới thời điểm hiện tại.'
+                              : '⛔ Selected time is in the future — only past or current times are allowed.'
+                            : makeupPreview.isInvalidOrder
+                              ? isVi
+                                ? '⚠ Giờ kết thúc phải lớn hơn giờ bắt đầu.'
+                                : '⚠ End time must be later than start time.'
+                              : isVi
+                                ? '⚠ Thời lượng chấm bù phải từ 5 phút đến 16 giờ.'
+                                : '⚠ Makeup shift duration must be between 5 minutes and 16 hours.'}
+                      </div>
+                    )}
+
+                    {/* Lab / Online toggle */}
+                    <div className="grid grid-cols-2 gap-2.5">
+                      {(['lab', 'online'] as const).map((m) => (
+                        <button
+                          key={m}
+                          type="button"
+                          onClick={() => setWorkMode(m)}
+                          className="py-2.5 rounded-xl text-xs font-bold border cursor-pointer"
+                          style={{
+                            background: workMode === m ? 'var(--accent-fill)' : 'var(--bg-sunken)',
+                            borderColor: workMode === m ? 'var(--accent)' : 'var(--line)',
+                            color: workMode === m ? 'var(--on-accent)' : 'var(--fg)',
+                          }}
+                        >
+                          {m === 'lab' ? (isVi ? '🏫 Làm việc Tại Lab' : '🏫 At Lab') : isVi ? '💻 Làm việc Online' : '💻 Online'}
+                        </button>
+                      ))}
+                    </div>
+
+                    {/* Optional Standard Session */}
+                    <label className="block space-y-1.5 text-xs font-semibold">
+                      <span>{isVi ? 'Buổi họp / Buổi Lab chuẩn (hoặc Ca tự do)' : 'Standard Session (or Free Shift)'}</span>
+                      <select
+                        value={selectedSessionId}
+                        onChange={(e) => setSelectedSessionId(e.target.value)}
+                        className="w-full rounded-xl border px-3 py-2.5 text-sm"
+                        style={{ background: 'var(--bg-sunken)', borderColor: 'var(--line-strong)', color: 'var(--fg)' }}
+                      >
+                        <option value="">{isVi ? '— Chấm công ca tự do (linh hoạt) —' : '— Flexible / Free Shift —'}</option>
+                        {availableSessions.map((s) => (
+                          <option key={s.id} value={s.id}>
+                            {s.title} ({new Date(s.startTime).toLocaleDateString('vi-VN')}{' '}
+                            {new Date(s.startTime).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })})
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+
+                    {/* Goal & Worklog */}
+                    <label className="block space-y-1.5 text-xs font-semibold">
+                      <span>{isVi ? 'Mục tiêu công việc trong buổi đó' : 'Goal for that shift'}</span>
+                      <textarea
+                        required
+                        rows={2}
+                        value={makeupGoal}
+                        onChange={(e) => setMakeupGoal(e.target.value)}
+                        placeholder={
+                          isVi
+                            ? 'VD: Lắp ráp khung gầm drivetrain và kiểm tra độ cân bằng...'
+                            : 'e.g. Assemble drivetrain chassis and test balance...'
+                        }
+                        className="w-full rounded-xl border px-3 py-2.5 text-sm outline-none"
+                        style={{ background: 'var(--bg-sunken)', borderColor: 'var(--line-strong)', color: 'var(--fg)' }}
+                      />
+                    </label>
+
+                    <label className="block space-y-1.5 text-xs font-semibold">
+                      <span>{isVi ? 'Kết quả công việc đã hoàn thành (Worklog)' : 'Completed Worklog'}</span>
+                      <textarea
+                        required
+                        rows={3}
+                        value={makeupWorklog}
+                        onChange={(e) => setMakeupWorklog(e.target.value)}
+                        placeholder={
+                          isVi
+                            ? 'VD: Đã hoàn thiện khung chính, test chạy thử 10 phút không lệch trục...'
+                            : 'e.g. Finished main chassis, ran 10-min drive test with zero alignment drift...'
+                        }
+                        className="w-full rounded-xl border px-3 py-2.5 text-sm outline-none"
+                        style={{ background: 'var(--bg-sunken)', borderColor: 'var(--line-strong)', color: 'var(--fg)' }}
+                      />
+                    </label>
+
+                    {/* Biometric Verification Status */}
+                    <div
+                      className="rounded-xl border p-3 text-xs space-y-2"
+                      style={{
+                        background: 'var(--bg-sunken)',
+                        borderColor: hasMakeupBiometric ? 'var(--green)' : 'var(--amber)',
+                      }}
+                    >
+                      <div className="flex items-center justify-between gap-2 font-bold">
+                        <span style={{ color: hasMakeupBiometric ? 'var(--green)' : 'var(--amber)' }}>
+                          {hasMakeupBiometric
+                            ? isVi
+                              ? '✓ Đã xác thực sinh trắc học (sẵn sàng gửi chấm bù)'
+                              : '✓ Biometric verified (ready to submit)'
+                            : isVi
+                              ? '⚠ Bắt buộc xác thực sinh trắc học (Passkey hoặc Khuôn mặt 1:1)'
+                              : '⚠ Biometric verification required (Passkey or 1:1 Face)'}
+                        </span>
+                      </div>
+                      {!hasMakeupBiometric && (
+                        <div className="grid grid-cols-2 gap-2">
+                          <button
+                            type="button"
+                            disabled={passkeyBusy}
+                            onClick={handleVerifyPasskeyStep1}
+                            className="py-2 px-2.5 rounded-lg text-[11px] font-bold border-0 cursor-pointer"
+                            style={{ background: 'var(--accent-fill)', color: 'var(--on-accent)' }}
+                          >
+                            {isVi ? '🔐 Xác thực Passkey' : '🔐 Verify Passkey'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setScannerMode('verify')}
+                            className="py-2 px-2.5 rounded-lg text-[11px] font-bold border cursor-pointer"
+                            style={{ background: 'var(--bg-raised)', borderColor: 'var(--accent)', color: 'var(--fg)' }}
+                          >
+                            {isVi ? '📷 Quét khuôn mặt 1:1' : '📷 Scan Face 1:1'}
+                          </button>
+                        </div>
+                      )}
+                    </div>
+
+                    <button
+                      type="submit"
+                      disabled={
+                        shiftBusy ||
+                        !hasMakeupBiometric ||
+                        !makeupPreview.canSubmit ||
+                        makeupGoal.trim().length < 3 ||
+                        makeupWorklog.trim().length < 3
+                      }
+                      className="w-full py-3 rounded-xl font-bold text-sm border-0 cursor-pointer disabled:opacity-50"
+                      style={{ background: 'var(--accent-fill)', color: 'var(--on-accent)' }}
+                    >
+                      {shiftBusy
+                        ? isVi
+                          ? 'Đang gửi chấm bù...'
+                          : 'Submitting makeup...'
+                        : isVi
+                          ? '✓ Gửi bản ghi chấm công bù'
+                          : '✓ Submit Makeup Shift'}
+                    </button>
+                  </form>
                 ) : me ? (
                   <form
                     onSubmit={handleCheckIn}
@@ -1692,10 +2118,23 @@ export const AttendancePage: React.FC = () => {
                       style={{ background: 'var(--bg-sunken)', borderColor: 'var(--line)' }}
                     >
                       <div className="flex items-center justify-between gap-2">
-                        <span className="font-semibold">
-                          {new Date(r.checkInAt).toLocaleDateString('vi-VN')} ·{' '}
-                          {new Date(r.checkInAt).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })}
-                        </span>
+                        <div className="flex items-center flex-wrap gap-1.5">
+                          <span className="font-semibold">
+                            {new Date(r.checkInAt).toLocaleDateString('vi-VN')} ·{' '}
+                            {new Date(r.checkInAt).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })}
+                          </span>
+                          {r.isMakeup && (
+                            <span
+                              className="px-1.5 py-0.5 rounded-full text-[10px] font-mono font-bold"
+                              style={{
+                                background: 'rgba(240,207,133,0.18)',
+                                color: 'var(--amber)',
+                              }}
+                            >
+                              {isVi ? 'Chấm bù' : 'Makeup'}
+                            </span>
+                          )}
+                        </div>
                         <span className="font-mono font-semibold" style={{ color: 'var(--accent)' }}>
                           {r.status === 'active' ? 'LIVE' : formatDuration(r.durationMinutes)}
                         </span>

@@ -201,6 +201,7 @@ export const AdminAttendancePanel: React.FC<AdminAttendancePanelProps> = ({
       isVi ? 'Mục tiêu' : 'Goal',
       isVi ? 'Kết quả (Worklog)' : 'Worklog',
       isVi ? 'Trạng thái' : 'Status',
+      isVi ? 'Loại chấm công' : 'Entry Type',
     ];
     const rows = filteredRecords.map((r) => [
       r.id,
@@ -219,6 +220,7 @@ export const AdminAttendancePanel: React.FC<AdminAttendancePanelProps> = ({
       r.goal,
       r.worklog || '',
       r.status,
+      r.isMakeup ? (isVi ? 'Chấm bù' : 'Makeup') : isVi ? 'Trực tiếp' : 'Live',
     ]);
     const csv = '\uFEFF' + [headers, ...rows].map((row) => row.map(csvEscape).join(',')).join('\r\n');
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
@@ -743,33 +745,46 @@ export const AdminAttendancePanel: React.FC<AdminAttendancePanelProps> = ({
                         )}
                       </td>
                       <td className="py-3 px-3 whitespace-nowrap">
-                        <span
-                          className="inline-block px-2 py-0.5 rounded-full text-[10px] font-mono font-semibold"
-                          style={{
-                            background:
-                              r.punctuality === 'late'
-                                ? 'rgba(242,139,130,0.16)'
-                                : r.punctuality === 'on-time'
-                                  ? 'rgba(125,211,176,0.16)'
-                                  : 'var(--accent-soft)',
-                            color:
-                              r.punctuality === 'late'
-                                ? 'var(--danger)'
-                                : r.punctuality === 'on-time'
-                                  ? 'var(--green)'
-                                  : 'var(--accent)',
-                          }}
-                        >
-                          {r.punctuality === 'on-time'
-                            ? isVi
-                              ? 'Đúng giờ'
-                              : 'On-time'
-                            : r.punctuality === 'late'
-                              ? `${isVi ? 'Muộn' : 'Late'} ${r.lateMinutes || 0}m`
-                              : isVi
-                                ? 'Ca tự do'
-                                : 'Free'}
-                        </span>
+                        <div className="flex flex-col items-start gap-1">
+                          <span
+                            className="inline-block px-2 py-0.5 rounded-full text-[10px] font-mono font-semibold"
+                            style={{
+                              background:
+                                r.punctuality === 'late'
+                                  ? 'rgba(242,139,130,0.16)'
+                                  : r.punctuality === 'on-time'
+                                    ? 'rgba(125,211,176,0.16)'
+                                    : 'var(--accent-soft)',
+                              color:
+                                r.punctuality === 'late'
+                                  ? 'var(--danger)'
+                                  : r.punctuality === 'on-time'
+                                    ? 'var(--green)'
+                                    : 'var(--accent)',
+                            }}
+                          >
+                            {r.punctuality === 'on-time'
+                              ? isVi
+                                ? 'Đúng giờ'
+                                : 'On-time'
+                              : r.punctuality === 'late'
+                                ? `${isVi ? 'Muộn' : 'Late'} ${r.lateMinutes || 0}m`
+                                : isVi
+                                  ? 'Ca tự do'
+                                  : 'Free'}
+                          </span>
+                          {r.isMakeup && (
+                            <span
+                              className="inline-block px-2 py-0.5 rounded-full text-[10px] font-mono font-bold"
+                              style={{
+                                background: 'rgba(240,207,133,0.18)',
+                                color: 'var(--amber)',
+                              }}
+                            >
+                              {isVi ? 'Chấm bù' : 'Makeup'}
+                            </span>
+                          )}
+                        </div>
                       </td>
                       <td className="py-3 px-3 text-right whitespace-nowrap space-x-1.5">
                         <button

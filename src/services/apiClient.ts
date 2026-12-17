@@ -638,6 +638,23 @@ export const apiClient = {
       headers: kioskToken ? { 'X-Kiosk-Token': kioskToken } : undefined,
       body: JSON.stringify(payload),
     }),
+  attendanceMakeup: (payload: {
+    department?: AttendanceDepartment;
+    subteam?: string;
+    workMode: AttendanceWorkMode;
+    sessionId?: string;
+    checkInAt: string;
+    checkOutAt: string;
+    goal: string;
+    worklog: string;
+    biometricToken?: string;
+    faceDescriptor?: number[];
+    livenessPassed?: boolean;
+  }) =>
+    requestJson<{ ok: boolean; record: AttendanceRecordItem }>('/api/attendance/makeup', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
   unlockAttendanceKiosk: (pin: string) =>
     requestJson<{ ok: boolean; kioskToken: string; faceMatchThreshold: number }>(
       '/api/attendance/kiosk/unlock',

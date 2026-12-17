@@ -215,6 +215,7 @@ export interface AttendanceRecordItem {
   faceDistance?: number;
   livenessPassed?: boolean;
   status: 'active' | 'completed' | 'adjusted';
+  isMakeup?: boolean;
   editHistory?: AttendanceEditEntry[];
   createdAt: string;
   updatedAt: string;

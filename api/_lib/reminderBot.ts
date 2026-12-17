@@ -98,6 +98,26 @@ export interface SheetSyncMeta {
   errorCode?: string;
 }
 
+export interface ZaloGroupMention {
+  uid: string;
+  pos: number;
+  len: number;
+  displayName: string;
+}
+
+export interface GroupReminderPreview {
+  messageText: string;
+  mentions: ZaloGroupMention[];
+  memberCount: number;
+  summary: {
+    membersWithDeadlines: number;
+    totalItems: number;
+    overdue: number;
+    today: number;
+    upcoming: number;
+  };
+}
+
 export interface ReminderPreviewResult {
   dateKey: string;
   daysBefore: number;
@@ -110,6 +130,7 @@ export interface ReminderPreviewResult {
     today: number;
     upcoming: number;
   };
+  groupPreview: GroupReminderPreview;
   digests: MemberReminderDigest[];
 }
 
@@ -450,7 +471,14 @@ function formatDaysLeftVi(daysLeft: number): string {
   return `Còn ${daysLeft} ngày`;
 }
 
-export function buildZaloMessageText(
+function extractPersonalZaloUid(raw?: string): string {
+  const trimmed = (raw || '').trim();
+  if (!trimmed) return '';
+  if (/^group:/i.test(trimmed)) return '';
+  return trimmed;
+}
+
+export function buildMemberReminderMessageText(
   member: MemberReminderDigest['member'],
   items: ReminderDigestItem[],
   summary: MemberReminderDigest['summary'],
@@ -461,9 +489,12 @@ export function buildZaloMessageText(
   const today = items.filter((i) => i.urgency === 'today');
   const upcoming = items.filter((i) => i.urgency === 'upcoming');
 
+  const classSuffix = member.className ? ` (${member.className})` : '';
   const lines: string[] = [
-    `[F3DN #25152] Nhắc deadline ngày ${displayDate}`,
-    `Chào ${member.displayName}${member.className ? ` (${member.className})` : ''},`,
+    `📌 F3DN #25152 · NHẮC DEADLINE`,
+    `📅 Ngày ${displayDate}`,
+    `────────────────────`,
+    `Xin chào ${member.displayName}${classSuffix},`,
     `Bạn có ${summary.total} nhiệm vụ cần chú ý (${summary.overdue} quá hạn · ${summary.today} hôm nay · ${summary.upcoming} sắp đến hạn):`,
   ];
 
@@ -472,9 +503,8 @@ export function buildZaloMessageText(
     lines.push('', header);
     for (const item of list) {
       const tag = item.source === 'team-task' ? '[Team]' : `[Sheet${item.code ? ` ${item.code}` : ''}]`;
-      lines.push(
-        `• ${tag} ${item.title} — Hạn ${item.dueDateDisplay} (${formatDaysLeftVi(item.daysLeft)})`
-      );
+      lines.push(`• ${tag} ${item.title}`);
+      lines.push(`  ↳ Hạn ${item.dueDateDisplay} (${formatDaysLeftVi(item.daysLeft)})`);
     }
   };
 
@@ -484,56 +514,100 @@ export function buildZaloMessageText(
 
   lines.push(
     '',
-    `Cập nhật tiến độ & nộp báo cáo tại:`,
-    `• Quản lý đội: ${siteBase}/#/team`,
-    `• Điểm danh & Deadlines: ${siteBase}/#/attendance`,
-    `— F3DN Deadline Reminder Bot`
+    `────────────────────`,
+    `🔗 Quản lý đội: ${siteBase}/#/team`,
+    `🔗 Điểm danh & Deadlines: ${siteBase}/#/attendance`,
+    `— F3DN #25152 Deadline Bot`
   );
 
   return lines.join('\n');
 }
 
+export const buildZaloMessageText = buildMemberReminderMessageText;
+
 export function buildGroupReminderMessageText(
   digests: MemberReminderDigest[],
-  overallSummary: ReminderPreviewResult['summary'],
-  displayDate: string
-): string {
+  dateKeyOrDisplayDate: string,
+  overallSummary?: ReminderPreviewResult['summary']
+): GroupReminderPreview {
+  const summary: ReminderPreviewResult['summary'] = overallSummary ?? {
+    membersWithDeadlines: digests.length,
+    totalItems: digests.reduce((sum, d) => sum + d.summary.total, 0),
+    overdue: digests.reduce((sum, d) => sum + d.summary.overdue, 0),
+    today: digests.reduce((sum, d) => sum + d.summary.today, 0),
+    upcoming: digests.reduce((sum, d) => sum + d.summary.upcoming, 0),
+  };
+
+  if (digests.length === 0) {
+    return {
+      messageText: '',
+      mentions: [],
+      memberCount: 0,
+      summary,
+    };
+  }
+
+  const displayDate = ISO_DATE_RE.test(dateKeyOrDisplayDate)
+    ? formatIsoToDmy(dateKeyOrDisplayDate)
+    : dateKeyOrDisplayDate;
   const siteBase = getSiteBaseUrl();
-  const lines: string[] = [
-    `[F3DN #25152] Tổng hợp Deadline ngày ${displayDate}`,
-    `Toàn đội có ${overallSummary.membersWithDeadlines} thành viên cần chú ý · ${overallSummary.totalItems} nhiệm vụ (${overallSummary.overdue} quá hạn · ${overallSummary.today} hôm nay · ${overallSummary.upcoming} sắp đến hạn):`,
+
+  const headerLines: string[] = [
+    `📌 F3DN #25152 · TỔNG HỢP DEADLINE`,
+    `📅 Ngày ${displayDate} · ${summary.membersWithDeadlines} thành viên · ${summary.totalItems} nhiệm vụ`,
+    `🔴 ${summary.overdue} quá hạn · 🟠 ${summary.today} hôm nay · 🔵 ${summary.upcoming} sắp đến hạn`,
+    `━━━━━━━━━━━━━━━━━━━━`,
   ];
 
-  digests.forEach((digest, idx) => {
+  let text = headerLines.join('\n');
+  const mentions: ZaloGroupMention[] = [];
+
+  for (const digest of digests) {
     const statsParts: string[] = [];
     if (digest.summary.overdue > 0) statsParts.push(`${digest.summary.overdue} quá hạn`);
     if (digest.summary.today > 0) statsParts.push(`${digest.summary.today} hôm nay`);
     if (digest.summary.upcoming > 0) statsParts.push(`${digest.summary.upcoming} sắp đến hạn`);
 
     const classSuffix = digest.member.className ? ` (${digest.member.className})` : '';
-    lines.push(
-      '',
-      `${idx + 1}. ${digest.member.displayName}${classSuffix} — ${statsParts.join(' · ')}`
-    );
+    const cleanName = (digest.member.displayName || '').trim();
+    const mentionToken = `@${cleanName}`;
+
+    text += '\n\n';
+    const mentionPos = text.length;
+    text += `${mentionToken}${classSuffix} — ${statsParts.join(' · ')}`;
+
+    const personalUid = extractPersonalZaloUid(digest.member.zaloUserId);
+    if (personalUid && cleanName) {
+      mentions.push({
+        uid: personalUid,
+        pos: mentionPos,
+        len: mentionToken.length,
+        displayName: cleanName,
+      });
+    }
 
     for (const item of digest.items) {
       const icon = item.urgency === 'overdue' ? '🔴' : item.urgency === 'today' ? '🟠' : '🔵';
       const tag = item.source === 'team-task' ? '[Team]' : `[Sheet${item.code ? ` ${item.code}` : ''}]`;
-      lines.push(
-        `  • ${icon} ${tag} ${item.title} — Hạn ${item.dueDateDisplay} (${formatDaysLeftVi(item.daysLeft)})`
-      );
+      text += `\n  • ${icon} ${tag} ${item.title} — ${item.dueDateDisplay} (${formatDaysLeftVi(item.daysLeft)})`;
     }
-  });
+  }
 
-  lines.push(
-    '',
-    `Cập nhật tiến độ & nộp báo cáo tại:`,
-    `• Quản lý đội: ${siteBase}/#/team`,
-    `• Điểm danh & Deadlines: ${siteBase}/#/attendance`,
-    `— F3DN Deadline Reminder Bot`
-  );
+  text +=
+    '\n\n' +
+    [
+      `━━━━━━━━━━━━━━━━━━━━`,
+      `🔗 Quản lý đội: ${siteBase}/#/team`,
+      `🔗 Điểm danh & Deadlines: ${siteBase}/#/attendance`,
+      `— F3DN #25152 Deadline Bot`,
+    ].join('\n');
 
-  return lines.join('\n');
+  return {
+    messageText: text,
+    mentions,
+    memberCount: digests.length,
+    summary,
+  };
 }
 
 function computeGroupDigestFingerprint(
@@ -925,12 +999,15 @@ export async function buildMemberReminderDigests(
     upcoming: digests.reduce((sum, d) => sum + d.summary.upcoming, 0),
   };
 
+  const groupPreview = buildGroupReminderMessageText(digests, dateKey, overallSummary);
+
   return {
     dateKey,
     daysBefore: cfg.daysBefore,
     sheetSync,
     mailConfigured: isMailConfigured(),
     summary: overallSummary,
+    groupPreview,
     digests,
   };
 }
@@ -1132,8 +1209,9 @@ async function sendZaloForGroup(
       headers['X-Webhook-Secret'] = config.zaloWebhookSecret.trim();
     }
 
-    const displayDate = formatIsoToDmy(preview.dateKey);
-    const messageText = buildGroupReminderMessageText(preview.digests, preview.summary, displayDate);
+    const groupPayload = preview.groupPreview;
+    const messageText = groupPayload.messageText;
+    const mentions = groupPayload.mentions.map(({ pos, uid, len }) => ({ pos, uid, len }));
     const groupItems = preview.digests.flatMap((d) =>
       d.items.map((item) => ({
         ...item,
@@ -1163,6 +1241,7 @@ async function sendZaloForGroup(
         membersCount: preview.digests.length,
         items: groupItems,
         messageText,
+        mentions,
       }),
     });
 

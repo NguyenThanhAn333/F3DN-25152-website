@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { apiClient, ApiError } from '../../services/apiClient';
 import type {
   MemberReminderDigest,
@@ -9,6 +9,7 @@ import type {
   ReminderPreviewResponse,
   ReminderZaloMode,
   TeamIdentity,
+  ZaloGroupMention,
 } from '../../types/team';
 import { TeamBotIllust } from './TeamIllustrations';
 
@@ -47,6 +48,216 @@ function hasValidZaloGroupId(raw?: string): boolean {
   const trimmed = (raw || '').trim();
   if (!trimmed) return false;
   return trimmed.replace(/^(?:group:\s*)+/i, '').trim().length > 0;
+}
+
+function hasValidPersonalZaloId(raw?: string): boolean {
+  const trimmed = (raw || '').trim();
+  if (!trimmed) return false;
+  return !/^group:/i.test(trimmed);
+}
+
+function getMemberInitials(displayName: string): string {
+  const parts = (displayName || '').trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return '?';
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  const prev = parts[parts.length - 2];
+  const last = parts[parts.length - 1];
+  return `${prev[0] || ''}${last[0] || ''}`.toUpperCase();
+}
+
+const SendIcon: React.FC<{ size?: number }> = ({ size = 14 }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden="true">
+    <path
+      d="M21 3 10 14M21 3l-7 18-4-7-7-4 18-7Z"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    />
+  </svg>
+);
+
+const MailIcon: React.FC<{ size?: number }> = ({ size = 14 }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden="true">
+    <rect x="3" y="5" width="18" height="14" rx="2.5" stroke="currentColor" strokeWidth="1.8" />
+    <path d="m4 7 8 6 8-6" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+  </svg>
+);
+
+const CopyIcon: React.FC<{ size?: number }> = ({ size = 14 }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden="true">
+    <rect x="9" y="9" width="11" height="11" rx="2" stroke="currentColor" strokeWidth="1.8" />
+    <path
+      d="M5 15H4.5A1.5 1.5 0 0 1 3 13.5v-9A1.5 1.5 0 0 1 4.5 3h9A1.5 1.5 0 0 1 15 4.5V5"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+    />
+  </svg>
+);
+
+const CheckIcon: React.FC<{ size?: number }> = ({ size = 14 }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden="true">
+    <path d="m5 12.5 4.5 4.5L19 7.5" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+  </svg>
+);
+
+const RefreshIcon: React.FC<{ size?: number; spinning?: boolean }> = ({ size = 14, spinning }) => (
+  <svg
+    width={size}
+    height={size}
+    viewBox="0 0 24 24"
+    fill="none"
+    className={spinning ? 'animate-spin' : undefined}
+    aria-hidden="true"
+  >
+    <path
+      d="M20 12a8 8 0 1 1-2.3-5.65M20 4v5h-5"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    />
+  </svg>
+);
+
+const BubbleIcon: React.FC<{ size?: number }> = ({ size = 14 }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden="true">
+    <path
+      d="M4.5 6.5A2.5 2.5 0 0 1 7 4h10a2.5 2.5 0 0 1 2.5 2.5v7A2.5 2.5 0 0 1 17 16H9.8L5.5 19.5V16H7a2.5 2.5 0 0 1-2.5-2.5v-7Z"
+      stroke="currentColor"
+      strokeWidth="1.75"
+      strokeLinejoin="round"
+    />
+    <path d="M8.5 8.8h7M8.5 12h4.5" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" />
+  </svg>
+);
+
+const SpinnerIcon: React.FC<{ size?: number }> = ({ size = 14 }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" className="animate-spin" aria-hidden="true">
+    <circle cx="12" cy="12" r="9" stroke="currentColor" strokeWidth="2.2" opacity="0.25" />
+    <path d="M21 12a9 9 0 0 0-9-9" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" />
+  </svg>
+);
+
+interface HighlightRange {
+  start: number;
+  end: number;
+  tagged: boolean;
+  uid?: string;
+  displayName: string;
+}
+
+function renderGroupMessageWithMentions(
+  messageText: string,
+  mentions: ZaloGroupMention[],
+  digests: MemberReminderDigest[],
+  isVi: boolean
+): React.ReactNode {
+  if (!messageText) return null;
+
+  const ranges: HighlightRange[] = [];
+  for (const m of mentions) {
+    if (m.pos >= 0 && m.len > 0 && m.pos + m.len <= messageText.length) {
+      ranges.push({
+        start: m.pos,
+        end: m.pos + m.len,
+        tagged: true,
+        uid: m.uid,
+        displayName: m.displayName,
+      });
+    }
+  }
+
+  const overlapsExisting = (start: number, end: number) =>
+    ranges.some((r) => start < r.end && end > r.start);
+
+  // Also highlight @Name for members who don't have a personal Zalo ID yet (distinct muted style)
+  let searchCursor = 0;
+  for (const d of digests) {
+    if (hasValidPersonalZaloId(d.member.zaloUserId)) continue;
+    const cleanName = (d.member.displayName || '').trim();
+    if (!cleanName) continue;
+    const token = `@${cleanName}`;
+    const classSuffix = d.member.className ? ` (${d.member.className})` : '';
+    const needle = `\n\n${token}${classSuffix} — `;
+    let scanFrom = searchCursor;
+    while (scanFrom < messageText.length) {
+      const found = messageText.indexOf(needle, scanFrom);
+      if (found === -1) break;
+      const start = found + 2;
+      const end = start + token.length;
+      if (!overlapsExisting(start, end)) {
+        ranges.push({
+          start,
+          end,
+          tagged: false,
+          displayName: cleanName,
+        });
+        searchCursor = end;
+        break;
+      }
+      scanFrom = end;
+    }
+  }
+
+  ranges.sort((a, b) => a.start - b.start);
+
+  const nodes: React.ReactNode[] = [];
+  let cursor = 0;
+
+  for (const r of ranges) {
+    if (r.start < cursor) continue;
+    if (r.start > cursor) {
+      nodes.push(
+        <React.Fragment key={`txt-${cursor}`}>
+          {messageText.slice(cursor, r.start)}
+        </React.Fragment>
+      );
+    }
+    const snippet = messageText.slice(r.start, r.end);
+    nodes.push(
+      <span
+        key={`m-${r.start}`}
+        title={
+          r.tagged
+            ? isVi
+              ? `Tag thật trên Zalo (UID: ${r.uid})`
+              : `Live Zalo @mention (UID: ${r.uid})`
+            : isVi
+              ? 'Chưa gắn Zalo ID cá nhân — hiển thị dạng chữ thường'
+              : 'No personal Zalo ID — rendered as plain text'
+        }
+        className="inline-flex items-center px-1.5 py-0.5 rounded-md font-bold align-baseline"
+        style={
+          r.tagged
+            ? {
+                background: 'rgba(37, 99, 235, 0.16)',
+                color: 'color-mix(in srgb, #3b82f6 55%, var(--fg))',
+                border: '1px solid rgba(59, 130, 246, 0.38)',
+              }
+            : {
+                background: 'rgba(139, 163, 197, 0.14)',
+                color: 'var(--fg-muted)',
+                border: '1px dashed var(--line-strong)',
+              }
+        }
+      >
+        {snippet}
+      </span>
+    );
+    cursor = r.end;
+  }
+
+  if (cursor < messageText.length) {
+    nodes.push(
+      <React.Fragment key={`txt-${cursor}`}>
+        {messageText.slice(cursor)}
+      </React.Fragment>
+    );
+  }
+
+  return nodes;
 }
 
 export const DeadlineBotPanel: React.FC<DeadlineBotPanelProps> = ({ isVi, me, onToast }) => {
@@ -89,7 +300,17 @@ export const DeadlineBotPanel: React.FC<DeadlineBotPanelProps> = ({ isVi, me, on
   const [bulkChannel, setBulkChannel] = useState<BulkChannelChoice>('both');
   const [forceResend, setForceResend] = useState(false);
   const [expandedMemberId, setExpandedMemberId] = useState<string | null>(null);
+  const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const copiedTimerRef = useRef<number | null>(null);
   const [subView, setSubView] = useState<'preview' | 'config' | 'zalo-ids' | 'logs'>('preview');
+
+  useEffect(() => {
+    return () => {
+      if (copiedTimerRef.current !== null) {
+        window.clearTimeout(copiedTimerRef.current);
+      }
+    };
+  }, []);
 
   const syncFormFromConfig = useCallback((cfg: PublicReminderBotConfig) => {
     setConfig(cfg);
@@ -417,9 +638,42 @@ export const DeadlineBotPanel: React.FC<DeadlineBotPanelProps> = ({ isVi, me, on
     }
   };
 
+  const markCopied = (key: string) => {
+    if (copiedTimerRef.current !== null) {
+      window.clearTimeout(copiedTimerRef.current);
+    }
+    setCopiedKey(key);
+    copiedTimerRef.current = window.setTimeout(() => {
+      copiedTimerRef.current = null;
+      setCopiedKey((prev) => (prev === key ? null : prev));
+    }, 1800);
+  };
+
+  const handleCopyGroupMessage = async () => {
+    const text = preview?.groupPreview?.messageText || '';
+    if (!text) return;
+    try {
+      await navigator.clipboard.writeText(text);
+      markCopied('__group__');
+      onToast({
+        title: isVi ? 'Đã copy tin nhắn Nhóm Zalo' : 'Copied Zalo Group message',
+        message: isVi
+          ? 'Dán trực tiếp vào nhóm Zalo đội tuyển.'
+          : 'Paste directly into your team Zalo group.',
+        type: 'success',
+      });
+    } catch {
+      onToast({
+        title: isVi ? 'Trình duyệt chặn copy tự động' : 'Clipboard copy blocked',
+        type: 'error',
+      });
+    }
+  };
+
   const handleCopyZaloMessage = async (digest: MemberReminderDigest) => {
     try {
       await navigator.clipboard.writeText(digest.messageText);
+      markCopied(digest.member.id);
       onToast({
         title: isVi
           ? `Đã copy tin nhắn Zalo cho ${digest.member.displayName}`
@@ -653,358 +907,768 @@ export const DeadlineBotPanel: React.FC<DeadlineBotPanelProps> = ({ isVi, me, on
         </div>
       </section>
 
-      {/* SUB-VIEW 1: LIVE DRY-RUN PREVIEW */}
-      {subView === 'preview' && (
-        <section
-          className="rounded-3xl border p-5 sm:p-6 space-y-4"
-          style={{ background: 'var(--bg-glass)', borderColor: 'var(--line-strong)' }}
-        >
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <h3 className="text-base font-bold" style={{ color: 'var(--fg)' }}>
-                {isVi
-                  ? `Danh sách thành viên cần nhắc (${preview?.dateKey || ''})`
-                  : `Members Due for Reminders (${preview?.dateKey || ''})`}
-              </h3>
-              <p className="text-xs" style={{ color: 'var(--fg-muted)' }}>
-                {isVi
-                  ? `Ngưỡng nhắc: Quá hạn, Hôm nay và Sắp đến hạn trong ${preview?.daysBefore ?? daysBefore} ngày tới.`
-                  : `Window: Overdue, Today, and Upcoming within ${preview?.daysBefore ?? daysBefore} days.`}
-              </p>
-            </div>
-            <div className="flex flex-wrap items-center gap-2">
-              {savedGroupReady && (
-                <button
-                  type="button"
-                  disabled={sendingGroup}
-                  onClick={() => void handleSendZaloGroup()}
-                  className="px-3.5 py-2 rounded-xl text-xs font-bold border-0 cursor-pointer transition hover:brightness-110 disabled:opacity-50"
-                  style={{ background: 'var(--accent-fill)', color: 'var(--on-accent)' }}
-                >
-                  {sendingGroup
-                    ? isVi
-                      ? 'Đang gửi Nhóm Zalo...'
-                      : 'Sending to Group...'
-                    : isVi
-                      ? 'Gửi tổng hợp vào Nhóm Zalo'
-                      : 'Send Summary to Zalo Group'}
-                </button>
-              )}
-              <button
-                type="button"
-                disabled={refreshingPreview}
-                onClick={() => void loadAll(true)}
-                className="px-3.5 py-2 rounded-xl text-xs font-bold border cursor-pointer transition hover:brightness-110 disabled:opacity-50"
-                style={{ background: 'var(--bg-raised)', borderColor: 'var(--line-strong)', color: 'var(--fg)' }}
-              >
-                {refreshingPreview
-                  ? isVi
-                    ? 'Đang đồng bộ...'
-                    : 'Syncing...'
-                  : isVi
-                    ? 'Đồng bộ lại Sheet & Làm mới'
-                    : 'Sync Sheet & Refresh'}
-              </button>
-            </div>
-          </div>
+      {/* SUB-VIEW 1: LIVE DRY-RUN PREVIEW (GROUP STUDIO + INDIVIDUAL CARDS) */}
+      {subView === 'preview' && (() => {
+        const groupPreview = preview?.groupPreview;
+        const totalMembers = preview?.summary.membersWithDeadlines ?? 0;
+        const taggedCount = groupPreview?.mentions.length ?? 0;
+        const untaggedCount = Math.max(0, totalMembers - taggedCount);
+        const hasGroupMessage = Boolean(groupPreview?.messageText);
 
-          {preview && preview.sheetSync.enabled && !preview.sheetSync.ok && (
-            <div
-              className="rounded-2xl border p-3 text-xs"
+        return (
+          <div className="space-y-5">
+            {/* Sheet sync warning if any */}
+            {preview && preview.sheetSync.enabled && !preview.sheetSync.ok && (
+              <div
+                className="rounded-2xl border px-4 py-3 text-xs"
+                style={{
+                  background: 'rgba(245,158,11,0.1)',
+                  borderColor: 'var(--amber)',
+                  color: 'var(--amber)',
+                }}
+              >
+                {isVi
+                  ? `Cảnh báo đồng bộ Google Sheet: ${preview.sheetSync.error || 'Không đọc được Sheet'}. Bot vẫn tiếp tục tổng hợp từ Team Tasks.`
+                  : `Google Sheet sync warning: ${preview.sheetSync.error || 'Unable to read sheet'}. Bot continues using Team Tasks.`}
+              </div>
+            )}
+
+            {/* Compact Overview Strip */}
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+              {[
+                {
+                  label: isVi ? 'THÀNH VIÊN CẦN NHẮC' : 'MEMBERS TO REMIND',
+                  value: totalMembers,
+                  color: 'var(--accent)',
+                  accentBg: 'var(--accent-soft)',
+                },
+                {
+                  label: isVi ? 'QUÁ HẠN' : 'OVERDUE',
+                  value: preview?.summary.overdue ?? 0,
+                  color: (preview?.summary.overdue ?? 0) > 0 ? 'var(--danger)' : 'var(--fg-faint)',
+                  accentBg: (preview?.summary.overdue ?? 0) > 0 ? 'rgba(239,68,68,0.12)' : 'transparent',
+                },
+                {
+                  label: isVi ? 'HẠN HÔM NAY' : 'DUE TODAY',
+                  value: preview?.summary.today ?? 0,
+                  color: (preview?.summary.today ?? 0) > 0 ? 'var(--amber)' : 'var(--fg-faint)',
+                  accentBg: (preview?.summary.today ?? 0) > 0 ? 'rgba(245,158,11,0.12)' : 'transparent',
+                },
+                {
+                  label: isVi ? 'SẮP ĐẾN HẠN' : 'UPCOMING',
+                  value: preview?.summary.upcoming ?? 0,
+                  color: 'var(--fg)',
+                  accentBg: 'transparent',
+                },
+              ].map((s) => (
+                <div
+                  key={s.label}
+                  className="rounded-2xl border px-4 py-3 flex items-center justify-between gap-2"
+                  style={{ background: 'var(--bg-glass)', borderColor: 'var(--line-strong)' }}
+                >
+                  <div>
+                    <div
+                      className="font-mono text-[10px] uppercase tracking-wider"
+                      style={{ color: 'var(--fg-faint)' }}
+                    >
+                      {s.label}
+                    </div>
+                    <div className="text-2xl font-bold font-mono mt-0.5 leading-none" style={{ color: s.color }}>
+                      {s.value}
+                    </div>
+                  </div>
+                  <span
+                    className="w-2.5 h-2.5 rounded-full shrink-0"
+                    style={{
+                      background: s.value > 0 ? s.color : 'var(--line-strong)',
+                      boxShadow: s.value > 0 ? `0 0 0 4px ${s.accentBg}` : 'none',
+                    }}
+                  />
+                </div>
+              ))}
+            </div>
+
+            {/* BLOCK 1: GROUP MESSAGE STUDIO */}
+            <section
+              className="rounded-3xl border p-5 sm:p-6 space-y-4"
               style={{
-                background: 'rgba(245,158,11,0.1)',
-                borderColor: 'var(--amber)',
-                color: 'var(--amber)',
+                background: 'var(--bg-glass)',
+                borderColor: 'var(--line-strong)',
+                boxShadow: 'var(--shadow-1)',
               }}
             >
-              {isVi
-                ? `Cảnh báo đồng bộ Google Sheet: ${preview.sheetSync.error || 'Không đọc được Sheet'}. Bot vẫn tiếp tục tổng hợp từ Team Tasks.`
-                : `Google Sheet sync warning: ${preview.sheetSync.error || 'Unable to read sheet'}. Bot continues using Team Tasks.`}
-            </div>
-          )}
-
-          {/* Summary Strip */}
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-            {[
-              {
-                label: isVi ? 'THÀNH VIÊN CẦN NHẮC' : 'MEMBERS TO REMIND',
-                value: preview?.summary.membersWithDeadlines ?? 0,
-                color: 'var(--accent)',
-              },
-              {
-                label: isVi ? 'QUÁ HẠN' : 'OVERDUE',
-                value: preview?.summary.overdue ?? 0,
-                color: (preview?.summary.overdue ?? 0) > 0 ? 'var(--danger)' : 'var(--fg-faint)',
-              },
-              {
-                label: isVi ? 'HẠN HÔM NAY' : 'DUE TODAY',
-                value: preview?.summary.today ?? 0,
-                color: (preview?.summary.today ?? 0) > 0 ? 'var(--amber)' : 'var(--fg-faint)',
-              },
-              {
-                label: isVi ? 'SẮP ĐẾN HẠN' : 'UPCOMING',
-                value: preview?.summary.upcoming ?? 0,
-                color: 'var(--fg)',
-              },
-            ].map((s) => (
-              <div
-                key={s.label}
-                className="rounded-2xl border px-3.5 py-2.5"
-                style={{ background: 'var(--bg-raised)', borderColor: 'var(--line)' }}
-              >
-                <div className="font-mono text-[10px] uppercase tracking-wider" style={{ color: 'var(--fg-faint)' }}>
-                  {s.label}
+              {/* Studio Header + Action Bar */}
+              <div className="flex flex-col xl:flex-row xl:items-center xl:justify-between gap-3.5">
+                <div className="space-y-1 min-w-0">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span
+                      className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-mono font-bold uppercase tracking-wider border"
+                      style={{
+                        background: 'var(--accent-soft)',
+                        borderColor: 'var(--accent)',
+                        color: 'var(--accent)',
+                      }}
+                    >
+                      <TeamBotIllust size={12} />
+                      <span>ZALO GROUP STUDIO</span>
+                    </span>
+                    <span className="font-mono text-[11px]" style={{ color: 'var(--fg-faint)' }}>
+                      {preview?.dateKey || ''} ·{' '}
+                      {isVi
+                        ? `Ngưỡng +${preview?.daysBefore ?? daysBefore} ngày`
+                        : `+${preview?.daysBefore ?? daysBefore}d window`}
+                    </span>
+                  </div>
+                  <h3 className="text-base sm:text-lg font-bold tracking-tight" style={{ color: 'var(--fg)' }}>
+                    {isVi ? 'Xem trước & Gửi Nhóm Zalo' : 'Zalo Group Preview & Send'}
+                  </h3>
+                  <p className="text-xs" style={{ color: 'var(--fg-muted)' }}>
+                    {isVi
+                      ? 'Mỗi thành viên có Zalo ID cá nhân sẽ được @tag xanh trực tiếp trong Nhóm Zalo qua zca-js.'
+                      : 'Members with a personal Zalo ID are live @mentioned in blue inside the Zalo Group via zca-js.'}
+                  </p>
                 </div>
-                <div className="text-xl font-bold font-mono mt-0.5" style={{ color: s.color }}>
-                  {s.value}
+
+                {/* Clear Action Bar */}
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    disabled={sendingGroup || !savedGroupReady || !hasGroupMessage}
+                    title={
+                      !savedGroupReady
+                        ? isVi
+                          ? 'Chưa bật gửi Nhóm hoặc chưa lưu Zalo Group ID ở tab "Gắn Zalo ID"'
+                          : 'Enable Zalo Group & save Group ID in Member Zalo IDs tab first'
+                        : !hasGroupMessage
+                          ? isVi
+                            ? 'Hiện không có deadline nào cần gửi vào Nhóm'
+                            : 'No deadlines to send'
+                          : undefined
+                    }
+                    onClick={() => void handleSendZaloGroup()}
+                    className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-bold border-0 cursor-pointer transition hover:brightness-110 disabled:opacity-45 disabled:cursor-not-allowed"
+                    style={{ background: 'var(--accent-fill)', color: 'var(--on-accent)' }}
+                  >
+                    {sendingGroup ? <SpinnerIcon size={14} /> : <SendIcon size={14} />}
+                    <span>
+                      {sendingGroup
+                        ? isVi
+                          ? 'Đang gửi vào Nhóm...'
+                          : 'Sending to Group...'
+                        : isVi
+                          ? 'Gửi vào Nhóm Zalo ngay'
+                          : 'Send to Zalo Group Now'}
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    disabled={!hasGroupMessage}
+                    onClick={() => void handleCopyGroupMessage()}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl text-xs font-bold border cursor-pointer transition hover:brightness-110 disabled:opacity-45 disabled:cursor-not-allowed"
+                    style={{
+                      background: 'var(--bg-raised)',
+                      borderColor: copiedKey === '__group__' ? 'var(--green)' : 'var(--line-strong)',
+                      color: copiedKey === '__group__' ? 'var(--green)' : 'var(--fg)',
+                    }}
+                  >
+                    {copiedKey === '__group__' ? <CheckIcon size={14} /> : <CopyIcon size={14} />}
+                    <span>
+                      {copiedKey === '__group__'
+                        ? isVi
+                          ? 'Đã copy!'
+                          : 'Copied!'
+                        : isVi
+                          ? 'Copy tin nhắn Nhóm'
+                          : 'Copy Group Text'}
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    disabled={refreshingPreview}
+                    onClick={() => void loadAll(true)}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl text-xs font-bold border cursor-pointer transition hover:brightness-110 disabled:opacity-50"
+                    style={{
+                      background: 'var(--bg-raised)',
+                      borderColor: 'var(--line-strong)',
+                      color: 'var(--fg)',
+                    }}
+                  >
+                    <RefreshIcon size={14} spinning={refreshingPreview} />
+                    <span>
+                      {refreshingPreview
+                        ? isVi
+                          ? 'Đang tải...'
+                          : 'Reloading...'
+                        : isVi
+                          ? 'Tải lại dữ liệu'
+                          : 'Reload Data'}
+                    </span>
+                  </button>
                 </div>
               </div>
-            ))}
-          </div>
 
-          {/* Per-member digest list */}
-          {!preview || preview.digests.length === 0 ? (
-            <div
-              className="rounded-2xl border p-8 text-center text-xs"
-              style={{ background: 'var(--bg-raised)', borderColor: 'var(--line)', color: 'var(--fg-muted)' }}
-            >
-              {isVi
-                ? 'Không có thành viên nào có nhiệm vụ quá hạn hoặc sắp đến hạn trong ngưỡng hiện tại.'
-                : 'No team members have overdue or upcoming deadlines within the configured threshold.'}
-            </div>
-          ) : (
-            <div
-              className="space-y-3 max-h-[620px] overflow-y-auto pr-1"
-              data-lenis-prevent
-              data-lenis-prevent-wheel
-              data-lenis-prevent-touch
-            >
-              {preview.digests.map((digest) => {
-                const isExpanded = expandedMemberId === digest.member.id;
-                const sendingGmail = sendingMemberKey === `${digest.member.id}:gmail`;
-                const sendingZalo = sendingMemberKey === `${digest.member.id}:zalo`;
-
-                return (
-                  <div
-                    key={digest.member.id}
-                    className="rounded-2xl border overflow-hidden"
-                    style={{ background: 'var(--bg-raised)', borderColor: 'var(--line-strong)' }}
+              {/* Mention Coverage Badges + Group Readiness Hint */}
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-mono font-bold border"
+                    style={{
+                      background: taggedCount > 0 ? 'rgba(37, 99, 235, 0.14)' : 'var(--bg-raised)',
+                      borderColor: taggedCount > 0 ? 'rgba(37, 99, 235, 0.35)' : 'var(--line)',
+                      color:
+                        taggedCount > 0
+                          ? 'color-mix(in srgb, #3b82f6 55%, var(--fg))'
+                          : 'var(--fg-faint)',
+                    }}
                   >
-                    <div className="p-4 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setExpandedMemberId(isExpanded ? null : digest.member.id)
-                        }
-                        className="text-left bg-transparent border-0 p-0 cursor-pointer flex-1 min-w-0 space-y-1.5"
-                      >
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span className="text-sm font-bold" style={{ color: 'var(--fg)' }}>
-                            {digest.member.displayName}
-                          </span>
-                          <span
-                            className="px-2 py-0.5 rounded-full text-[10px] font-mono border"
-                            style={{ borderColor: 'var(--line)', color: 'var(--fg-muted)' }}
-                          >
-                            {digest.member.className} · {digest.member.department === 'tech' ? 'Tech' : 'Non-Tech'}
-                          </span>
-                          {digest.member.zaloUserId ? (
-                            <span
-                              className="px-2 py-0.5 rounded-full text-[10px] font-mono"
-                              style={{ background: 'var(--accent-soft)', color: 'var(--accent)' }}
-                            >
-                              Zalo ID ✓
-                            </span>
-                          ) : (
-                            <span
-                              className="px-2 py-0.5 rounded-full text-[10px] font-mono"
-                              style={{ background: 'var(--bg-glass)', color: 'var(--fg-faint)' }}
-                            >
-                              {isVi ? 'Chưa gắn Zalo ID' : 'No Zalo ID'}
-                            </span>
-                          )}
-                        </div>
+                    <span>
+                      {isVi
+                        ? `@tag thật: ${taggedCount}/${totalMembers} thành viên`
+                        : `Live @mentions: ${taggedCount}/${totalMembers}`}
+                    </span>
+                  </span>
 
-                        <div className="flex flex-wrap items-center gap-2 text-[11px] font-mono">
-                          {digest.summary.overdue > 0 && (
-                            <span
-                              className="px-2 py-0.5 rounded-md font-bold"
-                              style={{ background: 'rgba(239,68,68,0.14)', color: 'var(--danger)' }}
-                            >
-                              {isVi ? `Quá hạn: ${digest.summary.overdue}` : `Overdue: ${digest.summary.overdue}`}
-                            </span>
-                          )}
-                          {digest.summary.today > 0 && (
-                            <span
-                              className="px-2 py-0.5 rounded-md font-bold"
-                              style={{ background: 'rgba(245,158,11,0.14)', color: 'var(--amber)' }}
-                            >
-                              {isVi ? `Hôm nay: ${digest.summary.today}` : `Today: ${digest.summary.today}`}
-                            </span>
-                          )}
-                          {digest.summary.upcoming > 0 && (
-                            <span
-                              className="px-2 py-0.5 rounded-md font-bold"
-                              style={{ background: 'var(--accent-soft)', color: 'var(--accent)' }}
-                            >
-                              {isVi ? `Sắp đến hạn: ${digest.summary.upcoming}` : `Upcoming: ${digest.summary.upcoming}`}
-                            </span>
-                          )}
-                          {digest.alreadySentToday.gmail && (
-                            <span style={{ color: 'var(--green)' }}>
-                              {isVi ? '· Đã gửi Gmail hôm nay' : '· Gmail sent today'}
-                            </span>
-                          )}
-                          {digest.alreadySentToday.zalo && (
-                            <span style={{ color: 'var(--green)' }}>
-                              {isVi ? '· Đã gửi Zalo hôm nay' : '· Zalo sent today'}
-                            </span>
-                          )}
-                          <span style={{ color: 'var(--fg-faint)' }}>
-                            {isExpanded
-                              ? isVi
-                                ? '▲ Thu gọn'
-                                : '▲ Collapse'
-                              : isVi
-                                ? `▼ Xem ${digest.summary.total} nhiệm vụ`
-                                : `▼ View ${digest.summary.total} tasks`}
-                          </span>
-                        </div>
-                      </button>
+                  {untaggedCount > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setSubView('zalo-ids')}
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-mono font-semibold border cursor-pointer transition hover:brightness-110"
+                      style={{
+                        background: 'rgba(245,158,11,0.1)',
+                        borderColor: 'var(--amber)',
+                        color: 'var(--amber)',
+                      }}
+                    >
+                      <span>
+                        {isVi
+                          ? `Chưa có Zalo ID: ${untaggedCount} (Bấm để gắn →)`
+                          : `Missing Zalo ID: ${untaggedCount} (Configure →)`}
+                      </span>
+                    </button>
+                  )}
+                </div>
 
-                      {/* 3 Action Buttons per Member */}
-                      <div className="flex flex-wrap items-center gap-2 shrink-0">
-                        <button
-                          type="button"
-                          disabled={sendingGmail}
-                          onClick={() => void handleSendSingleMember(digest, 'gmail')}
-                          className="px-3 py-1.5 rounded-xl text-xs font-bold border cursor-pointer transition hover:brightness-110 disabled:opacity-50"
-                          style={{
-                            background: 'var(--bg-glass)',
-                            borderColor: 'var(--line-strong)',
-                            color: 'var(--fg)',
-                          }}
-                        >
-                          {sendingGmail
-                            ? isVi
-                              ? 'Đang gửi...'
-                              : 'Sending...'
-                            : isVi
-                              ? 'Gửi Gmail'
-                              : 'Send Gmail'}
-                        </button>
-                        <button
-                          type="button"
-                          disabled={sendingZalo || config?.zaloDmEnabled === false}
-                          title={
-                            config?.zaloDmEnabled === false
-                              ? isVi
-                                ? 'Gửi Inbox riêng đang tắt trong cấu hình Zalo'
-                                : 'Individual Zalo DMs are disabled in settings'
-                              : undefined
-                          }
-                          onClick={() => void handleSendSingleMember(digest, 'zalo')}
-                          className="px-3 py-1.5 rounded-xl text-xs font-bold border cursor-pointer transition hover:brightness-110 disabled:opacity-50 disabled:cursor-not-allowed"
-                          style={{
-                            background: 'var(--bg-glass)',
-                            borderColor: 'var(--line-strong)',
-                            color: 'var(--fg)',
-                          }}
-                        >
-                          {sendingZalo
-                            ? isVi
-                              ? 'Đang gửi...'
-                              : 'Sending...'
-                            : isVi
-                              ? 'Gửi Zalo'
-                              : 'Send Zalo'}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => void handleCopyZaloMessage(digest)}
-                          className="px-3 py-1.5 rounded-xl text-xs font-bold border-0 cursor-pointer transition hover:brightness-110"
-                          style={{
-                            background: 'var(--accent-fill)',
-                            color: 'var(--on-accent)',
-                          }}
-                        >
-                          {isVi ? 'Copy tin nhắn Zalo' : 'Copy Zalo Text'}
-                        </button>
-                      </div>
+                {!savedGroupReady && (
+                  <button
+                    type="button"
+                    onClick={() => setSubView('zalo-ids')}
+                    className="text-[11px] font-mono underline bg-transparent border-0 p-0 cursor-pointer"
+                    style={{ color: 'var(--accent)' }}
+                  >
+                    {isVi
+                      ? 'Chưa bật Nhóm Zalo — Mở cài đặt Group ID →'
+                      : 'Zalo Group not enabled — Configure Group ID →'}
+                  </button>
+                )}
+              </div>
+
+              {/* Simulated Zalo Chat Bubble */}
+              {!hasGroupMessage ? (
+                <div
+                  className="rounded-2xl border p-8 text-center space-y-1.5"
+                  style={{ background: 'var(--bg-raised)', borderColor: 'var(--line)' }}
+                >
+                  <div className="text-sm font-bold" style={{ color: 'var(--fg)' }}>
+                    {isVi ? 'Không có deadline nào cần gửi vào Nhóm' : 'No deadlines queued for Group'}
+                  </div>
+                  <p className="text-xs" style={{ color: 'var(--fg-muted)' }}>
+                    {isVi
+                      ? 'Toàn đội hiện không có nhiệm vụ quá hạn hay sắp đến hạn trong ngưỡng cấu hình.'
+                      : 'No team members have overdue or upcoming deadlines within the configured threshold.'}
+                  </p>
+                </div>
+              ) : (
+                <div
+                  className="rounded-2xl border p-4 sm:p-5"
+                  style={{
+                    background: 'var(--bg-sunken)',
+                    borderColor: 'var(--line)',
+                  }}
+                >
+                  <div className="flex items-start gap-3 max-w-3xl">
+                    {/* Bot Avatar */}
+                    <div
+                      className="w-9 h-9 rounded-2xl border flex items-center justify-center shrink-0 mt-0.5"
+                      style={{
+                        background: 'var(--accent-fill)',
+                        borderColor: 'var(--line-strong)',
+                        color: 'var(--on-accent)',
+                        boxShadow: 'var(--shadow-1)',
+                      }}
+                    >
+                      <TeamBotIllust size={18} />
                     </div>
 
-                    {isExpanded && (
-                      <div
-                        className="px-4 pb-4 pt-3 border-t space-y-3"
-                        style={{ borderColor: 'var(--line)' }}
-                      >
-                        <div className="space-y-2">
-                          {digest.items.map((item) => (
-                            <div
-                              key={`${item.source}_${item.id}`}
-                              className="rounded-xl border px-3 py-2 flex flex-wrap items-center justify-between gap-2"
-                              style={{ background: 'var(--bg-glass)', borderColor: 'var(--line)' }}
-                            >
-                              <div className="min-w-0 space-y-0.5">
-                                <div className="text-xs font-bold" style={{ color: 'var(--fg)' }}>
-                                  {item.title}
-                                </div>
-                                <div className="text-[11px] font-mono" style={{ color: 'var(--fg-muted)' }}>
-                                  <span>
-                                    {item.source === 'team-task'
-                                      ? 'Team Task'
-                                      : `Google Sheet${item.code ? ` · ${item.code}` : ''}`}
-                                  </span>
-                                  <span> · {item.statusLabel}</span>
-                                </div>
-                              </div>
-                              <span
-                                className="px-2 py-0.5 rounded-lg text-[11px] font-mono font-bold shrink-0"
-                                style={{
-                                  background:
-                                    item.urgency === 'overdue'
-                                      ? 'rgba(239,68,68,0.14)'
-                                      : item.urgency === 'today'
-                                        ? 'rgba(245,158,11,0.14)'
-                                        : 'var(--accent-soft)',
-                                  color:
-                                    item.urgency === 'overdue'
-                                      ? 'var(--danger)'
-                                      : item.urgency === 'today'
-                                        ? 'var(--amber)'
-                                        : 'var(--accent)',
-                                }}
-                              >
-                                {item.dueDateDisplay} · {formatDaysLeftLabel(item.daysLeft, isVi)}
-                              </span>
-                            </div>
-                          ))}
-                        </div>
+                    {/* Chat Bubble Body */}
+                    <div className="flex-1 min-w-0 space-y-1.5">
+                      <div className="flex flex-wrap items-center gap-2 px-1">
+                        <span className="text-xs font-bold" style={{ color: 'var(--fg)' }}>
+                          F3DN #25152 Bot
+                        </span>
+                        <span
+                          className="px-1.5 py-0.5 rounded text-[10px] font-mono font-bold"
+                          style={{ background: 'var(--accent-soft)', color: 'var(--accent)' }}
+                        >
+                          BOT
+                        </span>
+                        <span className="text-[11px] font-mono" style={{ color: 'var(--fg-faint)' }}>
+                          {isVi ? 'Xem trước tin nhắn Nhóm Zalo' : 'Zalo Group Preview'}
+                        </span>
+                      </div>
 
-                        <div className="space-y-1">
-                          <div className="text-[11px] font-mono uppercase tracking-wider" style={{ color: 'var(--fg-faint)' }}>
-                            {isVi ? 'Nội dung tin nhắn Zalo định dạng sẵn' : 'Formatted Zalo Message Preview'}
-                          </div>
-                          <pre
-                            className="rounded-xl border p-3 text-[11px] font-mono whitespace-pre-wrap overflow-x-auto m-0"
-                            style={{
-                              background: 'var(--bg-glass)',
-                              borderColor: 'var(--line)',
-                              color: 'var(--fg-muted)',
-                            }}
-                          >
-                            {digest.messageText}
-                          </pre>
+                      <div
+                        className="rounded-2xl rounded-tl-sm border px-4 py-3.5 max-h-[380px] overflow-y-auto"
+                        style={{
+                          background: 'var(--bg-raised)',
+                          borderColor: 'var(--line-strong)',
+                          boxShadow: 'var(--shadow-1)',
+                        }}
+                        data-lenis-prevent
+                        data-lenis-prevent-wheel
+                        data-lenis-prevent-touch
+                      >
+                        <div
+                          className="text-[13px] leading-relaxed whitespace-pre-wrap break-words font-sans"
+                          style={{ color: 'var(--fg)' }}
+                        >
+                          {renderGroupMessageWithMentions(
+                            groupPreview?.messageText || '',
+                            groupPreview?.mentions || [],
+                            preview?.digests || [],
+                            isVi
+                          )}
                         </div>
                       </div>
-                    )}
+                    </div>
                   </div>
-                );
-              })}
-            </div>
-          )}
-        </section>
-      )}
+                </div>
+              )}
+            </section>
+
+            {/* BLOCK 2: INDIVIDUAL MEMBER CARDS */}
+            <section
+              className="rounded-3xl border p-5 sm:p-6 space-y-4"
+              style={{
+                background: 'var(--bg-glass)',
+                borderColor: 'var(--line-strong)',
+                boxShadow: 'var(--shadow-1)',
+              }}
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h3 className="text-base font-bold" style={{ color: 'var(--fg)' }}>
+                    {isVi
+                      ? `Gửi riêng từng thành viên (${totalMembers})`
+                      : `Individual Member Reminders (${totalMembers})`}
+                  </h3>
+                  <p className="text-xs" style={{ color: 'var(--fg-muted)' }}>
+                    {isVi
+                      ? 'Gửi Gmail cá nhân hóa, nhắn Zalo riêng hoặc mở xem trước bong bóng tin nhắn cho từng thành viên.'
+                      : 'Send personalized Gmail, direct Zalo DMs, or inspect each member’s individual chat bubble.'}
+                  </p>
+                </div>
+                {config?.zaloDmEnabled === false && (
+                  <span
+                    className="px-2.5 py-1 rounded-full text-[11px] font-mono border"
+                    style={{
+                      background: 'rgba(245,158,11,0.1)',
+                      borderColor: 'var(--amber)',
+                      color: 'var(--amber)',
+                    }}
+                  >
+                    {isVi ? 'Inbox Zalo riêng đang TẮT' : 'Direct Zalo DMs OFF'}
+                  </span>
+                )}
+              </div>
+
+              {!preview || preview.digests.length === 0 ? (
+                <div
+                  className="rounded-2xl border p-8 text-center text-xs"
+                  style={{ background: 'var(--bg-raised)', borderColor: 'var(--line)', color: 'var(--fg-muted)' }}
+                >
+                  {isVi
+                    ? 'Không có thành viên nào có nhiệm vụ quá hạn hoặc sắp đến hạn trong ngưỡng hiện tại.'
+                    : 'No team members have overdue or upcoming deadlines within the configured threshold.'}
+                </div>
+              ) : (
+                <div
+                  className="space-y-3 max-h-[640px] overflow-y-auto pr-1"
+                  data-lenis-prevent
+                  data-lenis-prevent-wheel
+                  data-lenis-prevent-touch
+                >
+                  {preview.digests.map((digest) => {
+                    const isExpanded = expandedMemberId === digest.member.id;
+                    const sendingGmail = sendingMemberKey === `${digest.member.id}:gmail`;
+                    const sendingZalo = sendingMemberKey === `${digest.member.id}:zalo`;
+                    const hasPersonalZalo = hasValidPersonalZaloId(digest.member.zaloUserId);
+                    const isCopied = copiedKey === digest.member.id;
+                    const initials = getMemberInitials(digest.member.displayName);
+
+                    return (
+                      <div
+                        key={digest.member.id}
+                        className="rounded-2xl border overflow-hidden transition"
+                        style={{
+                          background: 'var(--bg-raised)',
+                          borderColor: isExpanded ? 'var(--accent)' : 'var(--line-strong)',
+                        }}
+                      >
+                        <div className="p-4 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3.5">
+                          {/* Left: Avatar + Identity + Pills */}
+                          <div className="flex items-start gap-3 min-w-0 flex-1">
+                            {/* Monogram Avatar */}
+                            <div
+                              className="w-10 h-10 rounded-2xl border flex items-center justify-center shrink-0 font-mono text-xs font-bold tracking-tight"
+                              style={{
+                                background:
+                                  digest.summary.overdue > 0
+                                    ? 'rgba(239,68,68,0.12)'
+                                    : digest.summary.today > 0
+                                      ? 'rgba(245,158,11,0.12)'
+                                      : 'var(--accent-soft)',
+                                borderColor:
+                                  digest.summary.overdue > 0
+                                    ? 'var(--danger)'
+                                    : digest.summary.today > 0
+                                      ? 'var(--amber)'
+                                      : 'var(--accent)',
+                                color:
+                                  digest.summary.overdue > 0
+                                    ? 'var(--danger)'
+                                    : digest.summary.today > 0
+                                      ? 'var(--amber)'
+                                      : 'var(--accent)',
+                              }}
+                            >
+                              {initials}
+                            </div>
+
+                            <div className="min-w-0 flex-1 space-y-1.5">
+                              {/* Name + Dept/Class + Zalo status */}
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <span className="text-sm font-bold truncate" style={{ color: 'var(--fg)' }}>
+                                  {digest.member.displayName}
+                                </span>
+
+                                <span
+                                  className="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold border"
+                                  style={{
+                                    background:
+                                      digest.member.department === 'tech'
+                                        ? 'var(--accent-soft)'
+                                        : 'var(--bg-glass)',
+                                    borderColor: 'var(--line)',
+                                    color:
+                                      digest.member.department === 'tech'
+                                        ? 'var(--accent)'
+                                        : 'var(--fg-muted)',
+                                  }}
+                                >
+                                  {digest.member.department === 'tech' ? 'Tech' : 'Non-Tech'}
+                                  {digest.member.className ? ` · ${digest.member.className}` : ''}
+                                </span>
+
+                                {hasPersonalZalo ? (
+                                  <span
+                                    className="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold border"
+                                    style={{
+                                      background: 'rgba(37, 99, 235, 0.14)',
+                                      borderColor: 'rgba(59, 130, 246, 0.34)',
+                                      color: 'color-mix(in srgb, #3b82f6 55%, var(--fg))',
+                                    }}
+                                  >
+                                    @Zalo ✓
+                                  </span>
+                                ) : (
+                                  <span
+                                    className="px-2 py-0.5 rounded-full text-[10px] font-mono border"
+                                    style={{
+                                      background: 'var(--bg-glass)',
+                                      borderColor: 'var(--line)',
+                                      color: 'var(--fg-faint)',
+                                    }}
+                                  >
+                                    {isVi ? 'Chưa gắn Zalo ID' : 'No Zalo ID'}
+                                  </span>
+                                )}
+                              </div>
+
+                              {/* Sharp Urgency Pills + Sent Today Flags */}
+                              <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-mono">
+                                {digest.summary.overdue > 0 && (
+                                  <span
+                                    className="px-2 py-0.5 rounded-full font-bold border"
+                                    style={{
+                                      background: 'rgba(239,68,68,0.12)',
+                                      borderColor: 'rgba(239,68,68,0.32)',
+                                      color: 'var(--danger)',
+                                    }}
+                                  >
+                                    {isVi
+                                      ? `Quá hạn ${digest.summary.overdue}`
+                                      : `Overdue ${digest.summary.overdue}`}
+                                  </span>
+                                )}
+                                {digest.summary.today > 0 && (
+                                  <span
+                                    className="px-2 py-0.5 rounded-full font-bold border"
+                                    style={{
+                                      background: 'rgba(245,158,11,0.12)',
+                                      borderColor: 'rgba(245,158,11,0.32)',
+                                      color: 'var(--amber)',
+                                    }}
+                                  >
+                                    {isVi
+                                      ? `Hôm nay ${digest.summary.today}`
+                                      : `Today ${digest.summary.today}`}
+                                  </span>
+                                )}
+                                {digest.summary.upcoming > 0 && (
+                                  <span
+                                    className="px-2 py-0.5 rounded-full font-bold border"
+                                    style={{
+                                      background: 'var(--accent-soft)',
+                                      borderColor: 'var(--line-strong)',
+                                      color: 'var(--accent)',
+                                    }}
+                                  >
+                                    {isVi
+                                      ? `Sắp đến hạn ${digest.summary.upcoming}`
+                                      : `Upcoming ${digest.summary.upcoming}`}
+                                  </span>
+                                )}
+                                {digest.alreadySentToday.gmail && (
+                                  <span
+                                    className="px-2 py-0.5 rounded-full text-[10px] font-semibold"
+                                    style={{ background: 'rgba(34,197,94,0.12)', color: 'var(--green)' }}
+                                  >
+                                    {isVi ? 'Gmail ✓ hôm nay' : 'Gmail ✓ today'}
+                                  </span>
+                                )}
+                                {digest.alreadySentToday.zalo && (
+                                  <span
+                                    className="px-2 py-0.5 rounded-full text-[10px] font-semibold"
+                                    style={{ background: 'rgba(34,197,94,0.12)', color: 'var(--green)' }}
+                                  >
+                                    {isVi ? 'Zalo ✓ hôm nay' : 'Zalo ✓ today'}
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+                          </div>
+
+                          {/* Right: Compact Action Toolbar */}
+                          <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setExpandedMemberId(isExpanded ? null : digest.member.id)
+                              }
+                              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold border cursor-pointer transition hover:brightness-110"
+                              style={{
+                                background: isExpanded ? 'var(--accent-soft)' : 'var(--bg-glass)',
+                                borderColor: isExpanded ? 'var(--accent)' : 'var(--line-strong)',
+                                color: isExpanded ? 'var(--accent)' : 'var(--fg-muted)',
+                              }}
+                            >
+                              <BubbleIcon size={13} />
+                              <span>
+                                {isExpanded
+                                  ? isVi
+                                    ? 'Ẩn tin nhắn'
+                                    : 'Hide'
+                                  : isVi
+                                    ? `Xem (${digest.summary.total})`
+                                    : `Preview (${digest.summary.total})`}
+                              </span>
+                            </button>
+
+                            <button
+                              type="button"
+                              disabled={sendingGmail}
+                              onClick={() => void handleSendSingleMember(digest, 'gmail')}
+                              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold border cursor-pointer transition hover:brightness-110 disabled:opacity-50"
+                              style={{
+                                background: 'var(--bg-glass)',
+                                borderColor: 'var(--line-strong)',
+                                color: 'var(--fg)',
+                              }}
+                            >
+                              {sendingGmail ? <SpinnerIcon size={13} /> : <MailIcon size={13} />}
+                              <span>
+                                {sendingGmail
+                                  ? isVi
+                                    ? 'Đang gửi...'
+                                    : 'Sending...'
+                                  : isVi
+                                    ? 'Gửi Gmail'
+                                    : 'Gmail'}
+                              </span>
+                            </button>
+
+                            <button
+                              type="button"
+                              disabled={sendingZalo || config?.zaloDmEnabled === false}
+                              title={
+                                config?.zaloDmEnabled === false
+                                  ? isVi
+                                    ? 'Gửi Inbox riêng đang tắt trong cấu hình Zalo'
+                                    : 'Individual Zalo DMs are disabled in settings'
+                                  : undefined
+                              }
+                              onClick={() => void handleSendSingleMember(digest, 'zalo')}
+                              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold border cursor-pointer transition hover:brightness-110 disabled:opacity-45 disabled:cursor-not-allowed"
+                              style={{
+                                background: 'var(--bg-glass)',
+                                borderColor: 'var(--line-strong)',
+                                color: 'var(--fg)',
+                              }}
+                            >
+                              {sendingZalo ? <SpinnerIcon size={13} /> : <SendIcon size={13} />}
+                              <span>
+                                {sendingZalo
+                                  ? isVi
+                                    ? 'Đang gửi...'
+                                    : 'Sending...'
+                                  : isVi
+                                    ? 'Gửi Zalo'
+                                    : 'Zalo'}
+                              </span>
+                            </button>
+
+                            <button
+                              type="button"
+                              onClick={() => void handleCopyZaloMessage(digest)}
+                              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold border-0 cursor-pointer transition hover:brightness-110"
+                              style={{
+                                background: isCopied ? 'var(--green)' : 'var(--accent-fill)',
+                                color: isCopied ? 'var(--fg-inverse)' : 'var(--on-accent)',
+                              }}
+                            >
+                              {isCopied ? <CheckIcon size={13} /> : <CopyIcon size={13} />}
+                              <span>{isCopied ? (isVi ? 'Đã copy' : 'Copied') : 'Copy'}</span>
+                            </button>
+                          </div>
+                        </div>
+
+                        {/* Expanded: Task Breakdown + Individual Zalo Chat Bubble */}
+                        {isExpanded && (
+                          <div
+                            className="px-4 pb-4 pt-3.5 border-t grid grid-cols-1 xl:grid-cols-2 gap-4"
+                            style={{ borderColor: 'var(--line)', background: 'var(--bg-sunken)' }}
+                          >
+                            {/* Left column: Task List */}
+                            <div className="space-y-2">
+                              <div
+                                className="text-[10px] font-mono uppercase tracking-wider font-bold"
+                                style={{ color: 'var(--fg-faint)' }}
+                              >
+                                {isVi
+                                  ? `Danh sách nhiệm vụ (${digest.items.length})`
+                                  : `Task Breakdown (${digest.items.length})`}
+                              </div>
+                              <div className="space-y-2">
+                                {digest.items.map((item) => (
+                                  <div
+                                    key={`${item.source}_${item.id}`}
+                                    className="rounded-xl border px-3 py-2.5 flex flex-wrap items-center justify-between gap-2"
+                                    style={{ background: 'var(--bg-raised)', borderColor: 'var(--line)' }}
+                                  >
+                                    <div className="min-w-0 space-y-0.5">
+                                      <div className="text-xs font-bold" style={{ color: 'var(--fg)' }}>
+                                        {item.title}
+                                      </div>
+                                      <div className="text-[11px] font-mono" style={{ color: 'var(--fg-muted)' }}>
+                                        <span>
+                                          {item.source === 'team-task'
+                                            ? 'Team Task'
+                                            : `Google Sheet${item.code ? ` · ${item.code}` : ''}`}
+                                        </span>
+                                        <span> · {item.statusLabel}</span>
+                                      </div>
+                                    </div>
+                                    <span
+                                      className="px-2 py-0.5 rounded-lg text-[11px] font-mono font-bold shrink-0"
+                                      style={{
+                                        background:
+                                          item.urgency === 'overdue'
+                                            ? 'rgba(239,68,68,0.14)'
+                                            : item.urgency === 'today'
+                                              ? 'rgba(245,158,11,0.14)'
+                                              : 'var(--accent-soft)',
+                                        color:
+                                          item.urgency === 'overdue'
+                                            ? 'var(--danger)'
+                                            : item.urgency === 'today'
+                                              ? 'var(--amber)'
+                                              : 'var(--accent)',
+                                      }}
+                                    >
+                                      {item.dueDateDisplay} · {formatDaysLeftLabel(item.daysLeft, isVi)}
+                                    </span>
+                                  </div>
+                                ))}
+                              </div>
+                            </div>
+
+                            {/* Right column: Individual Zalo Chat Bubble */}
+                            <div className="space-y-2">
+                              <div
+                                className="text-[10px] font-mono uppercase tracking-wider font-bold"
+                                style={{ color: 'var(--fg-faint)' }}
+                              >
+                                {isVi ? 'Bong bóng tin nhắn Zalo riêng' : 'Direct Zalo Message Bubble'}
+                              </div>
+                              <div className="flex items-start gap-2.5">
+                                <div
+                                  className="w-7 h-7 rounded-xl border flex items-center justify-center shrink-0 mt-0.5"
+                                  style={{
+                                    background: 'var(--accent-fill)',
+                                    borderColor: 'var(--line-strong)',
+                                    color: 'var(--on-accent)',
+                                  }}
+                                >
+                                  <TeamBotIllust size={14} />
+                                </div>
+                                <div className="flex-1 min-w-0 space-y-1">
+                                  <div className="flex items-center gap-1.5 px-0.5">
+                                    <span className="text-[11px] font-bold" style={{ color: 'var(--fg)' }}>
+                                      F3DN #25152 Bot
+                                    </span>
+                                    <span className="text-[10px] font-mono" style={{ color: 'var(--fg-faint)' }}>
+                                      → {digest.member.displayName}
+                                    </span>
+                                  </div>
+                                  <div
+                                    className="rounded-2xl rounded-tl-sm border px-3.5 py-3 text-xs leading-relaxed whitespace-pre-wrap break-words max-h-[320px] overflow-y-auto"
+                                    style={{
+                                      background: 'var(--bg-raised)',
+                                      borderColor: 'var(--line-strong)',
+                                      color: 'var(--fg)',
+                                    }}
+                                    data-lenis-prevent
+                                    data-lenis-prevent-wheel
+                                    data-lenis-prevent-touch
+                                  >
+                                    {digest.messageText}
+                                  </div>
+                                </div>
+                              </div>
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </section>
+          </div>
+        );
+      })()}
 
       {/* SUB-VIEW 2: BOT CONFIGURATION */}
       {subView === 'config' && (

@@ -345,6 +345,26 @@ export interface MemberReminderDigest {
   };
 }
 
+export interface ZaloGroupMention {
+  uid: string;
+  pos: number;
+  len: number;
+  displayName: string;
+}
+
+export interface GroupReminderPreview {
+  messageText: string;
+  mentions: ZaloGroupMention[];
+  memberCount: number;
+  summary: {
+    membersWithDeadlines: number;
+    totalItems: number;
+    overdue: number;
+    today: number;
+    upcoming: number;
+  };
+}
+
 export interface ReminderPreviewResponse {
   ok: boolean;
   dateKey: string;
@@ -365,6 +385,7 @@ export interface ReminderPreviewResponse {
     today: number;
     upcoming: number;
   };
+  groupPreview: GroupReminderPreview;
   digests: MemberReminderDigest[];
 }
 

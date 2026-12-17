@@ -401,7 +401,25 @@ async function runTests() {
     assert.ok(anDigest.messageText.includes('🔵 SẮP ĐẾN HẠN:'));
     assert.ok(!anDigest.messageText.includes('Review code Autonomous'), 'An must not see Nhan tasks');
     assert.ok(!nhanDigest.messageText.includes('Hàn dây cảm biến màu'), 'Nhan must not see An tasks');
-    console.log('   ✓ Per-member digest aggregation, threshold filtering, and isolation passed.');
+
+    // Verify groupPreview & exact UTF-16 @mention indices in /api/team/reminders/preview
+    assert.ok(prev.json.groupPreview, 'Preview response must include groupPreview');
+    assert.equal(prev.json.groupPreview.memberCount, 2);
+    assert.deepEqual(prev.json.groupPreview.summary, prev.json.summary);
+    assert.equal(prev.json.groupPreview.mentions.length, 2, 'Both An and Nhan have personal Zalo IDs');
+    for (const m of prev.json.groupPreview.mentions) {
+      assert.equal(
+        prev.json.groupPreview.messageText.slice(m.pos, m.pos + m.len),
+        `@${m.displayName}`,
+        `Mention slice at pos=${m.pos} len=${m.len} must exactly match @${m.displayName}`
+      );
+      assert.equal(m.len, `@${m.displayName}`.length);
+    }
+    const anMentionPrev = prev.json.groupPreview.mentions.find((m) => m.uid === 'zalo_uid_an_001');
+    const nhanMentionPrev = prev.json.groupPreview.mentions.find((m) => m.uid === 'zalo_uid_nhan_002');
+    assert.ok(anMentionPrev && anMentionPrev.displayName === 'Nguyễn Thành An');
+    assert.ok(nhanMentionPrev && nhanMentionPrev.displayName === 'Lê Bá Thiện Nhân');
+    console.log('   ✓ Per-member digest aggregation, threshold filtering, isolation, and groupPreview @mentions passed.');
 
     // Verify invalid/empty channels array is rejected with 400 (must not silently fall back)
     const emptyChannels = await apiReq(srv2.baseUrl, '/api/team/reminders/send', {
@@ -588,8 +606,23 @@ async function runTests() {
     assert.equal(groupHook.body.membersCount, 2);
     assert.equal(groupHook.body.summary.totalItems, 4);
     assert.equal(groupHook.body.items.length, 4);
-    assert.ok(groupHook.body.messageText.includes('Nguyễn Thành An'));
-    assert.ok(groupHook.body.messageText.includes('Lê Bá Thiện Nhân'));
+    assert.ok(groupHook.body.messageText.includes('@Nguyễn Thành An'));
+    assert.ok(groupHook.body.messageText.includes('@Lê Bá Thiện Nhân'));
+    assert.ok(Array.isArray(groupHook.body.mentions), 'Group webhook payload must include mentions array');
+    assert.equal(groupHook.body.mentions.length, 2, 'Both members with personal Zalo IDs must be mentioned');
+    for (const m of groupHook.body.mentions) {
+      assert.deepEqual(
+        Object.keys(m).sort(),
+        ['len', 'pos', 'uid'],
+        'Webhook mention objects must match zca-js { pos, uid, len } format'
+      );
+      const expectedName = m.uid === 'zalo_uid_an_001' ? 'Nguyễn Thành An' : 'Lê Bá Thiện Nhân';
+      assert.equal(
+        groupHook.body.messageText.slice(m.pos, m.pos + m.len),
+        `@${expectedName}`,
+        `Webhook mention slice must exactly match @${expectedName}`
+      );
+    }
 
     // Same-day dedup for Zalo Group
     const groupDedup = await apiReq(srv2.baseUrl, '/api/team/reminders/send', {
@@ -741,7 +774,105 @@ async function runTests() {
     assert.equal(groupOaFail.json.summary.failed, 1);
     assert.ok(groupOaFail.json.results[0].error.includes('Zalo OA'));
 
-    console.log('   ✓ Zalo Group ID normalization, DM/Group toggles, dedup, and guards passed.');
+    // Verify group:-prefixed (case-insensitive) or empty zaloUserId is excluded from mentions,
+    // and verify exact UTF-16 pos/len offsets across surrogate-pair emojis (🚀) and untagged members
+    const memberThird = initCfg.json.members.find(
+      (m) => m.id !== memberAn.id && m.id !== memberNhan.id
+    );
+    const memberFourth = initCfg.json.members.find(
+      (m) => m.id !== memberAn.id && m.id !== memberNhan.id && m.id !== memberThird?.id
+    );
+    assert.ok(memberThird && memberFourth, 'Third and fourth seeded members must exist for mention exclusion test');
+    await createTask({
+      title: '🚀 Test phóng cơ cấu Intake',
+      description: 'Task có surrogate-pair emoji để kiểm tra UTF-16 offset',
+      department: 'tech',
+      assigneeKeys: [memberAn.id],
+      dueDate: getTodayIsoVn(-1),
+      priority: 'high',
+    });
+    await createTask({
+      title: 'Chuẩn bị tài liệu Outreach',
+      description: 'Soạn slide giới thiệu đội',
+      department: 'non-tech',
+      assigneeKeys: [memberThird.id],
+      dueDate: getTodayIsoVn(1),
+      priority: 'medium',
+    });
+    await createTask({
+      title: 'Chụp ảnh workshop cuối tuần',
+      description: 'Task cho thành viên chưa có Zalo ID',
+      department: 'non-tech',
+      assigneeKeys: [memberFourth.id],
+      dueDate: getTodayIsoVn(2),
+      priority: 'low',
+    });
+    await apiReq(srv2.baseUrl, '/api/team/reminders/config', {
+      method: 'PUT',
+      cookie: owner2.cookie,
+      body: {
+        zaloMode: 'webhook',
+        zaloWebhookUrl: webhook.url,
+        zaloGroupEnabled: true,
+        zaloGroupId: '6977267660335643243',
+        zaloUserIdByMemberId: {
+          [memberAn.id]: 'zalo_uid_an_001',
+          [memberNhan.id]: '  GROUP:999888777  ',
+          [memberThird.id]: 'zalo_uid_third_003',
+        },
+      },
+    });
+    const prevFiltered = await apiReq(srv2.baseUrl, '/api/team/reminders/preview', {
+      cookie: owner2.cookie,
+    });
+    assert.equal(prevFiltered.status, 200);
+    assert.equal(prevFiltered.json.groupPreview.memberCount, 4);
+    assert.equal(
+      prevFiltered.json.groupPreview.mentions.length,
+      2,
+      'Only members with valid personal Zalo IDs (non-empty, non-group:) may be in mentions'
+    );
+    for (const m of prevFiltered.json.groupPreview.mentions) {
+      assert.notEqual(m.uid, 'GROUP:999888777');
+      assert.equal(
+        prevFiltered.json.groupPreview.messageText.slice(m.pos, m.pos + m.len),
+        `@${m.displayName}`,
+        `UTF-16 mention slice across emoji must exactly match @${m.displayName}`
+      );
+      assert.equal(m.len, `@${m.displayName}`.length);
+    }
+    assert.ok(
+      prevFiltered.json.groupPreview.mentions.some((m) => m.uid === 'zalo_uid_third_003'),
+      'Third member appearing after emoji + untagged member must have exact mention'
+    );
+    assert.ok(
+      prevFiltered.json.groupPreview.messageText.includes(`@${memberNhan.displayName}`),
+      'Member with group: ID must still appear as @Name in text'
+    );
+    assert.ok(
+      prevFiltered.json.groupPreview.messageText.includes(`@${memberFourth.displayName}`),
+      'Member without Zalo ID must still appear as @Name in text'
+    );
+
+    const filteredGroupSend = await apiReq(srv2.baseUrl, '/api/team/reminders/send', {
+      method: 'POST',
+      cookie: owner2.cookie,
+      body: { target: 'group', force: true },
+    });
+    assert.equal(filteredGroupSend.status, 200);
+    assert.equal(filteredGroupSend.json.summary.sent, 1);
+    const filteredHook = webhook.received[webhook.received.length - 1];
+    assert.equal(filteredHook.body.mentions.length, 2);
+    for (const m of filteredHook.body.mentions) {
+      const expectedName = m.uid === 'zalo_uid_an_001' ? memberAn.displayName : memberThird.displayName;
+      assert.equal(
+        filteredHook.body.messageText.slice(m.pos, m.pos + m.len),
+        `@${expectedName}`,
+        `Webhook UTF-16 mention slice must exactly match @${expectedName}`
+      );
+    }
+
+    console.log('   ✓ Zalo Group ID normalization, DM/Group toggles, @mentions filtering, dedup, and guards passed.');
 
     console.log('\nALL REMINDER BOT E2E TESTS PASSED (0 ERRORS)!');
   } finally {

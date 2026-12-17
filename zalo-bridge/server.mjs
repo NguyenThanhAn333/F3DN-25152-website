@@ -1,8 +1,12 @@
+import crypto from 'node:crypto';
 import express from 'express';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { Zalo, ThreadType, LoginQRCallbackEventType } from 'zca-js';
 
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const CHAT_HTML_PATH = path.join(__dirname, 'chat.html');
 const PORT = Number(process.env.ZALO_BRIDGE_PORT || process.env.PORT || 3456);
 const HOST =
   process.env.HOST ||
@@ -11,6 +15,7 @@ const WEBHOOK_SECRET = (process.env.ZALO_WEBHOOK_SECRET || process.env.WEBHOOK_S
 const SESSION_PATH = path.resolve(process.env.ZALO_SESSION_PATH || './session.json');
 const QR_PATH = path.resolve('./qr.png');
 const FORCE_RELOGIN = process.argv.includes('--relogin');
+const DEVICE_COOKIE_NAME = 'f3dn_zalo_dev';
 
 const app = express();
 app.use(express.json({ limit: '1mb' }));
@@ -24,6 +29,114 @@ let qrStatus = 'idle'; // idle | waiting_qr | scanned | ready | error
 let lastError = null;
 let loginInFlight = false;
 let directoryCache = null; // { expiresAt: number, data: { friends, groups } }
+let lockedDeviceHash = null; // Single-device lock for Web Chat
+const messagesByThread = new Map(); // rawThreadId -> Array<{ id, ts, text, isSelf, senderId, senderName, isGroup }>
+const recentThreadMeta = new Map(); // rawThreadId -> { threadId, name, isGroup, lastText, lastTs }
+
+function parseCookies(req) {
+  const out = {};
+  const raw = String(req.headers.cookie || '');
+  for (const part of raw.split(';')) {
+    const idx = part.indexOf('=');
+    if (idx <= 0) continue;
+    const k = part.slice(0, idx).trim();
+    const v = part.slice(idx + 1).trim();
+    if (k) out[k] = decodeURIComponent(v);
+  }
+  return out;
+}
+
+function hashDeviceToken(token) {
+  return crypto.createHash('sha256').update(`f3dn:zalo:dev:${token}`).digest('hex');
+}
+
+function ensureSingleDevice(req, res, { autoBind = false } = {}) {
+  const cookies = parseCookies(req);
+  const existingToken = cookies[DEVICE_COOKIE_NAME];
+  const existingHash = existingToken ? hashDeviceToken(existingToken) : null;
+
+  if (!lockedDeviceHash) {
+    if (!autoBind) {
+      return false;
+    }
+    const newToken = crypto.randomBytes(32).toString('hex');
+    lockedDeviceHash = hashDeviceToken(newToken);
+    const isSecure = req.secure || req.headers['x-forwarded-proto'] === 'https';
+    res.setHeader(
+      'Set-Cookie',
+      `${DEVICE_COOKIE_NAME}=${newToken}; Path=/; HttpOnly; SameSite=Lax; Max-Age=2592000${isSecure ? '; Secure' : ''}`
+    );
+    return true;
+  }
+
+  return Boolean(existingHash && existingHash === lockedDeviceHash);
+}
+
+function recordChatMessage(threadId, entry) {
+  const key = String(threadId || '').trim();
+  if (!key) return;
+  const list = messagesByThread.get(key) || [];
+  if (entry.id && list.some((m) => m.id === entry.id)) return;
+  list.push(entry);
+  if (list.length > 200) list.splice(0, list.length - 200);
+  messagesByThread.set(key, list);
+
+  const prevMeta = recentThreadMeta.get(key);
+  let resolvedName = entry.threadName || prevMeta?.name || '';
+  if (!resolvedName && directoryCache?.data) {
+    if (entry.isGroup) {
+      const g = directoryCache.data.groups.find((x) => x.groupId === `group:${key}`);
+      if (g) resolvedName = g.name;
+    } else {
+      const f = directoryCache.data.friends.find((x) => x.userId === key);
+      if (f) resolvedName = f.name;
+    }
+  }
+  recentThreadMeta.set(key, {
+    threadId: key,
+    name: resolvedName || key,
+    isGroup: Boolean(entry.isGroup),
+    lastText: entry.text.slice(0, 120),
+    lastTs: entry.ts || Date.now(),
+  });
+}
+
+function attachZaloListener(api) {
+  if (!api?.listener) return;
+  try {
+    api.listener.on('message', (msg) => {
+      try {
+        const isGroup = msg.type === ThreadType.Group;
+        const threadId = String(msg.threadId || '');
+        const rawContent = msg.data?.content;
+        const text =
+          typeof rawContent === 'string'
+            ? rawContent
+            : rawContent && typeof rawContent === 'object'
+              ? String(rawContent.title || rawContent.description || '[Đính kèm]')
+              : '[Tin nhắn]';
+        recordChatMessage(threadId, {
+          id: String(msg.data?.msgId || `${Date.now()}_${Math.random()}`),
+          ts: Number(msg.data?.ts) || Date.now(),
+          text,
+          isSelf: Boolean(msg.isSelf),
+          senderId: String(msg.data?.uidFrom || ''),
+          senderName: String(msg.data?.dName || ''),
+          isGroup,
+        });
+      } catch {
+        // ignore malformed message event
+      }
+    });
+    api.listener.on('error', (err) => {
+      console.warn('Zalo listener warning:', err?.message || err);
+    });
+    api.listener.start();
+    console.log('👂 Zalo realtime message listener started.');
+  } catch (err) {
+    console.warn('Không thể bật Zalo listener:', err?.message || err);
+  }
+}
 
 function isAuthorized(req) {
   if (!WEBHOOK_SECRET) return true;
@@ -119,7 +232,7 @@ async function startQrLogin() {
   zaloApi = null;
 
   try {
-    const zalo = new Zalo({ selfListen: false });
+    const zalo = new Zalo({ selfListen: true });
     console.log(`\n📱 Đang tạo mã QR đăng nhập Zalo Bot...`);
     console.log(`   - File QR cục bộ: ${QR_PATH}`);
     console.log(`   - Hoặc mở trình duyệt: /zalo-hook/qr?secret=<ZALO_WEBHOOK_SECRET>\n`);
@@ -160,6 +273,7 @@ async function startQrLogin() {
     qrStatus = 'ready';
     latestQrImageDataUrl = null;
     console.log(`✅ F3DN Zalo Bot đã sẵn sàng! (${botDisplayName || 'Logged in'})`);
+    attachZaloListener(api);
     await printRosterSummary(api);
   } catch (err) {
     qrStatus = 'error';
@@ -176,11 +290,12 @@ async function initZalo() {
     if (saved) {
       try {
         console.log(`🔐 Tìm thấy session từ ${saved.source}, đang tự động đăng nhập lại...`);
-        const zalo = new Zalo({ selfListen: false });
+        const zalo = new Zalo({ selfListen: true });
         zaloApi = await zalo.login(saved.credentials);
         readyAt = new Date().toISOString();
         qrStatus = 'ready';
         console.log('✅ Tự động đăng nhập Zalo Bot từ session thành công!');
+        attachZaloListener(zaloApi);
         return;
       } catch (err) {
         console.warn('⚠️ Session cũ đã hết hạn hoặc không hợp lệ, chuyển sang quét QR mới:', err?.message || err);
@@ -219,6 +334,7 @@ app.get(['/qr', '/zalo-hook/qr'], (req, res) => {
         `<p>Tài khoản: <b>${botDisplayName || 'F3DN Bot'}</b> · Ready at: ${readyAt}</p>` +
         `<p><a href="/zalo-hook/ids?secret=${encodeURIComponent(WEBHOOK_SECRET)}" style="color:#8ba3c5">1. Xem danh sách Friends & Group IDs (JSON) →</a></p>` +
         `<p><a href="/zalo-hook/session-env?secret=${encodeURIComponent(WEBHOOK_SECRET)}" style="color:#7dd3b0">2. Copy chuỗi ZALO_SESSION_JSON để dán vào Render/Railway →</a></p>` +
+        `<p><a href="/zalo-hook/chat?secret=${encodeURIComponent(WEBHOOK_SECRET)}" style="color:#60a5fa;font-weight:700">3. Mở Web Chat Zalo (khóa đúng 1 thiết bị) →</a></p>` +
         `</div></body>`
     );
   }
@@ -321,6 +437,89 @@ app.get(['/ids', '/zalo-hook/ids'], async (req, res) => {
   } catch (err) {
     return res.status(500).json({ ok: false, error: String(err?.message || err) });
   }
+});
+
+// 1-Device-Locked Mini Zalo Web Chat UI
+app.get(['/chat', '/zalo-hook/chat'], async (req, res) => {
+  if (!isAuthorized(req)) {
+    return res.status(401).send('Unauthorized: thêm ?secret=<ZALO_WEBHOOK_SECRET> vào URL.');
+  }
+  const ok = ensureSingleDevice(req, res, { autoBind: true });
+  if (!ok) {
+    return res
+      .status(403)
+      .send(
+        `<!doctype html><meta charset="utf-8"><title>Đã khóa 1 thiết bị</title>` +
+          `<body style="font-family:system-ui;background:#02122f;color:#f0ecdd;display:grid;place-items:center;min-height:100vh;margin:0">` +
+          `<div style="text-align:center;padding:32px;border:1px solid rgba(248,113,113,.35);border-radius:20px;background:#0b1c38;max-width:420px">` +
+          `<h2 style="color:#f87171">🔒 Web Chat đang khóa cho 1 thiết bị duy nhất</h2>` +
+          `<p style="opacity:.8;line-height:1.6">Thiết bị này không phải thiết bị đã đăng ký. Hãy bấm nút <b>"Đổi thiết bị"</b> trên máy cũ (hoặc restart service trên Render) để chuyển sang máy này.</p>` +
+          `</div></body>`
+      );
+  }
+  try {
+    const html = await fs.readFile(CHAT_HTML_PATH, 'utf8');
+    res.setHeader('Content-Type', 'text/html; charset=utf-8');
+    return res.send(html);
+  } catch (err) {
+    return res.status(500).send('Không đọc được chat.html: ' + String(err?.message || err));
+  }
+});
+
+app.get(['/chat/api/messages', '/zalo-hook/chat/api/messages'], (req, res) => {
+  if (!isAuthorized(req)) return res.status(401).json({ ok: false, error: 'Unauthorized' });
+  if (!ensureSingleDevice(req, res, { autoBind: false })) {
+    return res.status(403).json({ ok: false, error: 'Thiết bị không khớp khóa 1 thiết bị.' });
+  }
+  const threadId = typeof req.query?.threadId === 'string' ? req.query.threadId.trim() : '';
+  const recent = Array.from(recentThreadMeta.values()).sort((a, b) => b.lastTs - a.lastTs);
+  return res.json({
+    ok: true,
+    recent,
+    messages: threadId ? messagesByThread.get(threadId) || [] : [],
+  });
+});
+
+app.post(['/chat/api/send', '/zalo-hook/chat/api/send'], async (req, res) => {
+  if (!isAuthorized(req)) return res.status(401).json({ ok: false, error: 'Unauthorized' });
+  if (!ensureSingleDevice(req, res, { autoBind: false })) {
+    return res.status(403).json({ ok: false, error: 'Thiết bị không khớp khóa 1 thiết bị.' });
+  }
+  if (!zaloApi) return res.status(503).json({ ok: false, error: 'Zalo Bot chưa đăng nhập.' });
+  const { targetId, targetName, messageText } = req.body || {};
+  const cleanTarget = String(targetId || '').trim();
+  const cleanText = String(messageText || '').trim();
+  if (!cleanTarget || !cleanText) {
+    return res.status(400).json({ ok: false, error: 'Thiếu targetId hoặc messageText' });
+  }
+  const isGroup = cleanTarget.toLowerCase().startsWith('group:');
+  const rawId = isGroup ? cleanTarget.slice(6).trim() : cleanTarget;
+  try {
+    await zaloApi.sendMessage(cleanText, rawId, isGroup ? ThreadType.Group : ThreadType.User);
+    recordChatMessage(rawId, {
+      id: `out_${Date.now()}_${Math.random()}`,
+      ts: Date.now(),
+      text: cleanText,
+      isSelf: true,
+      senderId: 'self',
+      senderName: botDisplayName || 'Bạn (Bot)',
+      threadName: targetName ? String(targetName) : undefined,
+      isGroup,
+    });
+    return res.json({ ok: true });
+  } catch (err) {
+    return res.status(500).json({ ok: false, error: String(err?.message || err) });
+  }
+});
+
+app.post(['/chat/api/unlock-device', '/zalo-hook/chat/api/unlock-device'], (req, res) => {
+  if (!isAuthorized(req)) return res.status(401).json({ ok: false, error: 'Unauthorized' });
+  if (!ensureSingleDevice(req, res, { autoBind: false })) {
+    return res.status(403).json({ ok: false, error: 'Chỉ thiết bị đang giữ khóa mới được mở khóa.' });
+  }
+  lockedDeviceHash = null;
+  res.setHeader('Set-Cookie', `${DEVICE_COOKIE_NAME}=; Path=/; HttpOnly; Max-Age=0`);
+  return res.json({ ok: true });
 });
 
 // Main Webhook endpoint called by 25152.vn

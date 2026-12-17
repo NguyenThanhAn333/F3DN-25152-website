@@ -1830,7 +1830,7 @@ export async function fetchZaloDirectory(config: ReminderBotConfig): Promise<Zal
 
   const idsUrl = deriveZaloDirectoryUrl(validation.normalizedUrl);
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), OUTBOUND_TIMEOUT_MS);
+  const timer = setTimeout(() => controller.abort(), 35_000);
 
   try {
     const headers: Record<string, string> = {
@@ -1960,7 +1960,7 @@ export async function fetchZaloDirectory(config: ReminderBotConfig): Promise<Zal
       statusCode: isAbort ? 504 : 502,
       code: isAbort ? 'BRIDGE_TIMEOUT' : 'BRIDGE_NETWORK_ERROR',
       error: isAbort
-        ? 'Hết thời gian kết nối Zalo Bridge (12s). Bridge có thể đang khởi động lại, vui lòng thử lại.'
+        ? 'Hết thời gian kết nối Zalo Bridge (35s). Bridge có thể đang khởi động lại, vui lòng thử lại sau vài giây.'
         : err instanceof Error
           ? err.message
           : 'Không thể kết nối tới Zalo Bridge.',

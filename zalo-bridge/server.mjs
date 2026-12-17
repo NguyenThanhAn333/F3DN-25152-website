@@ -23,6 +23,7 @@ let latestCredentials = null;
 let qrStatus = 'idle'; // idle | waiting_qr | scanned | ready | error
 let lastError = null;
 let loginInFlight = false;
+let directoryCache = null; // { expiresAt: number, data: { friends, groups } }
 
 function isAuthorized(req) {
   if (!WEBHOOK_SECRET) return true;
@@ -254,7 +255,7 @@ app.get(['/session-env', '/zalo-hook/session-env'], (req, res) => {
   );
 });
 
-// List friends & groups JSON (protected by ZALO_WEBHOOK_SECRET)
+// List friends & groups JSON (protected by ZALO_WEBHOOK_SECRET, parallel batched + 3-min cache)
 app.get(['/ids', '/zalo-hook/ids'], async (req, res) => {
   if (!isAuthorized(req)) {
     return res.status(401).json({ ok: false, error: 'Unauthorized' });
@@ -262,29 +263,61 @@ app.get(['/ids', '/zalo-hook/ids'], async (req, res) => {
   if (!zaloApi) {
     return res.status(503).json({ ok: false, error: 'Zalo Bot chưa đăng nhập.' });
   }
+  const forceRefresh = req.query?.force === '1' || req.query?.force === 'true';
+  if (!forceRefresh && directoryCache && directoryCache.expiresAt > Date.now()) {
+    return res.json({ ok: true, cached: true, ...directoryCache.data });
+  }
   try {
-    const friends = (await zaloApi.getAllFriends()) || [];
-    const groupsRes = await zaloApi.getAllGroups();
+    const [friendsRaw, groupsRes] = await Promise.all([
+      zaloApi.getAllFriends().catch(() => []),
+      zaloApi.getAllGroups().catch(() => ({ gridVerMap: {} })),
+    ]);
+    const friends = Array.isArray(friendsRaw) ? friendsRaw : [];
     const groupIds = Object.keys(groupsRes?.gridVerMap || {});
-    const groups = [];
-    for (const gid of groupIds) {
-      let name = gid;
+
+    // Fetch group info in parallel chunks of 10 (instead of sequential loop)
+    const groupNameMap = new Map();
+    const CHUNK_SIZE = 10;
+    for (let i = 0; i < groupIds.length; i += CHUNK_SIZE) {
+      const chunk = groupIds.slice(i, i + CHUNK_SIZE);
       try {
-        const info = await zaloApi.getGroupInfo(gid);
-        name = info?.gridInfoMap?.[gid]?.name || gid;
+        const batchInfo = await zaloApi.getGroupInfo(chunk);
+        const infoMap = batchInfo?.gridInfoMap || {};
+        for (const gid of chunk) {
+          if (infoMap[gid]?.name) {
+            groupNameMap.set(gid, infoMap[gid].name);
+          }
+        }
       } catch {
-        // ignore
+        // Fallback: parallel per-group within this chunk
+        await Promise.allSettled(
+          chunk.map(async (gid) => {
+            try {
+              const info = await zaloApi.getGroupInfo(gid);
+              const name = info?.gridInfoMap?.[gid]?.name;
+              if (name) groupNameMap.set(gid, name);
+            } catch {
+              // ignore individual group error
+            }
+          })
+        );
       }
-      groups.push({ name, groupId: `group:${gid}` });
     }
-    return res.json({
-      ok: true,
+
+    const groups = groupIds.map((gid) => ({
+      name: groupNameMap.get(gid) || gid,
+      groupId: `group:${gid}`,
+    }));
+
+    const data = {
       friends: friends.map((f) => ({
         name: f.displayName || f.zaloName || 'Unknown',
         userId: String(f.userId),
       })),
       groups,
-    });
+    };
+    directoryCache = { expiresAt: Date.now() + 3 * 60 * 1000, data };
+    return res.json({ ok: true, cached: false, ...data });
   } catch (err) {
     return res.status(500).json({ ok: false, error: String(err?.message || err) });
   }

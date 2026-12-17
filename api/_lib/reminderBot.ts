@@ -70,6 +70,9 @@ export interface PublicReminderBotConfig {
   enabled: boolean;
   gmailEnabled: boolean;
   zaloEnabled: boolean;
+  zaloDmEnabled: boolean;
+  zaloGroupEnabled: boolean;
+  zaloGroupId: string;
   zaloMode: 'webhook' | 'oa';
   zaloWebhookUrl: string;
   hasZaloWebhookSecret: boolean;
@@ -185,6 +188,9 @@ export function sanitizeReminderConfigForClient(cfg: ReminderBotConfig): PublicR
     enabled: normalized.enabled,
     gmailEnabled: normalized.gmailEnabled,
     zaloEnabled: normalized.zaloEnabled,
+    zaloDmEnabled: normalized.zaloDmEnabled,
+    zaloGroupEnabled: normalized.zaloGroupEnabled,
+    zaloGroupId: normalized.zaloGroupId,
     zaloMode: normalized.zaloMode,
     zaloWebhookUrl: normalized.zaloWebhookUrl,
     hasZaloWebhookSecret: Boolean(normalized.zaloWebhookSecret),
@@ -200,6 +206,13 @@ export function sanitizeReminderConfigForClient(cfg: ReminderBotConfig): PublicR
     lastRunAt: normalized.lastRunAt,
     lastAutoRunDateVn: normalized.lastAutoRunDateVn,
   };
+}
+
+export function normalizeZaloGroupId(rawGroupId: string): string {
+  const trimmed = (rawGroupId || '').trim();
+  if (!trimmed) return '';
+  const stripped = trimmed.replace(/^(?:group:\s*)+/i, '').trim();
+  return stripped ? `group:${stripped}` : '';
 }
 
 function isPrivateIpv4(ip: string): boolean {
@@ -478,6 +491,60 @@ export function buildZaloMessageText(
   );
 
   return lines.join('\n');
+}
+
+export function buildGroupReminderMessageText(
+  digests: MemberReminderDigest[],
+  overallSummary: ReminderPreviewResult['summary'],
+  displayDate: string
+): string {
+  const siteBase = getSiteBaseUrl();
+  const lines: string[] = [
+    `[F3DN #25152] Tổng hợp Deadline ngày ${displayDate}`,
+    `Toàn đội có ${overallSummary.membersWithDeadlines} thành viên cần chú ý · ${overallSummary.totalItems} nhiệm vụ (${overallSummary.overdue} quá hạn · ${overallSummary.today} hôm nay · ${overallSummary.upcoming} sắp đến hạn):`,
+  ];
+
+  digests.forEach((digest, idx) => {
+    const statsParts: string[] = [];
+    if (digest.summary.overdue > 0) statsParts.push(`${digest.summary.overdue} quá hạn`);
+    if (digest.summary.today > 0) statsParts.push(`${digest.summary.today} hôm nay`);
+    if (digest.summary.upcoming > 0) statsParts.push(`${digest.summary.upcoming} sắp đến hạn`);
+
+    const classSuffix = digest.member.className ? ` (${digest.member.className})` : '';
+    lines.push(
+      '',
+      `${idx + 1}. ${digest.member.displayName}${classSuffix} — ${statsParts.join(' · ')}`
+    );
+
+    for (const item of digest.items) {
+      const icon = item.urgency === 'overdue' ? '🔴' : item.urgency === 'today' ? '🟠' : '🔵';
+      const tag = item.source === 'team-task' ? '[Team]' : `[Sheet${item.code ? ` ${item.code}` : ''}]`;
+      lines.push(
+        `  • ${icon} ${tag} ${item.title} — Hạn ${item.dueDateDisplay} (${formatDaysLeftVi(item.daysLeft)})`
+      );
+    }
+  });
+
+  lines.push(
+    '',
+    `Cập nhật tiến độ & nộp báo cáo tại:`,
+    `• Quản lý đội: ${siteBase}/#/team`,
+    `• Điểm danh & Deadlines: ${siteBase}/#/attendance`,
+    `— F3DN Deadline Reminder Bot`
+  );
+
+  return lines.join('\n');
+}
+
+function computeGroupDigestFingerprint(
+  digests: MemberReminderDigest[],
+  normalizedGroupId: string
+): string {
+  const raw = [
+    normalizedGroupId,
+    ...digests.map((d) => `${d.member.id}:${d.fingerprint}`).sort(),
+  ].join('|');
+  return crypto.createHash('sha256').update(raw).digest('hex').slice(0, 16);
 }
 
 function escapeHtml(raw: string): string {
@@ -1019,11 +1086,121 @@ async function sendZaloForDigest(
   }
 }
 
+const GROUP_RECIPIENT_ID = 'zalo_group';
+const GROUP_DISPLAY_NAME = 'Nhóm Zalo F3DN';
+
+async function sendZaloForGroup(
+  preview: ReminderPreviewResult,
+  config: ReminderBotConfig,
+  normalizedGroupId: string
+): Promise<{ sent: boolean; provider?: string; error?: string }> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), OUTBOUND_TIMEOUT_MS);
+
+  try {
+    if (config.zaloMode === 'oa') {
+      return {
+        sent: false,
+        provider: 'zalo-oa',
+        error:
+          'Zalo OA API v3 không hỗ trợ gửi vào Nhóm Zalo. Vui lòng chuyển sang chế độ Zalo Webhook (zca-js/n8n).',
+      };
+    }
+
+    if (!normalizedGroupId) {
+      return {
+        sent: false,
+        provider: 'zalo-webhook',
+        error: 'Chưa cấu hình Zalo Group ID.',
+      };
+    }
+
+    const validation = await validateExternalWebhookUrl(config.zaloWebhookUrl, { resolveDns: true });
+    if (!validation.valid || !validation.normalizedUrl) {
+      return {
+        sent: false,
+        provider: 'zalo-webhook',
+        error: validation.error || 'Zalo Webhook URL không hợp lệ.',
+      };
+    }
+
+    const headers: Record<string, string> = {
+      'Content-Type': 'application/json',
+      'User-Agent': 'F3DN-Deadline-Bot/1.0',
+    };
+    if (config.zaloWebhookSecret.trim()) {
+      headers['X-Webhook-Secret'] = config.zaloWebhookSecret.trim();
+    }
+
+    const displayDate = formatIsoToDmy(preview.dateKey);
+    const messageText = buildGroupReminderMessageText(preview.digests, preview.summary, displayDate);
+    const groupItems = preview.digests.flatMap((d) =>
+      d.items.map((item) => ({
+        ...item,
+        memberId: d.member.id,
+        memberName: d.member.displayName,
+        className: d.member.className,
+        department: d.member.department,
+      }))
+    );
+
+    const resp = await fetch(validation.normalizedUrl, {
+      method: 'POST',
+      redirect: 'manual',
+      signal: controller.signal,
+      headers,
+      body: JSON.stringify({
+        event: 'deadline_reminder_group',
+        sentAt: new Date().toISOString(),
+        dateKey: preview.dateKey,
+        member: {
+          id: 'group',
+          displayName: GROUP_DISPLAY_NAME,
+          department: 'all',
+          zaloUserId: normalizedGroupId,
+        },
+        summary: preview.summary,
+        membersCount: preview.digests.length,
+        items: groupItems,
+        messageText,
+      }),
+    });
+
+    if (resp.status >= 300 && resp.status < 400) {
+      return {
+        sent: false,
+        provider: 'zalo-webhook',
+        error: `Webhook không được phép chuyển hướng (HTTP ${resp.status}) để đảm bảo an toàn SSRF.`,
+      };
+    }
+
+    if (!resp.ok) {
+      const body = await resp.text().catch(() => '');
+      return {
+        sent: false,
+        provider: 'zalo-webhook',
+        error: `Webhook HTTP ${resp.status}: ${body.slice(0, 160)}`,
+      };
+    }
+
+    return { sent: true, provider: 'zalo-webhook' };
+  } catch (err) {
+    return {
+      sent: false,
+      provider: config.zaloMode === 'oa' ? 'zalo-oa' : 'zalo-webhook',
+      error: err instanceof Error ? err.message : 'Lỗi kết nối Zalo',
+    };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 let reminderRunQueue: Promise<unknown> = Promise.resolve();
 
 export function runDeadlineReminders(opts: {
   channels?: ReminderChannel[];
   memberId?: string;
+  target?: 'all' | 'group';
   force?: boolean;
   triggeredBy: 'cron' | 'manual' | 'scheduler';
   forceSheetSync?: boolean;
@@ -1040,6 +1217,7 @@ export function runDeadlineReminders(opts: {
 async function runDeadlineRemindersInternal(opts: {
   channels?: ReminderChannel[];
   memberId?: string;
+  target?: 'all' | 'group';
   force?: boolean;
   triggeredBy: 'cron' | 'manual' | 'scheduler';
   forceSheetSync?: boolean;
@@ -1062,13 +1240,18 @@ async function runDeadlineRemindersInternal(opts: {
     };
   }
 
+  const isGroupOnly = opts.target === 'group' || opts.memberId === '__group__';
+  const effectiveMemberId = isGroupOnly ? undefined : opts.memberId;
+
   const activeChannels: ReminderChannel[] =
     opts.channels && opts.channels.length > 0
       ? Array.from(new Set(opts.channels))
-      : ([
-          ...(cfg.gmailEnabled ? (['gmail'] as const) : []),
-          ...(cfg.zaloEnabled ? (['zalo'] as const) : []),
-        ] as ReminderChannel[]);
+      : isGroupOnly
+        ? (['zalo'] as ReminderChannel[])
+        : ([
+            ...(cfg.gmailEnabled ? (['gmail'] as const) : []),
+            ...(cfg.zaloEnabled ? (['zalo'] as const) : []),
+          ] as ReminderChannel[]);
 
   if (activeChannels.length === 0) {
     return {
@@ -1084,7 +1267,7 @@ async function runDeadlineRemindersInternal(opts: {
 
   const preview = await buildMemberReminderDigests(dbSnapshot, cfg, {
     forceSheetSync: opts.forceSheetSync,
-    memberId: opts.memberId,
+    memberId: effectiveMemberId,
   });
 
   const results: ReminderSendEntryResult[] = [];
@@ -1093,57 +1276,165 @@ async function runDeadlineRemindersInternal(opts: {
   let failedCount = 0;
   let skippedCount = 0;
 
-  for (const digest of preview.digests) {
-    for (const channel of activeChannels) {
-      const alreadySent =
-        channel === 'gmail' ? digest.alreadySentToday.gmail : digest.alreadySentToday.zalo;
+  if (!isGroupOnly) {
+    for (const digest of preview.digests) {
+      for (const channel of activeChannels) {
+        if (channel === 'zalo' && !cfg.zaloDmEnabled) {
+          if (effectiveMemberId) {
+            failedCount += 1;
+            results.push({
+              memberId: digest.member.id,
+              memberName: digest.member.displayName,
+              channel: 'zalo',
+              status: 'failed',
+              itemCount: digest.summary.total,
+              provider: cfg.zaloMode === 'oa' ? 'zalo-oa' : 'zalo-webhook',
+              error:
+                'Chức năng gửi Inbox riêng từng thành viên đang tắt. Hãy bật lại trong cấu hình nếu muốn gửi riêng.',
+            });
+          }
+          continue;
+        }
 
-      if (!opts.force && alreadySent) {
-        skippedCount += 1;
+        const alreadySent =
+          channel === 'gmail' ? digest.alreadySentToday.gmail : digest.alreadySentToday.zalo;
+
+        if (!opts.force && alreadySent) {
+          skippedCount += 1;
+          results.push({
+            memberId: digest.member.id,
+            memberName: digest.member.displayName,
+            channel,
+            status: 'skipped',
+            itemCount: digest.summary.total,
+          });
+          continue;
+        }
+
+        const sendRes =
+          channel === 'gmail'
+            ? await sendGmailForDigest(digest)
+            : await sendZaloForDigest(digest, cfg);
+
+        const status: ReminderDeliveryStatus = sendRes.sent ? 'sent' : 'failed';
+        if (status === 'sent') sentCount += 1;
+        else failedCount += 1;
+
         results.push({
           memberId: digest.member.id,
           memberName: digest.member.displayName,
           channel,
-          status: 'skipped',
+          status,
           itemCount: digest.summary.total,
+          provider: sendRes.provider,
+          error: sendRes.error,
         });
-        continue;
+
+        newLogs.push({
+          id: `remlog_${crypto.randomBytes(6).toString('hex')}`,
+          dateKey: digest.dateKey,
+          memberId: digest.member.id,
+          memberName: digest.member.displayName,
+          memberEmail: digest.member.email,
+          channel,
+          status,
+          itemCount: digest.summary.total,
+          fingerprint: digest.fingerprint,
+          provider: sendRes.provider,
+          error: sendRes.error,
+          triggeredBy: opts.triggeredBy,
+          sentAt: new Date().toISOString(),
+        });
       }
+    }
+  }
 
-      const sendRes =
-        channel === 'gmail'
-          ? await sendGmailForDigest(digest)
-          : await sendZaloForDigest(digest, cfg);
+  // Zalo Group summary delivery (1 aggregated POST for the whole team)
+  const normalizedGroupId = normalizeZaloGroupId(cfg.zaloGroupId);
+  if (isGroupOnly && !activeChannels.includes('zalo')) {
+    failedCount += 1;
+    results.push({
+      memberId: GROUP_RECIPIENT_ID,
+      memberName: GROUP_DISPLAY_NAME,
+      channel: 'zalo',
+      status: 'failed',
+      itemCount: preview.summary.totalItems,
+      provider: cfg.zaloMode === 'oa' ? 'zalo-oa' : 'zalo-webhook',
+      error: 'Gửi nhắc vào Nhóm chỉ hỗ trợ kênh Zalo.',
+    });
+  }
+  const shouldAttemptGroup =
+    activeChannels.includes('zalo') &&
+    (isGroupOnly || (!effectiveMemberId && cfg.zaloGroupEnabled && Boolean(normalizedGroupId)));
 
-      const status: ReminderDeliveryStatus = sendRes.sent ? 'sent' : 'failed';
-      if (status === 'sent') sentCount += 1;
-      else failedCount += 1;
-
+  if (shouldAttemptGroup) {
+    if (isGroupOnly && (!cfg.zaloGroupEnabled || !normalizedGroupId)) {
+      const errMsg = !cfg.zaloGroupEnabled
+        ? 'Chức năng gửi vào Nhóm Zalo đang tắt. Hãy bật và lưu cấu hình trước.'
+        : 'Chưa cấu hình Zalo Group ID.';
+      failedCount += 1;
       results.push({
-        memberId: digest.member.id,
-        memberName: digest.member.displayName,
-        channel,
-        status,
-        itemCount: digest.summary.total,
-        provider: sendRes.provider,
-        error: sendRes.error,
+        memberId: GROUP_RECIPIENT_ID,
+        memberName: GROUP_DISPLAY_NAME,
+        channel: 'zalo',
+        status: 'failed',
+        itemCount: preview.summary.totalItems,
+        provider: cfg.zaloMode === 'oa' ? 'zalo-oa' : 'zalo-webhook',
+        error: errMsg,
       });
+    } else if (preview.digests.length > 0 && normalizedGroupId) {
+      const groupFingerprint = computeGroupDigestFingerprint(preview.digests, normalizedGroupId);
+      const existingLogs = dbSnapshot.teamManagement?.reminderLogs || [];
+      const alreadySentGroupToday = existingLogs.some(
+        (l) =>
+          l.dateKey === preview.dateKey &&
+          l.memberId === GROUP_RECIPIENT_ID &&
+          l.channel === 'zalo' &&
+          l.status === 'sent' &&
+          l.fingerprint === groupFingerprint
+      );
 
-      newLogs.push({
-        id: `remlog_${crypto.randomBytes(6).toString('hex')}`,
-        dateKey: digest.dateKey,
-        memberId: digest.member.id,
-        memberName: digest.member.displayName,
-        memberEmail: digest.member.email,
-        channel,
-        status,
-        itemCount: digest.summary.total,
-        fingerprint: digest.fingerprint,
-        provider: sendRes.provider,
-        error: sendRes.error,
-        triggeredBy: opts.triggeredBy,
-        sentAt: new Date().toISOString(),
-      });
+      if (!opts.force && alreadySentGroupToday) {
+        skippedCount += 1;
+        results.push({
+          memberId: GROUP_RECIPIENT_ID,
+          memberName: GROUP_DISPLAY_NAME,
+          channel: 'zalo',
+          status: 'skipped',
+          itemCount: preview.summary.totalItems,
+        });
+      } else {
+        const sendRes = await sendZaloForGroup(preview, cfg, normalizedGroupId);
+        const status: ReminderDeliveryStatus = sendRes.sent ? 'sent' : 'failed';
+        if (status === 'sent') sentCount += 1;
+        else failedCount += 1;
+
+        results.push({
+          memberId: GROUP_RECIPIENT_ID,
+          memberName: GROUP_DISPLAY_NAME,
+          channel: 'zalo',
+          status,
+          itemCount: preview.summary.totalItems,
+          provider: sendRes.provider,
+          error: sendRes.error,
+        });
+
+        newLogs.push({
+          id: `remlog_${crypto.randomBytes(6).toString('hex')}`,
+          dateKey: preview.dateKey,
+          memberId: GROUP_RECIPIENT_ID,
+          memberName: GROUP_DISPLAY_NAME,
+          memberEmail: normalizedGroupId,
+          channel: 'zalo',
+          status,
+          itemCount: preview.summary.totalItems,
+          fingerprint: groupFingerprint,
+          provider: sendRes.provider,
+          error: sendRes.error,
+          triggeredBy: opts.triggeredBy,
+          sentAt: new Date().toISOString(),
+        });
+      }
     }
   }
 

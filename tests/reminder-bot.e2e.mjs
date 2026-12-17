@@ -302,6 +302,9 @@ async function runTests() {
       cookie: owner2.cookie,
     });
     assert.equal(initCfg.status, 200);
+    assert.equal(initCfg.json.config.zaloDmEnabled, true, 'Default zaloDmEnabled must be true');
+    assert.equal(initCfg.json.config.zaloGroupEnabled, false, 'Default zaloGroupEnabled must be false');
+    assert.equal(initCfg.json.config.zaloGroupId, '', 'Default zaloGroupId must be empty');
     const memberAn = initCfg.json.members.find((m) => m.email === 'bolego0406@gmail.com');
     const memberNhan = initCfg.json.members.find((m) => m.email === 'lebathiennhan2010@gmail.com');
     assert.ok(memberAn && memberNhan, 'Seeded members An and Nhan must exist');
@@ -538,6 +541,207 @@ async function runTests() {
     assert.equal(oaFail.json.summary.failed, 1);
     assert.ok(oaFail.json.results[0].error.includes('Zalo OA Access Token'));
     console.log('   ✓ Zalo OA missing token error handling passed.');
+
+    // -------------------------------------------------------------------------
+    // Zalo Group & DM toggle E2E tests
+    const beforeGroupWebhookCount = webhook.received.length;
+
+    // Enable Group only (disable DM), set raw numeric Group ID without prefix
+    const groupCfgRes = await apiReq(srv2.baseUrl, '/api/team/reminders/config', {
+      method: 'PUT',
+      cookie: owner2.cookie,
+      body: {
+        zaloMode: 'webhook',
+        zaloWebhookUrl: webhook.url,
+        zaloDmEnabled: false,
+        zaloGroupEnabled: true,
+        zaloGroupId: '6977267660335643243',
+      },
+    });
+    assert.equal(groupCfgRes.status, 200);
+    assert.equal(groupCfgRes.json.config.zaloDmEnabled, false);
+    assert.equal(groupCfgRes.json.config.zaloGroupEnabled, true);
+    assert.equal(groupCfgRes.json.config.zaloGroupId, '6977267660335643243');
+
+    // Bulk send with DM off & Group on -> sends ONLY 1 group summary POST, 0 DMs
+    const groupOnlyBulk = await apiReq(srv2.baseUrl, '/api/team/reminders/send', {
+      method: 'POST',
+      cookie: owner2.cookie,
+      body: { channels: ['zalo'], force: false },
+    });
+    assert.equal(groupOnlyBulk.status, 200);
+    assert.equal(groupOnlyBulk.json.summary.sent, 1, 'Only 1 group message must be sent when DM is off');
+    assert.equal(groupOnlyBulk.json.summary.failed, 0);
+    assert.equal(groupOnlyBulk.json.summary.skipped, 0);
+    assert.equal(webhook.received.length, beforeGroupWebhookCount + 1);
+
+    const groupHook = webhook.received[webhook.received.length - 1];
+    assert.equal(groupHook.body.event, 'deadline_reminder_group');
+    assert.equal(groupHook.body.member.id, 'group');
+    assert.equal(groupHook.body.member.displayName, 'Nhóm Zalo F3DN');
+    assert.equal(groupHook.body.member.department, 'all');
+    assert.equal(
+      groupHook.body.member.zaloUserId,
+      'group:6977267660335643243',
+      'Group ID must be normalized with group: prefix'
+    );
+    assert.equal(groupHook.body.membersCount, 2);
+    assert.equal(groupHook.body.summary.totalItems, 4);
+    assert.equal(groupHook.body.items.length, 4);
+    assert.ok(groupHook.body.messageText.includes('Nguyễn Thành An'));
+    assert.ok(groupHook.body.messageText.includes('Lê Bá Thiện Nhân'));
+
+    // Same-day dedup for Zalo Group
+    const groupDedup = await apiReq(srv2.baseUrl, '/api/team/reminders/send', {
+      method: 'POST',
+      cookie: owner2.cookie,
+      body: { channels: ['zalo'], force: false },
+    });
+    assert.equal(groupDedup.status, 200);
+    assert.equal(groupDedup.json.summary.sent, 0);
+    assert.equal(groupDedup.json.summary.skipped, 1, 'Group reminder must dedup on same day');
+    assert.equal(webhook.received.length, beforeGroupWebhookCount + 1);
+
+    // Explicit group send via memberId: '__group__' with already-prefixed Group ID (no double prefix)
+    await apiReq(srv2.baseUrl, '/api/team/reminders/config', {
+      method: 'PUT',
+      cookie: owner2.cookie,
+      body: { zaloGroupId: 'GROUP:6977267660335643243' },
+    });
+    const groupManual1 = await apiReq(srv2.baseUrl, '/api/team/reminders/send', {
+      method: 'POST',
+      cookie: owner2.cookie,
+      body: { channels: ['zalo'], memberId: '__group__', force: true },
+    });
+    assert.equal(groupManual1.status, 200);
+    assert.equal(groupManual1.json.summary.sent, 1);
+    assert.equal(
+      webhook.received[webhook.received.length - 1].body.member.zaloUserId,
+      'group:6977267660335643243',
+      'Prefixed GROUP: ID must normalize cleanly without double prefix'
+    );
+
+    // Explicit group send via target: 'group'
+    const groupManual2 = await apiReq(srv2.baseUrl, '/api/team/reminders/send', {
+      method: 'POST',
+      cookie: owner2.cookie,
+      body: { target: 'group', force: true },
+    });
+    assert.equal(groupManual2.status, 200);
+    assert.equal(groupManual2.json.summary.sent, 1);
+
+    // Both DM + Group enabled: single member send must NOT trigger group; bulk force triggers 2 DMs + 1 Group
+    await apiReq(srv2.baseUrl, '/api/team/reminders/config', {
+      method: 'PUT',
+      cookie: owner2.cookie,
+      body: { zaloDmEnabled: true, zaloGroupEnabled: true, zaloGroupId: '6977267660335643243' },
+    });
+    const countBeforeSingle = webhook.received.length;
+    const singleWhileGroupOn = await apiReq(srv2.baseUrl, '/api/team/reminders/send', {
+      method: 'POST',
+      cookie: owner2.cookie,
+      body: { channels: ['zalo'], memberId: memberAn.id, force: true },
+    });
+    assert.equal(singleWhileGroupOn.status, 200);
+    assert.equal(singleWhileGroupOn.json.summary.sent, 1);
+    assert.equal(webhook.received.length, countBeforeSingle + 1);
+    assert.equal(webhook.received[webhook.received.length - 1].body.event, 'deadline_reminder');
+
+    const countBeforeBoth = webhook.received.length;
+    const bulkBoth = await apiReq(srv2.baseUrl, '/api/team/reminders/send', {
+      method: 'POST',
+      cookie: owner2.cookie,
+      body: { channels: ['zalo'], force: true },
+    });
+    assert.equal(bulkBoth.status, 200);
+    assert.equal(bulkBoth.json.summary.sent, 3, '2 DMs + 1 Group = 3 sends');
+    assert.equal(webhook.received.length, countBeforeBoth + 3);
+
+    // Group disabled guard & empty prefix guard
+    await apiReq(srv2.baseUrl, '/api/team/reminders/config', {
+      method: 'PUT',
+      cookie: owner2.cookie,
+      body: { zaloGroupEnabled: false },
+    });
+    const groupDisabledSend = await apiReq(srv2.baseUrl, '/api/team/reminders/send', {
+      method: 'POST',
+      cookie: owner2.cookie,
+      body: { channels: ['zalo'], memberId: '__group__', force: true },
+    });
+    assert.equal(groupDisabledSend.status, 200);
+    assert.equal(groupDisabledSend.json.summary.failed, 1);
+    assert.equal(webhook.received.length, countBeforeBoth + 3);
+
+    await apiReq(srv2.baseUrl, '/api/team/reminders/config', {
+      method: 'PUT',
+      cookie: owner2.cookie,
+      body: { zaloGroupEnabled: true, zaloGroupId: 'group:' },
+    });
+    const emptyPrefixSend = await apiReq(srv2.baseUrl, '/api/team/reminders/send', {
+      method: 'POST',
+      cookie: owner2.cookie,
+      body: { target: 'group', force: true },
+    });
+    assert.equal(emptyPrefixSend.status, 200);
+    assert.equal(emptyPrefixSend.json.summary.failed, 1);
+    assert.equal(webhook.received.length, countBeforeBoth + 3);
+
+    // Double-prefixed group:group:<id> normalizes cleanly to single group:<id>
+    await apiReq(srv2.baseUrl, '/api/team/reminders/config', {
+      method: 'PUT',
+      cookie: owner2.cookie,
+      body: { zaloDmEnabled: false, zaloGroupEnabled: true, zaloGroupId: 'group:GROUP:6977267660335643243' },
+    });
+    const doublePrefixSend = await apiReq(srv2.baseUrl, '/api/team/reminders/send', {
+      method: 'POST',
+      cookie: owner2.cookie,
+      body: { target: 'group', force: true },
+    });
+    assert.equal(doublePrefixSend.status, 200);
+    assert.equal(doublePrefixSend.json.summary.sent, 1);
+    assert.equal(
+      webhook.received[webhook.received.length - 1].body.member.zaloUserId,
+      'group:6977267660335643243',
+      'Repeated group: prefixes must collapse to a single group:<id>'
+    );
+
+    // Single-member Zalo send when zaloDmEnabled=false returns explicit failed error (not empty results)
+    const dmOffSingle = await apiReq(srv2.baseUrl, '/api/team/reminders/send', {
+      method: 'POST',
+      cookie: owner2.cookie,
+      body: { channels: ['zalo'], memberId: memberAn.id, force: true },
+    });
+    assert.equal(dmOffSingle.status, 200);
+    assert.equal(dmOffSingle.json.summary.failed, 1);
+    assert.equal(dmOffSingle.json.results.length, 1);
+    assert.ok(dmOffSingle.json.results[0].error.includes('Inbox riêng'));
+
+    // target: 'group' with channels: ['gmail'] returns explicit Zalo-only error
+    const groupGmailOnly = await apiReq(srv2.baseUrl, '/api/team/reminders/send', {
+      method: 'POST',
+      cookie: owner2.cookie,
+      body: { target: 'group', channels: ['gmail'], force: true },
+    });
+    assert.equal(groupGmailOnly.status, 200);
+    assert.equal(groupGmailOnly.json.summary.failed, 1);
+    assert.ok(groupGmailOnly.json.results[0].error.includes('Zalo'));
+
+    // Zalo OA mode rejects group send with clear message
+    await apiReq(srv2.baseUrl, '/api/team/reminders/config', {
+      method: 'PUT',
+      cookie: owner2.cookie,
+      body: { zaloMode: 'oa' },
+    });
+    const groupOaFail = await apiReq(srv2.baseUrl, '/api/team/reminders/send', {
+      method: 'POST',
+      cookie: owner2.cookie,
+      body: { target: 'group', force: true },
+    });
+    assert.equal(groupOaFail.status, 200);
+    assert.equal(groupOaFail.json.summary.failed, 1);
+    assert.ok(groupOaFail.json.results[0].error.includes('Zalo OA'));
+
+    console.log('   ✓ Zalo Group ID normalization, DM/Group toggles, dedup, and guards passed.');
 
     console.log('\nALL REMINDER BOT E2E TESTS PASSED (0 ERRORS)!');
   } finally {

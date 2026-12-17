@@ -530,6 +530,9 @@ export interface ReminderBotConfig {
   enabled: boolean;
   gmailEnabled: boolean;
   zaloEnabled: boolean;
+  zaloDmEnabled: boolean;
+  zaloGroupEnabled: boolean;
+  zaloGroupId: string;
   zaloMode: ReminderZaloMode;
   zaloWebhookUrl: string;
   zaloWebhookSecret: string;

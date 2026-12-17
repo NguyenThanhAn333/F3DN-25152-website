@@ -1005,6 +1005,9 @@ export const apiClient = {
     enabled?: boolean;
     gmailEnabled?: boolean;
     zaloEnabled?: boolean;
+    zaloDmEnabled?: boolean;
+    zaloGroupEnabled?: boolean;
+    zaloGroupId?: string;
     zaloMode?: ReminderZaloMode;
     zaloWebhookUrl?: string;
     zaloWebhookSecret?: string;
@@ -1029,6 +1032,7 @@ export const apiClient = {
   sendTeamReminders: (payload: {
     channels?: ReminderChannel[];
     memberId?: string;
+    target?: 'all' | 'group';
     force?: boolean;
     forceSheet?: boolean;
   }) =>

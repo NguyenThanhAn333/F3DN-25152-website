@@ -1904,6 +1904,11 @@ export async function handleTeamRoutes(
       if (typeof body.enabled === 'boolean') current.enabled = body.enabled;
       if (typeof body.gmailEnabled === 'boolean') current.gmailEnabled = body.gmailEnabled;
       if (typeof body.zaloEnabled === 'boolean') current.zaloEnabled = body.zaloEnabled;
+      if (typeof body.zaloDmEnabled === 'boolean') current.zaloDmEnabled = body.zaloDmEnabled;
+      if (typeof body.zaloGroupEnabled === 'boolean') current.zaloGroupEnabled = body.zaloGroupEnabled;
+      if (typeof body.zaloGroupId === 'string') {
+        current.zaloGroupId = body.zaloGroupId.trim().slice(0, 120);
+      }
       if (body.zaloMode === 'webhook' || body.zaloMode === 'oa') {
         current.zaloMode = body.zaloMode;
       }
@@ -2024,12 +2029,15 @@ export async function handleTeamRoutes(
       typeof body.memberId === 'string' && body.memberId.trim()
         ? body.memberId.trim().slice(0, 80)
         : undefined;
+    const target: 'all' | 'group' | undefined =
+      body.target === 'group' ? 'group' : body.target === 'all' ? 'all' : undefined;
     const force = body.force === true;
     const forceSheetSync = body.forceSheet === true;
 
     const runRes = await runDeadlineReminders({
       channels,
       memberId,
+      target,
       force,
       forceSheetSync,
       triggeredBy: 'manual',

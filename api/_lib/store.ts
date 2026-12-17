@@ -255,6 +255,9 @@ export function createDefaultReminderBotConfig(): ReminderBotConfig {
     enabled: false,
     gmailEnabled: true,
     zaloEnabled: false,
+    zaloDmEnabled: true,
+    zaloGroupEnabled: false,
+    zaloGroupId: '',
     zaloMode: 'webhook',
     zaloWebhookUrl: '',
     zaloWebhookSecret: '',
@@ -308,6 +311,10 @@ export function normalizeReminderBotConfig(
     enabled: typeof raw.enabled === 'boolean' ? raw.enabled : def.enabled,
     gmailEnabled: typeof raw.gmailEnabled === 'boolean' ? raw.gmailEnabled : def.gmailEnabled,
     zaloEnabled: typeof raw.zaloEnabled === 'boolean' ? raw.zaloEnabled : def.zaloEnabled,
+    zaloDmEnabled: typeof raw.zaloDmEnabled === 'boolean' ? raw.zaloDmEnabled : def.zaloDmEnabled,
+    zaloGroupEnabled:
+      typeof raw.zaloGroupEnabled === 'boolean' ? raw.zaloGroupEnabled : def.zaloGroupEnabled,
+    zaloGroupId: typeof raw.zaloGroupId === 'string' ? raw.zaloGroupId.trim().slice(0, 120) : '',
     zaloMode: raw.zaloMode === 'oa' ? 'oa' : 'webhook',
     zaloWebhookUrl: typeof raw.zaloWebhookUrl === 'string' ? raw.zaloWebhookUrl.trim().slice(0, 500) : '',
     zaloWebhookSecret:

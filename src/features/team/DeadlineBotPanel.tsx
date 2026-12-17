@@ -43,12 +43,20 @@ function formatDaysLeftLabel(daysLeft: number, isVi: boolean): string {
   return isVi ? `Còn ${daysLeft} ngày` : `${daysLeft}d left`;
 }
 
+function hasValidZaloGroupId(raw?: string): boolean {
+  const trimmed = (raw || '').trim();
+  if (!trimmed) return false;
+  return trimmed.replace(/^(?:group:\s*)+/i, '').trim().length > 0;
+}
+
 export const DeadlineBotPanel: React.FC<DeadlineBotPanelProps> = ({ isVi, me, onToast }) => {
   const [loading, setLoading] = useState(true);
   const [savingConfig, setSavingConfig] = useState(false);
+  const [savingGroupConfig, setSavingGroupConfig] = useState(false);
   const [savingZaloIds, setSavingZaloIds] = useState(false);
   const [refreshingPreview, setRefreshingPreview] = useState(false);
   const [runningBulk, setRunningBulk] = useState(false);
+  const [sendingGroup, setSendingGroup] = useState(false);
   const [sendingMemberKey, setSendingMemberKey] = useState<string | null>(null);
 
   const [config, setConfig] = useState<PublicReminderBotConfig | null>(null);
@@ -62,6 +70,9 @@ export const DeadlineBotPanel: React.FC<DeadlineBotPanelProps> = ({ isVi, me, on
   const [enabled, setEnabled] = useState(false);
   const [gmailEnabled, setGmailEnabled] = useState(true);
   const [zaloEnabled, setZaloEnabled] = useState(false);
+  const [zaloDmEnabled, setZaloDmEnabled] = useState(true);
+  const [zaloGroupEnabled, setZaloGroupEnabled] = useState(false);
+  const [zaloGroupId, setZaloGroupId] = useState('');
   const [zaloMode, setZaloMode] = useState<ReminderZaloMode>('webhook');
   const [zaloWebhookUrl, setZaloWebhookUrl] = useState('');
   const [newWebhookSecret, setNewWebhookSecret] = useState('');
@@ -85,6 +96,9 @@ export const DeadlineBotPanel: React.FC<DeadlineBotPanelProps> = ({ isVi, me, on
     setEnabled(cfg.enabled);
     setGmailEnabled(cfg.gmailEnabled);
     setZaloEnabled(cfg.zaloEnabled);
+    setZaloDmEnabled(cfg.zaloDmEnabled ?? true);
+    setZaloGroupEnabled(cfg.zaloGroupEnabled ?? false);
+    setZaloGroupId(cfg.zaloGroupId || '');
     setZaloMode(cfg.zaloMode);
     setZaloWebhookUrl(cfg.zaloWebhookUrl || '');
     setDaysBefore(cfg.daysBefore);
@@ -140,6 +154,9 @@ export const DeadlineBotPanel: React.FC<DeadlineBotPanelProps> = ({ isVi, me, on
         enabled,
         gmailEnabled,
         zaloEnabled,
+        zaloDmEnabled,
+        zaloGroupEnabled,
+        zaloGroupId: zaloGroupId.trim(),
         zaloMode,
         zaloWebhookUrl: zaloWebhookUrl.trim(),
         zaloWebhookSecret: newWebhookSecret.trim() || undefined,
@@ -211,7 +228,8 @@ export const DeadlineBotPanel: React.FC<DeadlineBotPanelProps> = ({ isVi, me, on
       const res = await apiClient.updateTeamReminderConfig({
         zaloUserIdByMemberId: cleaned,
       });
-      syncFormFromConfig(res.config);
+      setConfig(res.config);
+      setZaloMapDraft({ ...(res.config.zaloUserIdByMemberId || {}) });
       setMembers((prev) => prev.map((m) => ({ ...m, zaloUserId: cleaned[m.id] || '' })));
       const prevRes = await apiClient.getTeamReminderPreview(false);
       setPreview(prevRes);
@@ -227,6 +245,85 @@ export const DeadlineBotPanel: React.FC<DeadlineBotPanelProps> = ({ isVi, me, on
       });
     } finally {
       setSavingZaloIds(false);
+    }
+  };
+
+  const handleSaveGroupConfig = async () => {
+    setSavingGroupConfig(true);
+    try {
+      const res = await apiClient.updateTeamReminderConfig({
+        zaloDmEnabled,
+        zaloGroupEnabled,
+        zaloGroupId: zaloGroupId.trim(),
+      });
+      setConfig(res.config);
+      setZaloDmEnabled(res.config.zaloDmEnabled ?? true);
+      setZaloGroupEnabled(res.config.zaloGroupEnabled ?? false);
+      setZaloGroupId(res.config.zaloGroupId || '');
+      onToast({
+        title: isVi ? 'Đã lưu cấu hình Nhóm Zalo' : 'Saved Zalo Group settings',
+        type: 'success',
+      });
+    } catch (err) {
+      onToast({
+        title: isVi ? 'Lưu cấu hình Nhóm thất bại' : 'Failed to save Zalo Group settings',
+        message: err instanceof ApiError ? err.message : undefined,
+        type: 'error',
+      });
+    } finally {
+      setSavingGroupConfig(false);
+    }
+  };
+
+  const handleSendZaloGroup = async () => {
+    setSendingGroup(true);
+    try {
+      const res = await apiClient.sendTeamReminders({
+        channels: ['zalo'],
+        memberId: '__group__',
+        force: true,
+      });
+      setLogs(res.logs);
+      if (res.lastRunAt) {
+        setConfig((prev) => (prev ? { ...prev, lastRunAt: res.lastRunAt } : prev));
+      }
+      const prevRes = await apiClient.getTeamReminderPreview(false);
+      setPreview(prevRes);
+      const entry = res.results[0];
+      if (entry?.status === 'sent') {
+        onToast({
+          title: isVi
+            ? 'Đã gửi tổng hợp deadline vào Nhóm Zalo'
+            : 'Sent deadline summary to Zalo Group',
+          message: isVi
+            ? `Đã tổng hợp ${res.summary.targetedMembers} thành viên (${entry.itemCount} nhiệm vụ).`
+            : `Aggregated ${res.summary.targetedMembers} members (${entry.itemCount} items).`,
+          type: 'success',
+        });
+      } else if (!entry && res.summary.targetedMembers === 0) {
+        onToast({
+          title: isVi
+            ? 'Không có deadline nào cần gửi vào Nhóm'
+            : 'No deadlines to send to Zalo Group',
+          type: 'info',
+        });
+      } else {
+        onToast({
+          title: isVi ? 'Gửi vào Nhóm Zalo thất bại' : 'Failed to send to Zalo Group',
+          message:
+            entry?.error ||
+            (isVi ? 'Kiểm tra lại Webhook URL và Group ID.' : 'Check Webhook URL and Group ID.'),
+          type: 'error',
+        });
+      }
+    } catch (err) {
+      onToast({
+        title: isVi ? 'Gửi vào Nhóm Zalo thất bại' : 'Failed to send to Zalo Group',
+        message: err instanceof ApiError ? err.message : undefined,
+        type: 'error',
+      });
+    } finally {
+      setSendingGroup(false);
     }
   };
 
@@ -337,6 +434,13 @@ export const DeadlineBotPanel: React.FC<DeadlineBotPanelProps> = ({ isVi, me, on
       });
     }
   };
+
+  const savedGroupReady = Boolean(config?.zaloGroupEnabled && hasValidZaloGroupId(config?.zaloGroupId));
+  const groupConfigDirty =
+    config !== null &&
+    (zaloGroupEnabled !== (config.zaloGroupEnabled ?? false) ||
+      zaloDmEnabled !== (config.zaloDmEnabled ?? true) ||
+      zaloGroupId.trim() !== (config.zaloGroupId || '').trim());
 
   const filteredMembers = useMemo(() => {
     const q = memberSearch.trim().toLowerCase();
@@ -568,21 +672,40 @@ export const DeadlineBotPanel: React.FC<DeadlineBotPanelProps> = ({ isVi, me, on
                   : `Window: Overdue, Today, and Upcoming within ${preview?.daysBefore ?? daysBefore} days.`}
               </p>
             </div>
-            <button
-              type="button"
-              disabled={refreshingPreview}
-              onClick={() => void loadAll(true)}
-              className="px-3.5 py-2 rounded-xl text-xs font-bold border cursor-pointer transition hover:brightness-110 disabled:opacity-50"
-              style={{ background: 'var(--bg-raised)', borderColor: 'var(--line-strong)', color: 'var(--fg)' }}
-            >
-              {refreshingPreview
-                ? isVi
-                  ? 'Đang đồng bộ...'
-                  : 'Syncing...'
-                : isVi
-                  ? 'Đồng bộ lại Sheet & Làm mới'
-                  : 'Sync Sheet & Refresh'}
-            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              {savedGroupReady && (
+                <button
+                  type="button"
+                  disabled={sendingGroup}
+                  onClick={() => void handleSendZaloGroup()}
+                  className="px-3.5 py-2 rounded-xl text-xs font-bold border-0 cursor-pointer transition hover:brightness-110 disabled:opacity-50"
+                  style={{ background: 'var(--accent-fill)', color: 'var(--on-accent)' }}
+                >
+                  {sendingGroup
+                    ? isVi
+                      ? 'Đang gửi Nhóm Zalo...'
+                      : 'Sending to Group...'
+                    : isVi
+                      ? 'Gửi tổng hợp vào Nhóm Zalo'
+                      : 'Send Summary to Zalo Group'}
+                </button>
+              )}
+              <button
+                type="button"
+                disabled={refreshingPreview}
+                onClick={() => void loadAll(true)}
+                className="px-3.5 py-2 rounded-xl text-xs font-bold border cursor-pointer transition hover:brightness-110 disabled:opacity-50"
+                style={{ background: 'var(--bg-raised)', borderColor: 'var(--line-strong)', color: 'var(--fg)' }}
+              >
+                {refreshingPreview
+                  ? isVi
+                    ? 'Đang đồng bộ...'
+                    : 'Syncing...'
+                  : isVi
+                    ? 'Đồng bộ lại Sheet & Làm mới'
+                    : 'Sync Sheet & Refresh'}
+              </button>
+            </div>
           </div>
 
           {preview && preview.sheetSync.enabled && !preview.sheetSync.ok && (
@@ -772,9 +895,16 @@ export const DeadlineBotPanel: React.FC<DeadlineBotPanelProps> = ({ isVi, me, on
                         </button>
                         <button
                           type="button"
-                          disabled={sendingZalo}
+                          disabled={sendingZalo || config?.zaloDmEnabled === false}
+                          title={
+                            config?.zaloDmEnabled === false
+                              ? isVi
+                                ? 'Gửi Inbox riêng đang tắt trong cấu hình Zalo'
+                                : 'Individual Zalo DMs are disabled in settings'
+                              : undefined
+                          }
                           onClick={() => void handleSendSingleMember(digest, 'zalo')}
-                          className="px-3 py-1.5 rounded-xl text-xs font-bold border cursor-pointer transition hover:brightness-110 disabled:opacity-50"
+                          className="px-3 py-1.5 rounded-xl text-xs font-bold border cursor-pointer transition hover:brightness-110 disabled:opacity-50 disabled:cursor-not-allowed"
                           style={{
                             background: 'var(--bg-glass)',
                             borderColor: 'var(--line-strong)',
@@ -1134,6 +1264,53 @@ export const DeadlineBotPanel: React.FC<DeadlineBotPanelProps> = ({ isVi, me, on
                   </p>
                 </div>
               )}
+
+              {/* Synced Zalo Group & DM Controls */}
+              <div
+                className="rounded-xl border p-3 space-y-2.5 mt-2"
+                style={{ background: 'var(--bg-glass)', borderColor: 'var(--line)' }}
+              >
+                <div className="text-[11px] font-mono uppercase tracking-wider font-bold" style={{ color: 'var(--accent)' }}>
+                  {isVi ? 'Nhóm Zalo chung (Group ID) & Inbox riêng' : 'Shared Zalo Group (Group ID) & Direct DM'}
+                </div>
+                <label className="flex items-center gap-2.5 text-xs cursor-pointer" style={{ color: 'var(--fg)' }}>
+                  <input
+                    type="checkbox"
+                    checked={zaloGroupEnabled}
+                    onChange={(e) => setZaloGroupEnabled(e.target.checked)}
+                  />
+                  <span>
+                    {isVi ? 'Bật gửi bản tin tổng hợp vào Nhóm Zalo chung' : 'Enable aggregated summary to Shared Zalo Group'}
+                  </span>
+                </label>
+                <label className="flex items-center gap-2.5 text-xs cursor-pointer" style={{ color: 'var(--fg)' }}>
+                  <input
+                    type="checkbox"
+                    checked={zaloDmEnabled}
+                    onChange={(e) => setZaloDmEnabled(e.target.checked)}
+                  />
+                  <span>
+                    {isVi ? 'Bật gửi Inbox riêng cho từng thành viên' : 'Enable individual Direct Messages (DM)'}
+                  </span>
+                </label>
+                <label className="block space-y-1">
+                  <span className="text-[11px] font-semibold" style={{ color: 'var(--fg-muted)' }}>
+                    Zalo Group ID
+                  </span>
+                  <input
+                    type="text"
+                    placeholder={
+                      isVi
+                        ? 'VD: 6977267660335643243 hoặc group:6977267660335643243'
+                        : 'e.g. 6977267660335643243 or group:6977267660335643243'
+                    }
+                    value={zaloGroupId}
+                    onChange={(e) => setZaloGroupId(e.target.value)}
+                    className="w-full rounded-xl border px-3 py-2 text-xs font-mono"
+                    style={{ background: 'var(--bg-raised)', borderColor: 'var(--line-strong)', color: 'var(--fg)' }}
+                  />
+                </label>
+              </div>
             </div>
           </div>
 
@@ -1159,9 +1336,173 @@ export const DeadlineBotPanel: React.FC<DeadlineBotPanelProps> = ({ isVi, me, on
       {/* SUB-VIEW 3: MEMBER ZALO ID MAPPING */}
       {subView === 'zalo-ids' && (
         <section
-          className="rounded-3xl border p-5 sm:p-6 space-y-4"
+          className="rounded-3xl border p-5 sm:p-6 space-y-5"
           style={{ background: 'var(--bg-glass)', borderColor: 'var(--line-strong)' }}
         >
+          {/* Prominent Zalo Group Card */}
+          <div
+            className="rounded-2xl border p-4 sm:p-5 space-y-4"
+            style={{
+              background: 'var(--bg-raised)',
+              borderColor: zaloGroupEnabled ? 'var(--accent)' : 'var(--line-strong)',
+            }}
+          >
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div className="space-y-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <h3 className="text-sm sm:text-base font-bold" style={{ color: 'var(--fg)' }}>
+                    {isVi ? 'Nhóm Zalo chung (Group ID)' : 'Shared Zalo Group (Group ID)'}
+                  </h3>
+                  <span
+                    className="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold border"
+                    style={{
+                      background: zaloGroupEnabled ? 'rgba(34,197,94,0.12)' : 'var(--bg-glass)',
+                      borderColor: zaloGroupEnabled ? 'var(--green)' : 'var(--line)',
+                      color: zaloGroupEnabled ? 'var(--green)' : 'var(--fg-muted)',
+                    }}
+                  >
+                    {zaloGroupEnabled ? (isVi ? 'NHÓM: BẬT' : 'GROUP: ON') : isVi ? 'NHÓM: TẮT' : 'GROUP: OFF'}
+                  </span>
+                  <span
+                    className="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold border"
+                    style={{
+                      background: zaloDmEnabled ? 'var(--accent-soft)' : 'var(--bg-glass)',
+                      borderColor: zaloDmEnabled ? 'var(--accent)' : 'var(--line)',
+                      color: zaloDmEnabled ? 'var(--accent)' : 'var(--fg-muted)',
+                    }}
+                  >
+                    {zaloDmEnabled ? (isVi ? 'INBOX RIÊNG: BẬT' : 'DM: ON') : isVi ? 'INBOX RIÊNG: TẮT' : 'DM: OFF'}
+                  </span>
+                  {groupConfigDirty && (
+                    <span
+                      className="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold border"
+                      style={{
+                        background: 'rgba(245,158,11,0.12)',
+                        borderColor: 'var(--amber)',
+                        color: 'var(--amber)',
+                      }}
+                    >
+                      {isVi ? 'CHƯA LƯU' : 'UNSAVED'}
+                    </span>
+                  )}
+                </div>
+                <p className="text-xs" style={{ color: 'var(--fg-muted)' }}>
+                  {isVi
+                    ? 'Gửi 1 bản tin tổng hợp deadline toàn đội vào Nhóm Zalo qua Webhook (tự chuẩn hóa tiền tố group:<id> cho zca-js). Có thể bật/tắt độc lập với gửi inbox riêng.'
+                    : 'Sends 1 aggregated team deadline summary to a Zalo Group via Webhook (auto-normalized as group:<id>). Independently toggleable from personal DMs.'}
+                </p>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              <label
+                className="flex items-center justify-between gap-3 rounded-xl border px-3.5 py-2.5 cursor-pointer"
+                style={{
+                  background: zaloGroupEnabled ? 'var(--accent-soft)' : 'var(--bg-glass)',
+                  borderColor: zaloGroupEnabled ? 'var(--accent)' : 'var(--line)',
+                }}
+              >
+                <span className="text-xs font-bold" style={{ color: 'var(--fg)' }}>
+                  {isVi ? 'Bật gửi vào Nhóm Zalo' : 'Enable Zalo Group Reminders'}
+                </span>
+                <input
+                  type="checkbox"
+                  checked={zaloGroupEnabled}
+                  onChange={(e) => setZaloGroupEnabled(e.target.checked)}
+                />
+              </label>
+
+              <label
+                className="flex items-center justify-between gap-3 rounded-xl border px-3.5 py-2.5 cursor-pointer"
+                style={{
+                  background: zaloDmEnabled ? 'var(--accent-soft)' : 'var(--bg-glass)',
+                  borderColor: zaloDmEnabled ? 'var(--accent)' : 'var(--line)',
+                }}
+              >
+                <span className="text-xs font-bold" style={{ color: 'var(--fg)' }}>
+                  {isVi ? 'Bật gửi Inbox riêng từng thành viên' : 'Enable Individual Member DMs'}
+                </span>
+                <input
+                  type="checkbox"
+                  checked={zaloDmEnabled}
+                  onChange={(e) => setZaloDmEnabled(e.target.checked)}
+                />
+              </label>
+            </div>
+
+            <div className="flex flex-col sm:flex-row sm:items-end gap-3">
+              <label className="flex-1 space-y-1 min-w-0">
+                <span className="block text-[11px] font-semibold" style={{ color: 'var(--fg-muted)' }}>
+                  {isVi ? 'Zalo Group ID' : 'Zalo Group ID'}
+                </span>
+                <input
+                  type="text"
+                  value={zaloGroupId}
+                  onChange={(e) => setZaloGroupId(e.target.value)}
+                  placeholder={
+                    isVi
+                      ? 'VD: 6977267660335643243 hoặc group:6977267660335643243'
+                      : 'e.g. 6977267660335643243 or group:6977267660335643243'
+                  }
+                  className="w-full rounded-xl border px-3 py-2 text-xs font-mono"
+                  style={{
+                    background: 'var(--bg-glass)',
+                    borderColor: 'var(--line-strong)',
+                    color: 'var(--fg)',
+                  }}
+                />
+              </label>
+
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  disabled={savingGroupConfig}
+                  onClick={() => void handleSaveGroupConfig()}
+                  className="px-4 py-2 rounded-xl text-xs font-bold border-0 cursor-pointer transition hover:brightness-110 disabled:opacity-50"
+                  style={{ background: 'var(--accent-fill)', color: 'var(--on-accent)' }}
+                >
+                  {savingGroupConfig
+                    ? isVi
+                      ? 'Đang lưu...'
+                      : 'Saving...'
+                    : isVi
+                      ? 'Lưu cấu hình Nhóm'
+                      : 'Save Group Settings'}
+                </button>
+                <button
+                  type="button"
+                  disabled={sendingGroup || groupConfigDirty || !savedGroupReady}
+                  onClick={() => void handleSendZaloGroup()}
+                  title={
+                    groupConfigDirty
+                      ? isVi
+                        ? 'Bạn có thay đổi chưa lưu — hãy bấm "Lưu cấu hình Nhóm" trước khi gửi'
+                        : 'Unsaved changes — click "Save Group Settings" before sending'
+                      : !savedGroupReady
+                        ? isVi
+                          ? 'Hãy bật gửi Nhóm, nhập Group ID hợp lệ và bấm Lưu cấu hình Nhóm trước'
+                          : 'Enable group reminders, enter a valid Group ID, and save first'
+                        : undefined
+                  }
+                  className="px-4 py-2 rounded-xl text-xs font-bold border cursor-pointer transition hover:brightness-110 disabled:opacity-45 disabled:cursor-not-allowed"
+                  style={{
+                    background: 'var(--bg-glass)',
+                    borderColor: 'var(--accent)',
+                    color: 'var(--accent)',
+                  }}
+                >
+                  {sendingGroup
+                    ? isVi
+                      ? 'Đang gửi vào Nhóm...'
+                      : 'Sending to Group...'
+                    : isVi
+                      ? 'Gửi nhắc vào Nhóm ngay'
+                      : 'Send Group Reminder Now'}
+                </button>
+              </div>
+            </div>
+          </div>
+
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <h3 className="text-base font-bold" style={{ color: 'var(--fg)' }}>

@@ -240,8 +240,9 @@ export const AttendancePasskeySheet: React.FC<AttendancePasskeySheetProps> = ({
         if (runId !== runIdRef.current) return;
 
         const resolvedDeviceName = deviceLabel?.trim() || inferDefaultDeviceName();
-        await apiClient.verifyPasskeyRegister(regResp, resolvedDeviceName);
+        const regResult = await apiClient.verifyPasskeyRegister(regResp, resolvedDeviceName);
         if (runId !== runIdRef.current) return;
+        const savedDeviceName = regResult.passkey?.deviceName || resolvedDeviceName;
 
         if (pulseTimerRef.current !== null) {
           window.clearInterval(pulseTimerRef.current);
@@ -253,7 +254,7 @@ export const AttendancePasskeySheet: React.FC<AttendancePasskeySheetProps> = ({
         const result: AttendancePasskeyRegisterResult = {
           kind: 'register',
           mode: 'register',
-          deviceName: resolvedDeviceName,
+          deviceName: savedDeviceName,
         };
         pendingResultRef.current = result;
 
@@ -265,7 +266,7 @@ export const AttendancePasskeySheet: React.FC<AttendancePasskeySheetProps> = ({
           studentCode: memberPreview?.studentCode,
           department: memberPreview?.department,
           subteam: memberPreview?.subteam,
-          deviceName: resolvedDeviceName,
+          deviceName: savedDeviceName,
           isRegister: true,
         };
 

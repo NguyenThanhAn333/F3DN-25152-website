@@ -16,10 +16,13 @@ import type {
   AttendanceAdminOverviewResponse,
   AttendanceAllowedMemberItem,
   AttendanceBootstrapResponse,
+  AttendanceDeadlinesResponse,
   AttendanceDepartment,
+  AttendancePasskeyItem,
   AttendancePublicProfile,
   AttendanceRecordItem,
   AttendanceSessionItem,
+  AttendanceSetupStatus,
   AttendanceWorkMode,
   KioskMemberItem,
 } from '../types/attendance';
@@ -508,6 +511,15 @@ export const apiClient = {
   // Attendance & Biometric Worklog
   getAttendanceBootstrap: () =>
     requestJson<AttendanceBootstrapResponse>('/api/attendance/bootstrap'),
+  getAttendanceDeadlines: (opts?: { force?: boolean }) =>
+    requestJson<AttendanceDeadlinesResponse>(
+      `/api/attendance/deadlines${opts?.force ? '?force=1' : ''}`
+    ),
+  deleteAttendancePasskey: (credentialId: string) =>
+    requestJson<{ ok: boolean; passkeys: AttendancePasskeyItem[]; setupStatus?: AttendanceSetupStatus }>(
+      `/api/attendance/passkeys/${encodeURIComponent(credentialId)}`,
+      { method: 'DELETE' }
+    ),
   updateAttendanceProfile: (payload: {
     displayName?: string;
     department: AttendanceDepartment;
@@ -689,11 +701,22 @@ export const apiClient = {
         body: JSON.stringify({ action }),
       }
     ),
+  adminDeleteAttendancePasskey: (userId: string, credentialId: string) =>
+    requestJson<{ ok: boolean; passkeys: AttendancePasskeyItem[] }>(
+      `/api/attendance/admin/passkeys/${encodeURIComponent(userId)}/${encodeURIComponent(credentialId)}`,
+      { method: 'DELETE' }
+    ),
+  adminSyncAttendanceDeadlines: (sheetUrl?: string) =>
+    requestJson<AttendanceDeadlinesResponse>('/api/attendance/admin/deadlines/sync', {
+      method: 'POST',
+      body: JSON.stringify(sheetUrl ? { sheetUrl } : {}),
+    }),
   adminUpdateAttendanceConfig: (payload: {
     newKioskPin?: string;
     requireFaceApproval?: boolean;
     faceMatchThreshold?: number;
     defaultGraceMinutes?: number;
+    deadlineSheetUrl?: string;
   }) =>
     requestJson<{
       ok: boolean;
@@ -703,6 +726,7 @@ export const apiClient = {
         defaultGraceMinutes: number;
         hasCustomKioskPin: boolean;
         kioskPinUpdatedAt?: string;
+        deadlineSheetUrl?: string;
       };
     }>('/api/attendance/admin/config', {
       method: 'PATCH',

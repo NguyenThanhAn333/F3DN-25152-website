@@ -33,6 +33,8 @@ export function getStorageMode(): 'kv' | 'file' {
 }
 
 export const DEFAULT_KIOSK_PIN = '25152';
+export const DEFAULT_DEADLINE_SHEET_URL =
+  'https://docs.google.com/spreadsheets/d/1Fla3kmnN6Q5BVxns6B1K5XwOTaYV-oqIEXx9AonEPB8/edit?gid=0#gid=0';
 
 export function hashAttendancePin(pin: string): string {
   return crypto.createHash('sha256').update(`f3dn:att:pin:v1:${pin.trim()}`).digest('hex');
@@ -175,6 +177,7 @@ export function createDefaultAttendanceState(): AttendanceState {
       requireFaceApproval: false,
       faceMatchThreshold: 0.52,
       defaultGraceMinutes: 10,
+      deadlineSheetUrl: DEFAULT_DEADLINE_SHEET_URL,
     },
   };
 }
@@ -232,6 +235,10 @@ export function normalizeAttendanceState(raw: Partial<AttendanceState> | null | 
         rawCfg.defaultGraceMinutes <= 120
           ? Math.round(rawCfg.defaultGraceMinutes)
           : 10,
+      deadlineSheetUrl:
+        typeof rawCfg?.deadlineSheetUrl === 'string' && rawCfg.deadlineSheetUrl.trim()
+          ? rawCfg.deadlineSheetUrl.trim()
+          : DEFAULT_DEADLINE_SHEET_URL,
     },
   };
 }

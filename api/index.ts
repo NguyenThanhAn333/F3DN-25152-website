@@ -1206,17 +1206,42 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
       return sendJson(res, 200, { ok: true, user: toPublicUser(updated) });
     }
 
+    const resolveOfficialMemberName = (db: DatabaseState, user: DbUser): string => {
+      const cleanEmail = (user.email || '').trim().toLowerCase();
+      const matched = cleanEmail
+        ? db.attendance?.allowedMembers?.find((m) => m.email.trim().toLowerCase() === cleanEmail)
+        : undefined;
+      return (matched?.displayName || user.displayName || user.username || 'Thành viên F3DN').trim();
+    };
+
+    const formatMemberPasskeyName = (
+      memberName: string,
+      rawLabel: string,
+      existingCount: number
+    ): string => {
+      const cleanMember = sanitizeString(memberName, 48) || 'Thành viên F3DN';
+      const cleanLabel = sanitizeString(rawLabel, 48);
+      if (!cleanLabel) {
+        return `${cleanMember} · Passkey #${existingCount + 1}`.slice(0, 96);
+      }
+      if (cleanLabel.toLowerCase().startsWith(cleanMember.toLowerCase())) {
+        return cleanLabel.slice(0, 96);
+      }
+      return `${cleanMember} · ${cleanLabel}`.slice(0, 96);
+    };
+
     if (path === '/api/auth/passkey/register/options' && method === 'POST') {
       if (!session) return sendJson(res, 401, { error: 'Vui lòng đăng nhập trước khi thêm Passkey.' });
       const db = await readDb();
       const user = db.users.find((u) => u.id === session.id);
       if (!user) return sendJson(res, 404, { error: 'Không tìm thấy tài khoản.' });
+      const officialName = resolveOfficialMemberName(db, user);
 
       const options = await generateRegistrationOptions({
         rpName,
         rpID,
         userName: user.email || user.username,
-        userDisplayName: user.displayName || user.username,
+        userDisplayName: officialName,
         attestationType: 'none',
         excludeCredentials: (user.passkeys || []).map((pk) => ({
           id: pk.id,
@@ -1255,14 +1280,15 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
         }
 
         const { credential } = verification.registrationInfo;
-        const deviceName =
-          sanitizeString(body.deviceName, 60) || 'Passkey thiết bị này';
+        const rawDeviceLabel = sanitizeString(body.deviceName, 48);
         const now = new Date().toISOString();
 
-        const updatedUser = await mutateDb<DbUser | null>((db) => {
+        const updatedOutcome = await mutateDb<{ user: DbUser; deviceName: string } | null>((db) => {
           const user = db.users.find((u) => u.id === session.id);
           if (!user) return null;
           user.passkeys = user.passkeys || [];
+          const officialName = resolveOfficialMemberName(db, user);
+          const finalDeviceName = formatMemberPasskeyName(officialName, rawDeviceLabel, user.passkeys.length);
           const exists = user.passkeys.some((p) => p.id === credential.id);
           if (!exists) {
             user.passkeys.push({
@@ -1270,20 +1296,27 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
               publicKey: Buffer.from(credential.publicKey).toString('base64url'),
               counter: credential.counter,
               transports: credential.transports,
-              deviceName,
+              deviceName: finalDeviceName,
               createdAt: now,
             });
+            pushActivity(
+              db,
+              user.id,
+              'attendance',
+              `@${user.username} đăng ký Passkey "${finalDeviceName}"`,
+              credential.id
+            );
           }
           user.updatedAt = now;
-          return user;
+          return { user, deviceName: finalDeviceName };
         });
 
-        if (!updatedUser) return sendJson(res, 404, { error: 'Không tìm thấy tài khoản.' });
+        if (!updatedOutcome) return sendJson(res, 404, { error: 'Không tìm thấy tài khoản.' });
         res.setHeader('Set-Cookie', buildClearWebAuthnChallengeCookie());
         return sendJson(res, 200, {
           ok: true,
-          user: toPublicUser(updatedUser),
-          passkey: { id: credential.id, deviceName, createdAt: now },
+          user: toPublicUser(updatedOutcome.user),
+          passkey: { id: credential.id, deviceName: updatedOutcome.deviceName, createdAt: now },
         });
       } catch (err) {
         return sendJson(res, 400, {

@@ -858,6 +858,55 @@ export const KioskModeView: React.FC<KioskModeViewProps> = ({
                         : 'Confirm Check-out & Save Worklog'}
                   </button>
                 </div>
+              ) : selectedMember.setupStatus && !selectedMember.setupStatus.isComplete ? (
+                <div
+                  className="rounded-xl border p-4 space-y-3 text-xs"
+                  style={{ background: 'rgba(240,207,133,0.1)', borderColor: 'var(--amber)' }}
+                >
+                  <div className="font-bold text-sm" style={{ color: 'var(--amber)' }}>
+                    🔒 {isVi ? 'Chưa hoàn tất Setup bắt buộc' : 'Mandatory Setup Incomplete'}
+                  </div>
+                  <p className="leading-relaxed" style={{ color: 'var(--fg-muted)' }}>
+                    {isVi
+                      ? 'Thành viên này chưa hoàn tất thiết lập sinh trắc học & hồ sơ nên chưa thể Check-in. Vui lòng đăng nhập trên thiết bị cá nhân vào mục Chấm công → Setup để hoàn tất:'
+                      : 'This member has not completed mandatory profile & biometric setup and cannot check in yet. Please sign in on a personal device and complete Setup:'}
+                  </p>
+                  <ul className="space-y-1 font-semibold" style={{ color: 'var(--fg)' }}>
+                    {!selectedMember.setupStatus.hasProfile && (
+                      <li>○ {isVi ? 'Lưu Hồ sơ Ban & Tiểu ban' : 'Save Department & Subteam Profile'}</li>
+                    )}
+                    {!selectedMember.setupStatus.hasFace && (
+                      <li>
+                        ○{' '}
+                        {selectedMember.setupStatus.faceRejected
+                          ? isVi
+                            ? 'Đăng ký lại Khuôn mặt AI (mẫu cũ bị từ chối)'
+                            : 'Re-enroll Face AI (previous template rejected)'
+                          : selectedMember.setupStatus.facePendingApproval
+                            ? isVi
+                              ? 'Chờ Admin duyệt Khuôn mặt AI'
+                              : 'Waiting for Admin Face AI approval'
+                            : isVi
+                              ? 'Đăng ký Khuôn mặt AI (128-d)'
+                              : 'Enroll Face AI (128-d)'}
+                      </li>
+                    )}
+                    {!selectedMember.setupStatus.hasPasskey && (
+                      <li>○ {isVi ? 'Đăng ký Vân tay / Passkey' : 'Register Fingerprint / Passkey'}</li>
+                    )}
+                  </ul>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedMember(null);
+                      setVerifiedProof(null);
+                    }}
+                    className="w-full py-2.5 rounded-xl font-bold text-xs border cursor-pointer"
+                    style={{ background: 'var(--bg-sunken)', borderColor: 'var(--line-strong)', color: 'var(--fg)' }}
+                  >
+                    ← {isVi ? 'Quay lại màn hình Kiosk' : 'Back to Kiosk'}
+                  </button>
+                </div>
               ) : (
                 <div className="space-y-3">
                   <div className="grid grid-cols-2 gap-2">
@@ -1048,8 +1097,22 @@ export const KioskModeView: React.FC<KioskModeViewProps> = ({
                           @{m.username} · {getDepartmentLabel(m.department, isVi)}
                         </div>
                       </div>
-                      <span className="text-[11px] font-mono" style={{ color: 'var(--accent)' }}>
-                        {m.activeRecord ? 'Check-out →' : 'Check-in →'}
+                      <span
+                        className="text-[11px] font-mono"
+                        style={{
+                          color:
+                            !m.activeRecord && m.setupStatus && !m.setupStatus.isComplete
+                              ? 'var(--amber)'
+                              : 'var(--accent)',
+                        }}
+                      >
+                        {m.activeRecord
+                          ? 'Check-out →'
+                          : m.setupStatus && !m.setupStatus.isComplete
+                            ? isVi
+                              ? 'Chưa Setup'
+                              : 'Setup Req.'
+                            : 'Check-in →'}
                       </span>
                     </button>
                   ))}

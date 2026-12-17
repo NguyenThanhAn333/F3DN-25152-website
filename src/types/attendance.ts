@@ -36,6 +36,74 @@ export function getSubteamLabel(dept: AttendanceDepartment, subteamId: string, i
   return isVi ? found.labelVi : found.labelEn;
 }
 
+export interface AttendancePasskeyItem {
+  id: string;
+  deviceName: string;
+  createdAt: string;
+  transports?: string[];
+}
+
+export type AttendanceSetupMissingItem = 'profile' | 'face' | 'passkey';
+
+export interface AttendanceSetupStatus {
+  isComplete: boolean;
+  hasProfile: boolean;
+  hasFace: boolean;
+  facePendingApproval: boolean;
+  faceRejected: boolean;
+  hasPasskey: boolean;
+  missing: AttendanceSetupMissingItem[];
+}
+
+export type AttendanceDeadlineStatus = 'overdue' | 'today' | 'upcoming' | 'completed';
+export type AttendanceDeadlineCategory = 'task' | 'photo-duty';
+
+export interface AttendanceDeadlineItem {
+  id: string;
+  code?: string;
+  title: string;
+  category: AttendanceDeadlineCategory;
+  assignee: string;
+  department: 'all' | AttendanceDepartment;
+  priority?: string;
+  assignedDate?: string;
+  dueDate: string;
+  dueDateDisplay: string;
+  dayOfWeek?: string;
+  rawStatus: string;
+  status: AttendanceDeadlineStatus;
+  daysLeft: number | null;
+  isDueSoon: boolean;
+  progress?: number;
+  notes?: string;
+  docUrl?: string;
+  sourceTab: string;
+}
+
+export interface AttendanceDeadlinesResponse {
+  ok: boolean;
+  sheetUrl: string;
+  spreadsheetId: string;
+  fetchedAt: string;
+  cached: boolean;
+  kpiNote?: string;
+  sourceTabs: Array<{ name: string; gid: string; count: number }>;
+  items: AttendanceDeadlineItem[];
+  summary: {
+    total: number;
+    overdue: number;
+    today: number;
+    dueSoon: number;
+    upcoming: number;
+    completed: number;
+    taskCount: number;
+    photoDutyCount: number;
+  };
+  errorCode?: 'INVALID_URL' | 'SHEET_PRIVATE' | 'FETCH_FAILED' | 'EMPTY_SHEET';
+  error?: string;
+  adminHint?: string;
+}
+
 export interface AttendancePublicProfile {
   userId: string;
   department: AttendanceDepartment;
@@ -100,6 +168,8 @@ export interface OfficialFtcRosterStatusRow {
   faceStatus: AttendanceFaceStatus;
   hasPasskey: boolean;
   passkeysCount: number;
+  passkeys?: AttendancePasskeyItem[];
+  setupStatus?: AttendanceSetupStatus | null;
   isActiveNow: boolean;
   totalMinutes: number;
 }
@@ -168,12 +238,14 @@ export interface AttendanceBootstrapResponse {
   authenticated: boolean;
   isAdmin: boolean;
   isAllowedMember: boolean;
+  setupStatus?: AttendanceSetupStatus | null;
   me: {
     userId: string;
     username: string;
     displayName: string;
     avatarUrl?: string;
     passkeysCount: number;
+    passkeys?: AttendancePasskeyItem[];
     profile: AttendancePublicProfile | null;
     suggestedProfile?: OfficialFtcSuggestedProfile | null;
     faceDescriptor: number[] | null;
@@ -189,6 +261,7 @@ export interface AttendanceBootstrapResponse {
     requireFaceApproval: boolean;
     defaultGraceMinutes: number;
     hasCustomKioskPin: boolean;
+    deadlineSheetUrl?: string;
   };
   rosterSummary: {
     totalProfiles: number;
@@ -211,6 +284,7 @@ export interface KioskMemberItem {
   faceDescriptor: number[] | null;
   hasPasskey: boolean;
   hasPersonalPin: boolean;
+  setupStatus?: AttendanceSetupStatus;
   activeRecord: {
     id: string;
     checkInAt: string;
@@ -229,6 +303,8 @@ export interface AttendanceAdminMemberRow {
   avatarUrl?: string;
   role: 'member' | 'admin';
   passkeysCount: number;
+  passkeys?: AttendancePasskeyItem[];
+  setupStatus?: AttendanceSetupStatus;
   profile: AttendancePublicProfile | null;
   totalShifts: number;
   totalMinutes: number;
@@ -299,5 +375,6 @@ export interface AttendanceAdminOverviewResponse {
     defaultGraceMinutes: number;
     hasCustomKioskPin: boolean;
     kioskPinUpdatedAt?: string;
+    deadlineSheetUrl?: string;
   };
 }

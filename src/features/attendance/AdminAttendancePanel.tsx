@@ -86,7 +86,11 @@ export const AdminAttendancePanel: React.FC<AdminAttendancePanelProps> = ({
   const [requireApproval, setRequireApproval] = useState(false);
   const [matchThreshold, setMatchThreshold] = useState(0.52);
   const [defaultGrace, setDefaultGrace] = useState(10);
+  const [deadlineSheetUrl, setDeadlineSheetUrl] = useState('');
   const [cfgBusy, setCfgBusy] = useState(false);
+  const [deadlineSyncBusy, setDeadlineSyncBusy] = useState(false);
+  const [deletingAdminPkKey, setDeletingAdminPkKey] = useState<string | null>(null);
+  const [confirmAdminPkKey, setConfirmAdminPkKey] = useState<string | null>(null);
 
   // Admin Whitelist Member Management
   const [newMemberName, setNewMemberName] = useState('');
@@ -124,6 +128,7 @@ export const AdminAttendancePanel: React.FC<AdminAttendancePanelProps> = ({
       setMatchThreshold(res.config.faceMatchThreshold);
       setDefaultGrace(res.config.defaultGraceMinutes);
       setSessGrace(res.config.defaultGraceMinutes);
+      setDeadlineSheetUrl(res.config.deadlineSheetUrl || '');
     } catch (err) {
       onToast({
         title: isVi ? 'Không thể tải bảng quản trị chấm công' : 'Failed to load admin overview',
@@ -337,6 +342,57 @@ export const AdminAttendancePanel: React.FC<AdminAttendancePanelProps> = ({
     }
   };
 
+  const handleAdminDeletePasskey = async (userId: string, credentialId: string, label: string) => {
+    const key = `${userId}:${credentialId}`;
+    setDeletingAdminPkKey(key);
+    try {
+      await apiClient.adminDeleteAttendancePasskey(userId, credentialId);
+      setConfirmAdminPkKey(null);
+      onToast({
+        title: isVi ? `Đã xóa Passkey "${label}"` : `Deleted Passkey "${label}"`,
+        type: 'info',
+      });
+      await loadOverview();
+      onDataChanged();
+    } catch (err) {
+      onToast({
+        title: isVi ? 'Không thể xóa Passkey' : 'Failed to delete Passkey',
+        message: err instanceof ApiError ? err.message : undefined,
+        type: 'error',
+      });
+    } finally {
+      setDeletingAdminPkKey(null);
+    }
+  };
+
+  const handleAdminSyncDeadlines = async () => {
+    setDeadlineSyncBusy(true);
+    try {
+      const res = await apiClient.adminSyncAttendanceDeadlines(deadlineSheetUrl.trim() || undefined);
+      onToast({
+        title: res.ok
+          ? isVi
+            ? `Đã đồng bộ ${res.summary.total} deadline từ Google Sheet`
+            : `Synced ${res.summary.total} deadlines from Google Sheet`
+          : isVi
+            ? 'Không thể đồng bộ Google Sheet'
+            : 'Could not sync Google Sheet',
+        message: res.ok ? undefined : res.error,
+        type: res.ok ? 'success' : 'warning',
+      });
+      await loadOverview();
+      onDataChanged();
+    } catch (err) {
+      onToast({
+        title: isVi ? 'Đồng bộ Sheet thất bại' : 'Sheet sync failed',
+        message: err instanceof ApiError ? err.message : undefined,
+        type: 'error',
+      });
+    } finally {
+      setDeadlineSyncBusy(false);
+    }
+  };
+
   const handleAddMember = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newMemberName.trim() || !newMemberEmail.trim()) return;
@@ -471,6 +527,7 @@ export const AdminAttendancePanel: React.FC<AdminAttendancePanelProps> = ({
         requireFaceApproval: requireApproval,
         faceMatchThreshold: matchThreshold,
         defaultGraceMinutes: defaultGrace,
+        deadlineSheetUrl: deadlineSheetUrl.trim(),
       });
       setNewKioskPin('');
       onToast({ title: isVi ? 'Đã lưu cấu hình Kiosk & Sinh trắc học' : 'Saved Kiosk & Biometric settings', type: 'success' });
@@ -1288,96 +1345,185 @@ export const AdminAttendancePanel: React.FC<AdminAttendancePanelProps> = ({
         </div>
       )}
 
-      {/* TAB 3: Biometrics & Face Templates */}
+      {/* TAB 3: Biometrics, Passkeys & Face Templates */}
       {subTab === 'biometrics' && (
         <div
+          data-lenis-prevent
+          data-lenis-prevent-wheel
+          data-lenis-prevent-touch
           className="rounded-2xl border overflow-x-auto"
           style={{ background: 'var(--bg-raised)', borderColor: 'var(--line)' }}
         >
           <table className="w-full text-left border-collapse text-xs">
             <thead>
               <tr className="border-b" style={{ borderColor: 'var(--line)', color: 'var(--fg-faint)' }}>
-                <th className="py-3 px-3">{isVi ? 'Thành viên' : 'Member'}</th>
+                <th className="py-3 px-3">{isVi ? 'Thành viên & Setup' : 'Member & Setup'}</th>
                 <th className="py-3 px-3">{isVi ? 'Phân ban' : 'Department'}</th>
-                <th className="py-3 px-3">Passkey</th>
-                <th className="py-3 px-3">{isVi ? 'Mẫu khuôn mặt 128-d' : 'Face Template'}</th>
+                <th className="py-3 px-3">{isVi ? 'Danh sách Passkey (tên theo thành viên)' : 'Passkeys (Named by Member)'}</th>
+                <th className="py-3 px-3">{isVi ? 'Khuôn mặt 128-d' : 'Face Template'}</th>
                 <th className="py-3 px-3">{isVi ? 'Tổng giờ' : 'Hours'}</th>
                 <th className="py-3 px-3 text-right">{isVi ? 'Quản lý mẫu mặt' : 'Face Actions'}</th>
               </tr>
             </thead>
             <tbody>
-              {(data?.members || []).map((m) => (
-                <tr key={m.userId} className="border-b" style={{ borderColor: 'var(--line)' }}>
-                  <td className="py-3 px-3">
-                    <div className="font-semibold">{m.displayName}</div>
-                    <div style={{ color: 'var(--fg-faint)' }}>
-                      @{m.username} · {m.uid}
-                      {(m.profile?.className || m.profile?.studentCode) && (
-                        <span className="ml-1.5 font-mono" style={{ color: 'var(--accent)' }}>
-                          · {[m.profile.className, m.profile.studentCode].filter(Boolean).join(' · ')}
-                        </span>
-                      )}
-                    </div>
-                  </td>
-                  <td className="py-3 px-3">
-                    {m.profile ? (
-                      <>
-                        <div className="font-semibold">{getDepartmentLabel(m.profile.department, isVi)}</div>
-                        <div style={{ color: 'var(--fg-faint)' }}>
-                          {getSubteamLabel(m.profile.department, m.profile.subteam, isVi)}
+              {(data?.members || []).map((m) => {
+                const memberPasskeys = m.passkeys || [];
+                const setupOk = m.setupStatus?.isComplete;
+                return (
+                  <tr key={m.userId} className="border-b align-top" style={{ borderColor: 'var(--line)' }}>
+                    <td className="py-3 px-3">
+                      <div className="font-semibold">{m.displayName}</div>
+                      <div style={{ color: 'var(--fg-faint)' }}>
+                        @{m.username} · {m.uid}
+                        {(m.profile?.className || m.profile?.studentCode) && (
+                          <span className="ml-1.5 font-mono" style={{ color: 'var(--accent)' }}>
+                            · {[m.profile.className, m.profile.studentCode].filter(Boolean).join(' · ')}
+                          </span>
+                        )}
+                      </div>
+                      {m.setupStatus && (
+                        <div className="mt-1">
+                          <span
+                            className="inline-block px-2 py-0.5 rounded-full text-[10px] font-mono font-semibold"
+                            style={{
+                              background: setupOk ? 'rgba(125,211,176,0.16)' : 'rgba(240,207,133,0.16)',
+                              color: setupOk ? 'var(--green)' : 'var(--amber)',
+                            }}
+                          >
+                            {setupOk
+                              ? isVi
+                                ? '✓ Setup 3/3'
+                                : '✓ Setup 3/3'
+                              : isVi
+                                ? `Thiếu: ${m.setupStatus.missing.join(', ')}`
+                                : `Missing: ${m.setupStatus.missing.join(', ')}`}
+                          </span>
                         </div>
-                      </>
-                    ) : (
-                      <span style={{ color: 'var(--fg-faint)' }}>{isVi ? 'Chưa thiết lập' : 'Not set'}</span>
-                    )}
-                  </td>
-                  <td className="py-3 px-3 font-mono">{m.passkeysCount}</td>
-                  <td className="py-3 px-3">
-                    <span
-                      className="px-2 py-0.5 rounded-full text-[10px] font-mono font-semibold"
-                      style={{
-                        background:
-                          m.profile?.faceStatus === 'approved'
-                            ? 'rgba(125,211,176,0.16)'
-                            : m.profile?.faceStatus === 'pending'
-                              ? 'rgba(240,207,133,0.16)'
-                              : 'var(--bg-sunken)',
-                        color:
-                          m.profile?.faceStatus === 'approved'
-                            ? 'var(--green)'
-                            : m.profile?.faceStatus === 'pending'
-                              ? 'var(--amber)'
-                              : 'var(--fg-faint)',
-                      }}
-                    >
-                      {m.profile?.faceStatus || 'none'}
-                    </span>
-                  </td>
-                  <td className="py-3 px-3 font-mono">{formatHours(m.totalMinutes)}</td>
-                  <td className="py-3 px-3 text-right space-x-1.5 whitespace-nowrap">
-                    {m.profile?.hasFace && m.profile.faceStatus !== 'approved' && (
-                      <button
-                        type="button"
-                        onClick={() => handleFaceAction(m.userId, 'approve')}
-                        className="px-2.5 py-1 rounded-lg border text-[11px] cursor-pointer"
-                        style={{ borderColor: 'var(--green)', color: 'var(--green)', background: 'transparent' }}
+                      )}
+                    </td>
+                    <td className="py-3 px-3">
+                      {m.profile ? (
+                        <>
+                          <div className="font-semibold">{getDepartmentLabel(m.profile.department, isVi)}</div>
+                          <div style={{ color: 'var(--fg-faint)' }}>
+                            {getSubteamLabel(m.profile.department, m.profile.subteam, isVi)}
+                          </div>
+                        </>
+                      ) : (
+                        <span style={{ color: 'var(--fg-faint)' }}>{isVi ? 'Chưa thiết lập' : 'Not set'}</span>
+                      )}
+                    </td>
+                    <td className="py-3 px-3 min-w-[230px]">
+                      {memberPasskeys.length === 0 ? (
+                        <span style={{ color: 'var(--fg-faint)' }}>
+                          {isVi ? 'Chưa đăng ký Passkey' : 'No Passkey'}
+                        </span>
+                      ) : (
+                        <div className="space-y-1.5">
+                          {memberPasskeys.map((pk) => {
+                            const pkKey = `${m.userId}:${pk.id}`;
+                            const isDeleting = deletingAdminPkKey === pkKey;
+                            return (
+                              <div
+                                key={pk.id}
+                                className="rounded-lg border px-2.5 py-1.5 flex items-center justify-between gap-2"
+                                style={{ background: 'var(--bg-sunken)', borderColor: 'var(--line)' }}
+                              >
+                                <div className="min-w-0">
+                                  <div className="font-semibold text-[11px] break-words">🔑 {pk.deviceName}</div>
+                                  <div className="text-[10px] font-mono" style={{ color: 'var(--fg-faint)' }}>
+                                    {new Date(pk.createdAt).toLocaleDateString('vi-VN')}
+                                  </div>
+                                </div>
+                                {confirmAdminPkKey === pkKey ? (
+                                  <div className="flex items-center gap-1 shrink-0">
+                                    <button
+                                      type="button"
+                                      disabled={isDeleting}
+                                      onClick={() => void handleAdminDeletePasskey(m.userId, pk.id, pk.deviceName)}
+                                      className="px-2 py-0.5 rounded-md border-0 text-[10px] font-bold cursor-pointer disabled:opacity-50"
+                                      style={{ background: 'var(--danger)', color: '#fff' }}
+                                    >
+                                      {isDeleting ? '...' : isVi ? 'Xác nhận' : 'Confirm'}
+                                    </button>
+                                    <button
+                                      type="button"
+                                      disabled={isDeleting}
+                                      onClick={() => setConfirmAdminPkKey(null)}
+                                      className="px-1.5 py-0.5 rounded-md border text-[10px] cursor-pointer"
+                                      style={{ borderColor: 'var(--line)', color: 'var(--fg-muted)', background: 'transparent' }}
+                                    >
+                                      ✕
+                                    </button>
+                                  </div>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    disabled={Boolean(deletingAdminPkKey)}
+                                    onClick={() => setConfirmAdminPkKey(pkKey)}
+                                    className="px-2 py-0.5 rounded-md border text-[10px] font-semibold cursor-pointer shrink-0 disabled:opacity-50"
+                                    style={{ borderColor: 'var(--danger)', color: 'var(--danger)', background: 'transparent' }}
+                                  >
+                                    {isVi ? 'Xóa' : 'Del'}
+                                  </button>
+                                )}
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </td>
+                    <td className="py-3 px-3">
+                      <span
+                        className="px-2 py-0.5 rounded-full text-[10px] font-mono font-semibold"
+                        style={{
+                          background:
+                            m.profile?.faceStatus === 'approved'
+                              ? 'rgba(125,211,176,0.16)'
+                              : m.profile?.faceStatus === 'pending'
+                                ? 'rgba(240,207,133,0.16)'
+                                : m.profile?.faceStatus === 'rejected'
+                                  ? 'rgba(242,139,130,0.16)'
+                                  : 'var(--bg-sunken)',
+                          color:
+                            m.profile?.faceStatus === 'approved'
+                              ? 'var(--green)'
+                              : m.profile?.faceStatus === 'pending'
+                                ? 'var(--amber)'
+                                : m.profile?.faceStatus === 'rejected'
+                                  ? 'var(--danger)'
+                                  : 'var(--fg-faint)',
+                        }}
                       >
-                        {isVi ? 'Duyệt' : 'Approve'}
-                      </button>
-                    )}
-                    {m.profile?.hasFace && (
-                      <button
-                        type="button"
-                        onClick={() => handleFaceAction(m.userId, 'reset')}
-                        className="px-2.5 py-1 rounded-lg border text-[11px] cursor-pointer"
-                        style={{ borderColor: 'var(--danger)', color: 'var(--danger)', background: 'transparent' }}
-                      >
-                        Reset
-                      </button>
-                    )}
-                  </td>
-                </tr>
-              ))}
+                        {m.profile?.faceStatus || 'none'}
+                      </span>
+                    </td>
+                    <td className="py-3 px-3 font-mono">{formatHours(m.totalMinutes)}</td>
+                    <td className="py-3 px-3 text-right space-x-1.5 whitespace-nowrap">
+                      {m.profile?.hasFace && m.profile.faceStatus !== 'approved' && (
+                        <button
+                          type="button"
+                          onClick={() => handleFaceAction(m.userId, 'approve')}
+                          className="px-2.5 py-1 rounded-lg border text-[11px] cursor-pointer"
+                          style={{ borderColor: 'var(--green)', color: 'var(--green)', background: 'transparent' }}
+                        >
+                          {isVi ? 'Duyệt' : 'Approve'}
+                        </button>
+                      )}
+                      {m.profile?.hasFace && (
+                        <button
+                          type="button"
+                          onClick={() => handleFaceAction(m.userId, 'reset')}
+                          className="px-2.5 py-1 rounded-lg border text-[11px] cursor-pointer"
+                          style={{ borderColor: 'var(--danger)', color: 'var(--danger)', background: 'transparent' }}
+                        >
+                          {isVi ? 'Xóa mặt' : 'Reset Face'}
+                        </button>
+                      )}
+                    </td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </div>
@@ -1448,6 +1594,41 @@ export const AdminAttendancePanel: React.FC<AdminAttendancePanelProps> = ({
                 style={{ background: 'var(--bg-sunken)', borderColor: 'var(--line-strong)', color: 'var(--fg)' }}
               />
             </label>
+          </div>
+
+          <div
+            className="rounded-xl border p-3.5 space-y-2.5"
+            style={{ background: 'var(--bg-sunken)', borderColor: 'var(--line)' }}
+          >
+            <label className="block space-y-1 text-xs">
+              <span className="font-semibold">
+                📅 {isVi ? 'Link Google Sheet Deadline (CSV Sync)' : 'Deadline Google Sheet URL (CSV Sync)'}
+              </span>
+              <input
+                type="url"
+                value={deadlineSheetUrl}
+                onChange={(e) => setDeadlineSheetUrl(e.target.value)}
+                placeholder="https://docs.google.com/spreadsheets/d/..."
+                className="w-full rounded-xl border px-3 py-2 text-xs font-mono outline-none"
+                style={{ background: 'var(--bg-raised)', borderColor: 'var(--line-strong)', color: 'var(--fg)' }}
+              />
+            </label>
+            <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]" style={{ color: 'var(--fg-faint)' }}>
+              <span>
+                {isVi
+                  ? 'Để trống để khôi phục Google Sheet mặc định của F3DN.'
+                  : 'Leave blank to restore the default F3DN Google Sheet.'}
+              </span>
+              <button
+                type="button"
+                disabled={deadlineSyncBusy}
+                onClick={() => void handleAdminSyncDeadlines()}
+                className="px-3 py-1.5 rounded-full text-xs font-bold border cursor-pointer disabled:opacity-50"
+                style={{ background: 'var(--bg-raised)', borderColor: 'var(--accent)', color: 'var(--accent)' }}
+              >
+                {deadlineSyncBusy ? '...' : isVi ? '↻ Đồng bộ Sheet ngay' : '↻ Sync Sheet Now'}
+              </button>
+            </div>
           </div>
 
           <button

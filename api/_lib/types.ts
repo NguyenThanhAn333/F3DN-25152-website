@@ -335,6 +335,44 @@ export interface AttendanceConfig {
   requireFaceApproval: boolean;
   faceMatchThreshold: number;
   defaultGraceMinutes: number;
+  deadlineSheetUrl?: string;
+}
+
+export type AttendanceSetupMissingItem = 'profile' | 'face' | 'passkey';
+
+export interface AttendanceSetupStatus {
+  isComplete: boolean;
+  hasProfile: boolean;
+  hasFace: boolean;
+  facePendingApproval: boolean;
+  faceRejected: boolean;
+  hasPasskey: boolean;
+  missing: AttendanceSetupMissingItem[];
+}
+
+export type AttendanceDeadlineStatus = 'overdue' | 'today' | 'upcoming' | 'completed';
+export type AttendanceDeadlineCategory = 'task' | 'photo-duty';
+
+export interface AttendanceDeadlineItem {
+  id: string;
+  code?: string;
+  title: string;
+  category: AttendanceDeadlineCategory;
+  assignee: string;
+  department: 'all' | AttendanceDepartment;
+  priority?: string;
+  assignedDate?: string;
+  dueDate: string; // YYYY-MM-DD
+  dueDateDisplay: string; // DD/MM/YYYY
+  dayOfWeek?: string;
+  rawStatus: string;
+  status: AttendanceDeadlineStatus;
+  daysLeft: number | null;
+  isDueSoon: boolean;
+  progress?: number;
+  notes?: string;
+  docUrl?: string;
+  sourceTab: string;
 }
 
 export interface AttendanceAllowedMember {

@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useAppStore } from '../store/appStore';
 import { apiClient, ApiError } from '../services/apiClient';
 import {
@@ -6,7 +6,10 @@ import {
   getDepartmentLabel,
   getSubteamLabel,
   type AttendanceBootstrapResponse,
+  type AttendanceDeadlinesResponse,
   type AttendanceDepartment,
+  type AttendancePasskeyItem,
+  type AttendanceSetupStatus,
   type AttendanceWorkMode,
   type RecognizedIdentityResult,
 } from '../types/attendance';
@@ -14,6 +17,8 @@ import { FaceScannerModal, type FaceScanResult } from '../features/attendance/Fa
 import { KioskModeView } from '../features/attendance/KioskModeView';
 import { AdminAttendancePanel } from '../features/attendance/AdminAttendancePanel';
 import { IdentityRecognitionCard } from '../features/attendance/IdentityRecognitionCard';
+import { DeadlinesPanel } from '../features/attendance/DeadlinesPanel';
+import { BiometricManagerModal } from '../features/attendance/BiometricManagerModal';
 import {
   AttendancePasskeySheet,
   type AttendancePasskeyMode,
@@ -21,7 +26,7 @@ import {
 } from '../features/attendance/AttendancePasskeySheet';
 import { distanceToMatchPercent } from '../features/attendance/faceEngine';
 
-type AttendanceTab = 'checkin' | 'biometrics' | 'kiosk' | 'admin';
+type AttendanceTab = 'checkin' | 'deadlines' | 'biometrics' | 'kiosk' | 'admin';
 
 function formatElapsed(checkInIso: string, nowMs: number): string {
   const start = Date.parse(checkInIso);
@@ -60,10 +65,17 @@ export const AttendancePage: React.FC = () => {
   const [profileSaving, setProfileSaving] = useState(false);
 
   // Passkey list & Lucian #232 sheet state
-  const [passkeys, setPasskeys] = useState<Array<{ id: string; deviceName: string; createdAt: string }>>([]);
+  const [passkeys, setPasskeys] = useState<AttendancePasskeyItem[]>([]);
   const [passkeyDeviceLabel, setPasskeyDeviceLabel] = useState('');
   const [passkeySheetMode, setPasskeySheetMode] = useState<AttendancePasskeyMode | null>(null);
+  const [biometricMenuOpen, setBiometricMenuOpen] = useState(false);
   const passkeyBusy = passkeySheetMode !== null;
+
+  // Deadlines state (Google Sheet sync)
+  const [deadlinesData, setDeadlinesData] = useState<AttendanceDeadlinesResponse | null>(null);
+  const [deadlinesLoading, setDeadlinesLoading] = useState(false);
+  const [deadlinesSyncing, setDeadlinesSyncing] = useState(false);
+  const autoRedirectedSetupRef = useRef<string | null>(null);
 
   // BYOD dual-biometric & live recognition result state
   const [biometricToken, setBiometricToken] = useState<string | null>(null);
@@ -115,10 +127,14 @@ export const AttendancePage: React.FC = () => {
         }
       }
       if (res.authenticated) {
-        apiClient
-          .listPasskeys()
-          .then((pk) => setPasskeys(pk.passkeys || []))
-          .catch(() => {});
+        if (Array.isArray(res.me?.passkeys)) {
+          setPasskeys(res.me.passkeys);
+        } else {
+          apiClient
+            .listPasskeys()
+            .then((pk) => setPasskeys(pk.passkeys || []))
+            .catch(() => {});
+        }
       } else {
         setPasskeys([]);
       }
@@ -133,9 +149,54 @@ export const AttendancePage: React.FC = () => {
     }
   }, [isVi, pushToast]);
 
+  const loadDeadlines = useCallback(
+    async (force = false) => {
+      if (force) setDeadlinesSyncing(true);
+      else setDeadlinesLoading(true);
+      try {
+        const res = await apiClient.getAttendanceDeadlines({ force });
+        setDeadlinesData(res);
+        if (force) {
+          pushToast({
+            title: res.ok
+              ? isVi
+                ? `Đã đồng bộ ${res.summary.total} deadline từ Google Sheet`
+                : `Synced ${res.summary.total} deadlines from Google Sheet`
+              : isVi
+                ? 'Không thể đồng bộ Google Sheet'
+                : 'Could not sync Google Sheet',
+            message: res.ok ? undefined : res.error,
+            type: res.ok ? 'success' : 'warning',
+          });
+        }
+      } catch (err) {
+        if (force) {
+          pushToast({
+            title: isVi ? 'Đồng bộ Deadline thất bại' : 'Failed to sync deadlines',
+            message: err instanceof ApiError ? err.message : undefined,
+            type: 'error',
+          });
+        }
+      } finally {
+        setDeadlinesLoading(false);
+        setDeadlinesSyncing(false);
+      }
+    },
+    [isVi, pushToast]
+  );
+
   useEffect(() => {
     void loadBootstrap();
   }, [loadBootstrap, user?.id]);
+
+  // Load deadlines once authenticated & allowed
+  useEffect(() => {
+    if (data?.authenticated && (data.isAllowedMember || data.isAdmin)) {
+      void loadDeadlines(false);
+    } else if (!data?.authenticated) {
+      setDeadlinesData(null);
+    }
+  }, [data?.authenticated, data?.isAllowedMember, data?.isAdmin, loadDeadlines]);
 
   // Clear stale biometric/recognition state on logout or account switch
   useEffect(() => {
@@ -210,6 +271,51 @@ export const AttendancePage: React.FC = () => {
   const isOfficialEmailLocked = Boolean(me?.suggestedProfile);
   const activeRecord = data?.activeRecord || null;
 
+  const setupStatus: AttendanceSetupStatus | null = useMemo(() => {
+    if (!me || !isAllowedMember) return null;
+    if (data?.setupStatus) return data.setupStatus;
+    const hasProfile = Boolean(me.profile);
+    const faceRejected = me.profile?.faceStatus === 'rejected';
+    const facePendingApproval =
+      Boolean(me.profile?.hasFace) &&
+      !faceRejected &&
+      Boolean(data?.config.requireFaceApproval) &&
+      me.profile?.faceStatus !== 'approved';
+    const hasFace = Boolean(me.profile?.hasFace) && !faceRejected && !facePendingApproval;
+    const hasPasskey = (me.passkeysCount || passkeys.length) > 0;
+    const missing: AttendanceSetupStatus['missing'] = [];
+    if (!hasProfile) missing.push('profile');
+    if (!hasFace) missing.push('face');
+    if (!hasPasskey) missing.push('passkey');
+    return {
+      isComplete: missing.length === 0,
+      hasProfile,
+      hasFace,
+      facePendingApproval,
+      faceRejected,
+      hasPasskey,
+      missing,
+    };
+  }, [me, isAllowedMember, data?.setupStatus, data?.config.requireFaceApproval, passkeys.length]);
+
+  const mustCompleteSetup = Boolean(
+    data?.authenticated && isAllowedMember && setupStatus && !setupStatus.isComplete
+  );
+
+  // Auto-open Setup tab once per login when mandatory Setup is incomplete
+  useEffect(() => {
+    if (!data?.authenticated || !me) {
+      autoRedirectedSetupRef.current = null;
+      return;
+    }
+    if (mustCompleteSetup && !activeRecord && autoRedirectedSetupRef.current !== me.userId) {
+      autoRedirectedSetupRef.current = me.userId;
+      setTab('biometrics');
+    }
+  }, [data?.authenticated, me, mustCompleteSetup, activeRecord]);
+
+  const urgentDeadlinesCount = (deadlinesData?.summary.overdue ?? 0) + (deadlinesData?.summary.dueSoon ?? 0);
+
   const availableSessions = useMemo(() => {
     const list = data?.sessions || [];
     const myDept = me?.profile?.department || dept;
@@ -262,8 +368,9 @@ export const AttendancePage: React.FC = () => {
 
   const handleDeletePasskey = async (id: string) => {
     try {
-      await apiClient.deletePasskey(id);
+      await apiClient.deleteAttendancePasskey(id);
       pushToast({ title: isVi ? 'Đã xóa Passkey' : 'Passkey removed', type: 'info' });
+      await refreshUser();
       await loadBootstrap();
     } catch (err) {
       pushToast({ title: err instanceof Error ? err.message : 'Error', type: 'error' });
@@ -284,9 +391,14 @@ export const AttendancePage: React.FC = () => {
 
       if (result.kind === 'register') {
         setPasskeyDeviceLabel('');
+        const memberName = (me?.displayName || user?.displayName || '').trim();
+        const toastMsg =
+          memberName && !result.deviceName.toLowerCase().startsWith(memberName.toLowerCase())
+            ? `${memberName} · ${result.deviceName}`
+            : result.deviceName;
         pushToast({
           title: isVi ? 'Đã đăng ký Vân tay / Passkey thành công!' : 'Passkey registered successfully!',
-          message: `${me?.displayName || user?.displayName || ''} · ${result.deviceName}`,
+          message: toastMsg,
           type: 'success',
         });
         await refreshUser();
@@ -569,6 +681,17 @@ export const AttendancePage: React.FC = () => {
             </div>
           </div>
 
+          {me && isAllowedMember && (
+            <button
+              type="button"
+              onClick={() => setBiometricMenuOpen(true)}
+              className="px-4 py-3 rounded-2xl text-xs font-bold border cursor-pointer transition hover:brightness-110"
+              style={{ background: 'var(--bg-raised)', borderColor: 'var(--line-strong)', color: 'var(--fg)' }}
+            >
+              🔐 {isVi ? 'Quản lý Passkey & Khuôn mặt' : 'Manage Passkeys & Face'}
+            </button>
+          )}
+
           {(!data?.authenticated || isAllowedMember) && (
             <button
               type="button"
@@ -696,14 +819,24 @@ export const AttendancePage: React.FC = () => {
             </button>
           </div>
 
-          <button
-            type="button"
-            onClick={() => setTab('biometrics')}
-            className="text-xs font-mono font-semibold underline bg-transparent border-0 cursor-pointer"
-            style={{ color: 'var(--accent)' }}
-          >
-            {isVi ? 'Hồ sơ nhận diện & sinh trắc học →' : 'Identity & biometrics setup →'}
-          </button>
+          <div className="flex flex-wrap items-center gap-3">
+            <button
+              type="button"
+              onClick={() => setBiometricMenuOpen(true)}
+              className="px-3 py-1.5 rounded-full text-xs font-semibold border cursor-pointer transition hover:brightness-110"
+              style={{ background: 'var(--bg-sunken)', borderColor: 'var(--line-strong)', color: 'var(--fg)' }}
+            >
+              🔐 {isVi ? 'Menu xóa / quản lý' : 'Manage / Delete'}
+            </button>
+            <button
+              type="button"
+              onClick={() => setTab('biometrics')}
+              className="text-xs font-mono font-semibold underline bg-transparent border-0 cursor-pointer"
+              style={{ color: 'var(--accent)' }}
+            >
+              {isVi ? 'Hồ sơ nhận diện & sinh trắc học →' : 'Identity & biometrics setup →'}
+            </button>
+          </div>
         </div>
       )}
 
@@ -711,24 +844,58 @@ export const AttendancePage: React.FC = () => {
       <nav className="flex flex-wrap gap-2" aria-label="Attendance sections">
         {(
           [
-            { id: 'checkin', label: isVi ? '⏱️ Chấm công & Quét tên' : '⏱️ Check-in & Scan' },
-            { id: 'biometrics', label: isVi ? '⚙️ Setup Khuôn mặt, Passkey & Hồ sơ' : '⚙️ Face, Passkey & Profile Setup' },
+            {
+              id: 'checkin',
+              label: isVi ? '⏱️ Chấm công & Quét tên' : '⏱️ Check-in & Scan',
+              badge: mustCompleteSetup && !activeRecord ? '🔒' : undefined,
+            },
+            {
+              id: 'deadlines',
+              label: isVi ? '📅 Deadline' : '📅 Deadlines',
+              badge: urgentDeadlinesCount > 0 ? String(urgentDeadlinesCount) : undefined,
+            },
+            {
+              id: 'biometrics',
+              label: isVi ? '⚙️ Setup Khuôn mặt, Passkey & Hồ sơ' : '⚙️ Face, Passkey & Profile Setup',
+              badge: mustCompleteSetup ? `${3 - (setupStatus?.missing.length ?? 0)}/3` : undefined,
+            },
             { id: 'kiosk', label: isVi ? '🖥️ Chế độ Kiosk Lab (1:N)' : '🖥️ Lab Kiosk Mode (1:N)' },
             ...(isAdmin ? [{ id: 'admin' as const, label: isVi ? '🛡️ Quản trị (Admin)' : '🛡️ Admin Dashboard' }] : []),
-          ] as Array<{ id: AttendanceTab; label: string }>
+          ] as Array<{ id: AttendanceTab; label: string; badge?: string }>
         ).map((t) => (
           <button
             key={t.id}
             type="button"
             onClick={() => setTab(t.id)}
-            className="px-4 py-2.5 rounded-full text-xs sm:text-sm font-semibold border cursor-pointer transition"
+            className="px-4 py-2.5 rounded-full text-xs sm:text-sm font-semibold border cursor-pointer transition inline-flex items-center gap-1.5"
             style={{
               background: tab === t.id ? 'var(--accent-fill)' : 'var(--bg-raised)',
               borderColor: tab === t.id ? 'var(--accent)' : 'var(--line)',
               color: tab === t.id ? 'var(--on-accent)' : 'var(--fg)',
             }}
           >
-            {t.label}
+            <span>{t.label}</span>
+            {t.badge && (
+              <span
+                className="px-1.5 py-0.5 rounded-full text-[10px] font-mono font-bold"
+                style={{
+                  background:
+                    tab === t.id
+                      ? 'rgba(0,0,0,0.22)'
+                      : t.id === 'deadlines'
+                        ? 'rgba(242,139,130,0.22)'
+                        : 'rgba(240,207,133,0.22)',
+                  color:
+                    tab === t.id
+                      ? 'var(--on-accent)'
+                      : t.id === 'deadlines'
+                        ? 'var(--danger)'
+                        : 'var(--amber)',
+                }}
+              >
+                {t.badge}
+              </span>
+            )}
           </button>
         ))}
       </nav>
@@ -1182,6 +1349,79 @@ export const AttendancePage: React.FC = () => {
                           : '🏁 Check-out & Save Worklog'}
                     </button>
                   </form>
+                ) : me && mustCompleteSetup ? (
+                  <div
+                    className="rounded-2xl border p-6 space-y-4"
+                    style={{ background: 'var(--bg-raised)', borderColor: 'var(--amber)' }}
+                  >
+                    <div
+                      className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-mono uppercase tracking-wider border"
+                      style={{ background: 'rgba(240,207,133,0.14)', borderColor: 'var(--amber)', color: 'var(--amber)' }}
+                    >
+                      🔒 {isVi ? 'BẮT BUỘC HOÀN TẤT SETUP TRƯỚC KHI CHẤM CÔNG' : 'MANDATORY SETUP REQUIRED BEFORE CHECK-IN'}
+                    </div>
+                    <h3 className="text-base font-bold" style={{ color: 'var(--fg)' }}>
+                      {isVi
+                        ? 'Bạn cần hoàn thành đủ 3 bước Setup trước khi bắt đầu ca làm việc'
+                        : 'Complete all 3 Setup steps before starting a shift'}
+                    </h3>
+                    <div className="space-y-2 text-xs">
+                      {[
+                        {
+                          ok: Boolean(setupStatus?.hasProfile),
+                          label: isVi ? '1. Lưu Hồ sơ Ban & Tiểu ban' : '1. Save Department & Subteam Profile',
+                        },
+                        {
+                          ok: Boolean(setupStatus?.hasFace),
+                          label: setupStatus?.faceRejected
+                            ? isVi
+                              ? '2. Đăng ký lại Khuôn mặt AI (mẫu cũ bị từ chối)'
+                              : '2. Re-enroll Face AI (previous template rejected)'
+                            : setupStatus?.facePendingApproval
+                              ? isVi
+                                ? '2. Khuôn mặt AI đang chờ Admin duyệt'
+                                : '2. Face AI pending Admin approval'
+                              : isVi
+                                ? '2. Đăng ký Khuôn mặt AI (128-d + Liveness)'
+                                : '2. Enroll Face AI (128-d + Liveness)',
+                        },
+                        {
+                          ok: Boolean(setupStatus?.hasPasskey),
+                          label: isVi ? '3. Đăng ký Vân tay / Passkey (WebAuthn)' : '3. Register Fingerprint / Passkey (WebAuthn)',
+                        },
+                      ].map((step) => (
+                        <div
+                          key={step.label}
+                          className="rounded-xl border px-3.5 py-2.5 flex items-center justify-between gap-2"
+                          style={{
+                            background: 'var(--bg-sunken)',
+                            borderColor: step.ok ? 'var(--green)' : 'var(--line-strong)',
+                          }}
+                        >
+                          <span className="font-semibold" style={{ color: step.ok ? 'var(--green)' : 'var(--fg)' }}>
+                            {step.ok ? '✓' : '○'} {step.label}
+                          </span>
+                          <span
+                            className="text-[10px] font-mono font-bold px-2 py-0.5 rounded-full"
+                            style={{
+                              background: step.ok ? 'rgba(125,211,176,0.16)' : 'rgba(240,207,133,0.16)',
+                              color: step.ok ? 'var(--green)' : 'var(--amber)',
+                            }}
+                          >
+                            {step.ok ? (isVi ? 'XONG' : 'DONE') : isVi ? 'CHƯA XONG' : 'REQUIRED'}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setTab('biometrics')}
+                      className="w-full py-3 rounded-xl font-bold text-sm border-0 cursor-pointer transition hover:brightness-110"
+                      style={{ background: 'var(--accent-fill)', color: 'var(--on-accent)' }}
+                    >
+                      ⚙️ {isVi ? 'Đi tới khu vực Setup bắt buộc ngay →' : 'Go to Mandatory Setup Now →'}
+                    </button>
+                  </div>
                 ) : me ? (
                   <form
                     onSubmit={handleCheckIn}
@@ -1392,6 +1632,62 @@ export const AttendancePage: React.FC = () => {
         )
       )}
 
+      {/* TAB 1B: GOOGLE SHEET DEADLINES */}
+      {tab === 'deadlines' && (
+        !data?.authenticated ? (
+          <div
+            className="rounded-2xl border p-8 text-center space-y-4 max-w-xl mx-auto"
+            style={{ background: 'var(--bg-raised)', borderColor: 'var(--line-strong)' }}
+          >
+            <div className="text-xs font-mono uppercase tracking-wider" style={{ color: 'var(--accent)' }}>
+              {isVi ? 'BẢNG DEADLINE ĐỘI F3DN #25152' : 'F3DN #25152 TEAM DEADLINES'}
+            </div>
+            <h2 className="text-lg font-bold">
+              {isVi ? 'Đăng nhập để xem lịch Deadline & Phân công' : 'Sign in to view Deadlines & Assignments'}
+            </h2>
+            <p className="text-xs leading-relaxed" style={{ color: 'var(--fg-muted)' }}>
+              {isVi
+                ? 'Lịch công việc và lịch chụp ảnh luân phiên được đồng bộ trực tiếp từ Google Sheet nội bộ của đội.'
+                : 'Tasks and photo duty schedules are synced directly from the internal F3DN Google Sheet.'}
+            </p>
+            <button
+              type="button"
+              onClick={() => setAuthModalOpen(true)}
+              className="px-5 py-2.5 rounded-full text-xs font-bold border-0 cursor-pointer"
+              style={{ background: 'var(--accent-fill)', color: 'var(--on-accent)' }}
+            >
+              {isVi ? 'Đăng nhập / Đăng ký' : 'Sign In / Sign Up'}
+            </button>
+          </div>
+        ) : !isAllowedMember ? (
+          <div
+            className="rounded-2xl border p-8 text-center space-y-4 max-w-xl mx-auto"
+            style={{ background: 'var(--bg-raised)', borderColor: 'var(--amber)' }}
+          >
+            <h2 className="text-lg font-bold">
+              {isVi
+                ? 'Tài khoản của bạn chưa có trong danh sách thành viên F3DN'
+                : 'Your account is not in the F3DN member roster yet'}
+            </h2>
+            <p className="text-xs" style={{ color: 'var(--fg-muted)' }}>
+              {isVi
+                ? 'Vui lòng liên hệ Leader/Admin để được cấp quyền truy cập bảng Deadline và Chấm công.'
+                : 'Please contact a Leader/Admin to be added to the roster.'}
+            </p>
+          </div>
+        ) : (
+          <DeadlinesPanel
+            isVi={isVi}
+            loading={deadlinesLoading}
+            syncing={deadlinesSyncing}
+            data={deadlinesData}
+            myDisplayName={me?.displayName}
+            isAdmin={isAdmin}
+            onSync={(force) => void loadDeadlines(force)}
+          />
+        )
+      )}
+
       {/* TAB 2: UNIFIED IDENTITY, FACE & PASSKEY SETUP HUB */}
       {tab === 'biometrics' && (
         !data?.authenticated ? (
@@ -1464,6 +1760,84 @@ export const AttendancePage: React.FC = () => {
           </div>
         ) : (
           <div className="space-y-6">
+            {/* Mandatory Setup Checklist Banner + Biometric Management Menu CTA */}
+            {setupStatus && (
+              <div
+                className="rounded-2xl border p-4 sm:p-5 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4"
+                style={{
+                  background: setupStatus.isComplete ? 'rgba(125,211,176,0.08)' : 'rgba(240,207,133,0.1)',
+                  borderColor: setupStatus.isComplete ? 'var(--green)' : 'var(--amber)',
+                }}
+              >
+                <div className="space-y-1.5">
+                  <div
+                    className="text-[11px] font-mono uppercase tracking-wider font-bold"
+                    style={{ color: setupStatus.isComplete ? 'var(--green)' : 'var(--amber)' }}
+                  >
+                    {setupStatus.isComplete
+                      ? isVi
+                        ? '✓ HOÀN TẤT SETUP 3/3 — ĐÃ MỞ KHÓA CHẤM CÔNG'
+                        : '✓ SETUP COMPLETE 3/3 — CHECK-IN UNLOCKED'
+                      : isVi
+                        ? `⚠️ SETUP BẮT BUỘC (${3 - setupStatus.missing.length}/3) — CẦN HOÀN TẤT TRƯỚC KHI CHẤM CÔNG`
+                        : `⚠️ MANDATORY SETUP (${3 - setupStatus.missing.length}/3) — REQUIRED BEFORE CHECK-IN`}
+                  </div>
+                  <div className="flex flex-wrap gap-2 text-xs">
+                    {[
+                      { ok: setupStatus.hasProfile, label: isVi ? '1. Hồ sơ Ban/Tiểu ban' : '1. Profile' },
+                      {
+                        ok: setupStatus.hasFace,
+                        label: setupStatus.faceRejected
+                          ? isVi
+                            ? '2. Khuôn mặt (Bị từ chối)'
+                            : '2. Face (Rejected)'
+                          : setupStatus.facePendingApproval
+                            ? isVi
+                              ? '2. Khuôn mặt (Chờ duyệt)'
+                              : '2. Face (Pending)'
+                            : isVi
+                              ? '2. Khuôn mặt AI'
+                              : '2. Face AI',
+                      },
+                      { ok: setupStatus.hasPasskey, label: isVi ? '3. Vân tay Passkey' : '3. Passkey' },
+                    ].map((s) => (
+                      <span
+                        key={s.label}
+                        className="px-2.5 py-1 rounded-full border font-semibold"
+                        style={{
+                          background: 'var(--bg-raised)',
+                          borderColor: s.ok ? 'var(--green)' : 'var(--amber)',
+                          color: s.ok ? 'var(--green)' : 'var(--fg)',
+                        }}
+                      >
+                        {s.ok ? '✓' : '○'} {s.label}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => setBiometricMenuOpen(true)}
+                    className="px-4 py-2 rounded-full text-xs font-bold border cursor-pointer transition hover:brightness-110"
+                    style={{ background: 'var(--bg-raised)', borderColor: 'var(--line-strong)', color: 'var(--fg)' }}
+                  >
+                    🔐 {isVi ? 'Menu xóa Passkey & Khuôn mặt' : 'Delete Passkey & Face Menu'}
+                  </button>
+                  {setupStatus.isComplete && (
+                    <button
+                      type="button"
+                      onClick={() => setTab('checkin')}
+                      className="px-4 py-2 rounded-full text-xs font-bold border-0 cursor-pointer transition hover:brightness-110"
+                      style={{ background: 'var(--green)', color: 'var(--fg-inverse)' }}
+                    >
+                      ⏱️ {isVi ? 'Đi tới Chấm công →' : 'Go to Check-in →'}
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
+
             {/* Live Recognition Result Banner when testing Face or Passkey right inside Setup */}
             {recognizedIdentity && (
               <IdentityRecognitionCard
@@ -1939,9 +2313,26 @@ export const AttendancePage: React.FC = () => {
           onToast={pushToast}
           onDataChanged={() => {
             void loadBootstrap();
+            void loadDeadlines(false);
           }}
         />
       )}
+
+      {/* Biometric Management Menu Modal (Delete / Re-enroll Passkey & Face AI) */}
+      <BiometricManagerModal
+        open={biometricMenuOpen}
+        isVi={isVi}
+        displayName={me?.displayName || user?.displayName || ''}
+        profile={me?.profile || null}
+        passkeys={passkeys}
+        setupStatus={setupStatus}
+        busy={passkeyBusy}
+        onClose={() => setBiometricMenuOpen(false)}
+        onEnrollFace={() => setScannerMode('enroll')}
+        onDeleteFace={handleResetOwnFace}
+        onAddPasskey={handleRegisterPasskey}
+        onDeletePasskey={handleDeletePasskey}
+      />
 
       {/* Face Scanner Modal (Enroll / Verify 1:1) */}
       <FaceScannerModal

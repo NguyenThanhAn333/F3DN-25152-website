@@ -25,10 +25,16 @@ import {
 import {
   createDefaultAllowedMembers,
   createDefaultAttendanceState,
+  DEFAULT_DEADLINE_SHEET_URL,
   hashAttendancePin,
   mutateDb,
   readDb,
 } from './store.js';
+import {
+  clearDeadlinesCache,
+  fetchAttendanceDeadlines,
+  parseGoogleSheetUrl,
+} from './deadlines.js';
 import type {
   AttendanceAllowedMember,
   AttendanceAuthMethod,
@@ -37,6 +43,8 @@ import type {
   AttendancePunctuality,
   AttendanceRecord,
   AttendanceSession,
+  AttendanceSetupMissingItem,
+  AttendanceSetupStatus,
   AttendanceState,
   AttendanceWorkMode,
   DatabaseState,
@@ -233,6 +241,53 @@ function serializePublicProfile(profile: AttendanceMemberProfile | undefined) {
   };
 }
 
+function serializePublicPasskeys(user: DbUser) {
+  return (user.passkeys || []).map((pk) => ({
+    id: pk.id,
+    deviceName: pk.deviceName || 'Passkey',
+    createdAt: pk.createdAt,
+    transports: pk.transports,
+  }));
+}
+
+function computeAttendanceSetupStatus(user: DbUser, att: AttendanceState): AttendanceSetupStatus {
+  const profile = att.profilesByUserId[user.id];
+  const hasProfile = Boolean(profile);
+  const hasFaceVector = Boolean(profile?.faceDescriptor && profile.faceDescriptor.length === 128);
+  const faceRejected = profile?.faceStatus === 'rejected';
+  const facePendingApproval =
+    hasFaceVector && !faceRejected && att.config.requireFaceApproval && profile?.faceStatus !== 'approved';
+  const hasFace = hasFaceVector && !faceRejected && !facePendingApproval;
+  const hasPasskey = (user.passkeys || []).length > 0;
+
+  const missing: AttendanceSetupMissingItem[] = [];
+  if (!hasProfile) missing.push('profile');
+  if (!hasFace) missing.push('face');
+  if (!hasPasskey) missing.push('passkey');
+
+  return {
+    isComplete: missing.length === 0,
+    hasProfile,
+    hasFace,
+    facePendingApproval,
+    faceRejected,
+    hasPasskey,
+    missing,
+  };
+}
+
+function formatSetupMissingError(status: AttendanceSetupStatus): string {
+  const parts: string[] = [];
+  if (!status.hasProfile) parts.push('Lưu Hồ sơ Ban & Tiểu ban');
+  if (!status.hasFace) {
+    if (status.faceRejected) parts.push('Đăng ký lại Khuôn mặt AI (mẫu cũ bị từ chối)');
+    else if (status.facePendingApproval) parts.push('Chờ Admin duyệt Khuôn mặt AI');
+    else parts.push('Đăng ký Khuôn mặt AI 128-d');
+  }
+  if (!status.hasPasskey) parts.push('Đăng ký Vân tay / Passkey');
+  return `Bạn cần hoàn tất Setup bắt buộc trước khi chấm công: ${parts.join(', ')}.`;
+}
+
 function getWebAuthnOriginAndRp(req: IncomingMessage): { expectedOrigin: string; rpID: string } {
   const protoHeader = req.headers['x-forwarded-proto'];
   const hostHeader = req.headers['x-forwarded-host'] || req.headers.host || 'localhost:5173';
@@ -340,6 +395,7 @@ export async function handleAttendanceRoutes(
         authenticated: Boolean(currentUser),
         isAdmin,
         isAllowedMember: false,
+        setupStatus: null,
         me: currentUser
           ? {
               userId: currentUser.id,
@@ -347,6 +403,7 @@ export async function handleAttendanceRoutes(
               displayName: currentUser.displayName,
               avatarUrl: currentUser.avatarUrl,
               passkeysCount: 0,
+              passkeys: [],
               profile: null,
               suggestedProfile: null,
               faceDescriptor: null,
@@ -363,6 +420,7 @@ export async function handleAttendanceRoutes(
           requireFaceApproval: att.config.requireFaceApproval,
           defaultGraceMinutes: att.config.defaultGraceMinutes,
           hasCustomKioskPin: Boolean(att.config.hasCustomKioskPin),
+          deadlineSheetUrl: att.config.deadlineSheetUrl || DEFAULT_DEADLINE_SHEET_URL,
         },
         rosterSummary: {
           totalProfiles: enabledAllowed.length,
@@ -401,17 +459,21 @@ export async function handleAttendanceRoutes(
       .slice(0, 40);
 
     const matchedAllowed = findAllowedMemberByEmail(att, currentUser.email);
+    const setupStatus = computeAttendanceSetupStatus(currentUser, att);
+    const myPasskeys = serializePublicPasskeys(currentUser);
 
     sendJson(res, 200, {
       authenticated: true,
       isAdmin,
       isAllowedMember: true,
+      setupStatus,
       me: {
         userId: currentUser.id,
         username: currentUser.username,
         displayName: matchedAllowed?.displayName || currentUser.displayName,
         avatarUrl: currentUser.avatarUrl,
-        passkeysCount: (currentUser.passkeys || []).length,
+        passkeysCount: myPasskeys.length,
+        passkeys: myPasskeys,
         profile: serializePublicProfile(myProfile),
         suggestedProfile: matchedAllowed
           ? {
@@ -434,6 +496,7 @@ export async function handleAttendanceRoutes(
         requireFaceApproval: att.config.requireFaceApproval,
         defaultGraceMinutes: att.config.defaultGraceMinutes,
         hasCustomKioskPin: Boolean(att.config.hasCustomKioskPin),
+        deadlineSheetUrl: att.config.deadlineSheetUrl || DEFAULT_DEADLINE_SHEET_URL,
       },
       rosterSummary: {
         totalProfiles: enabledAllowed.length,
@@ -441,6 +504,40 @@ export async function handleAttendanceRoutes(
         nonTechCount,
       },
     });
+    return true;
+  }
+
+  // ---------------------------------------------------------------------------
+  // 1b. GET /api/attendance/deadlines (Google Sheet CSV Sync)
+  // ---------------------------------------------------------------------------
+  if (path === '/api/attendance/deadlines' && method === 'GET') {
+    if (!session) {
+      sendJson(res, 401, { error: 'Vui lòng đăng nhập tài khoản F3DN để xem bảng Deadline.' });
+      return true;
+    }
+    const db = await readDb();
+    const att = getAttendanceState(db);
+    const currentUser = resolveCurrentUser(db);
+    if (!isUserAllowedForAttendance(currentUser, att, helpers)) {
+      sendJson(res, 403, { error: NOT_ALLOWED_ERROR });
+      return true;
+    }
+
+    const force = url.searchParams.get('force') === '1' || url.searchParams.get('force') === 'true';
+    if (force) {
+      const rl = checkRateLimit(`att_deadlines_force:${ip}`, 12, 10 * 60 * 1000);
+      if (!rl.allowed) {
+        sendJson(res, 429, { error: 'Bạn đồng bộ quá nhanh. Vui lòng đợi ít phút rồi thử lại.' });
+        return true;
+      }
+    }
+
+    const result = await fetchAttendanceDeadlines(
+      att.config.deadlineSheetUrl || DEFAULT_DEADLINE_SHEET_URL,
+      getAllowedMembersList(att),
+      { force }
+    );
+    sendJson(res, 200, result);
     return true;
   }
 
@@ -620,6 +717,7 @@ export async function handleAttendanceRoutes(
     }
     const result = await mutateDb<{
       profile?: ReturnType<typeof serializePublicProfile>;
+      setupStatus?: AttendanceSetupStatus;
       error?: string;
       status?: number;
     }>((db) => {
@@ -637,14 +735,77 @@ export async function handleAttendanceRoutes(
         delete prev.faceReviewedAt;
         delete prev.faceReviewedBy;
         prev.updatedAt = new Date().toISOString();
+        helpers.pushActivity(
+          db,
+          user.id,
+          'attendance',
+          `@${user.username} tự xóa mẫu khuôn mặt AI`
+        );
       }
-      return { profile: serializePublicProfile(prev) };
+      return {
+        profile: serializePublicProfile(prev),
+        setupStatus: computeAttendanceSetupStatus(user, att),
+      };
     });
     if (result.error) {
       sendJson(res, result.status || 404, { error: result.error });
       return true;
     }
-    sendJson(res, 200, { ok: true, profile: result.profile });
+    sendJson(res, 200, { ok: true, profile: result.profile, setupStatus: result.setupStatus });
+    return true;
+  }
+
+  // ---------------------------------------------------------------------------
+  // 3b. DELETE /api/attendance/passkeys/:credentialId (Member self-remove Passkey)
+  // ---------------------------------------------------------------------------
+  const selfDeletePasskeyMatch = path.match(/^\/api\/attendance\/passkeys\/([^/]+)$/);
+  if (selfDeletePasskeyMatch && method === 'DELETE') {
+    if (!session) {
+      sendJson(res, 401, { error: 'Vui lòng đăng nhập.' });
+      return true;
+    }
+    const credentialId = safeDecodeUriComponent(selfDeletePasskeyMatch[1]);
+    if (!credentialId) {
+      sendJson(res, 400, { error: 'ID Passkey không hợp lệ.' });
+      return true;
+    }
+    const result = await mutateDb<{
+      passkeys?: ReturnType<typeof serializePublicPasskeys>;
+      setupStatus?: AttendanceSetupStatus;
+      error?: string;
+      status?: number;
+    }>((db) => {
+      const user = resolveCurrentUser(db);
+      if (!user) return { error: 'Không tìm thấy tài khoản.', status: 404 };
+      const att = getAttendanceState(db);
+      if (!isUserAllowedForAttendance(user, att, helpers)) {
+        return { error: NOT_ALLOWED_ERROR, status: 403 };
+      }
+      user.passkeys = user.passkeys || [];
+      const idx = user.passkeys.findIndex((pk) => pk.id === credentialId);
+      if (idx === -1) {
+        return { error: 'Không tìm thấy Passkey cần xóa.', status: 404 };
+      }
+      const [removed] = user.passkeys.splice(idx, 1);
+      user.updatedAt = new Date().toISOString();
+      helpers.pushActivity(
+        db,
+        user.id,
+        'attendance',
+        `@${user.username} tự xóa Passkey "${removed.deviceName || 'Passkey'}"`,
+        credentialId
+      );
+      return {
+        passkeys: serializePublicPasskeys(user),
+        setupStatus: computeAttendanceSetupStatus(user, att),
+      };
+    });
+
+    if (result.error) {
+      sendJson(res, result.status || 400, { error: result.error });
+      return true;
+    }
+    sendJson(res, 200, { ok: true, passkeys: result.passkeys || [], setupStatus: result.setupStatus });
     return true;
   }
 
@@ -966,6 +1127,7 @@ export async function handleAttendanceRoutes(
           profile?.faceStatus !== 'rejected' &&
           (profile?.faceStatus === 'approved' || !att.config.requireFaceApproval);
         const resolvedDept = matchedAllowed?.department || profile?.department || 'tech';
+        const setupStatus = computeAttendanceSetupStatus(u, att);
         return {
           userId: u.id,
           username: u.username,
@@ -980,6 +1142,7 @@ export async function handleAttendanceRoutes(
           faceDescriptor: canUseFace ? profile?.faceDescriptor : null,
           hasPasskey: (u.passkeys || []).length > 0,
           hasPersonalPin: Boolean(profile?.kioskPinHash),
+          setupStatus,
           activeRecord: active
             ? {
                 id: active.id,
@@ -1034,7 +1197,14 @@ export async function handleAttendanceRoutes(
     const kioskTokenHeader = typeof req.headers['x-kiosk-token'] === 'string' ? req.headers['x-kiosk-token'] : '';
     const requestedUserId = sanitizeString(body.userId, 64);
 
-    const outcome = await mutateDb<{ record?: AttendanceRecord; status?: number; error?: string }>((db) => {
+    const outcome = await mutateDb<{
+      record?: AttendanceRecord;
+      status?: number;
+      error?: string;
+      code?: string;
+      missing?: AttendanceSetupMissingItem[];
+      setupStatus?: AttendanceSetupStatus;
+    }>((db) => {
       const att = getAttendanceState(db);
       let user: DbUser | null = null;
 
@@ -1053,6 +1223,17 @@ export async function handleAttendanceRoutes(
         return { status: 403, error: NOT_ALLOWED_ERROR };
       }
 
+      const setupStatus = computeAttendanceSetupStatus(user, att);
+      if (!setupStatus.isComplete) {
+        return {
+          status: 403,
+          code: 'SETUP_REQUIRED',
+          error: formatSetupMissingError(setupStatus),
+          missing: setupStatus.missing,
+          setupStatus,
+        };
+      }
+
       const existingActive = att.records.find((r) => r.userId === user!.id && r.status === 'active');
       if (existingActive) {
         return {
@@ -1068,19 +1249,6 @@ export async function handleAttendanceRoutes(
       const subteam = body.subteam
         ? sanitizeSubteam(department, body.subteam)
         : profile?.subteam || VALID_SUBTEAMS[department][0];
-
-      // Auto-create profile if missing
-      if (!profile) {
-        att.profilesByUserId[user.id] = {
-          userId: user.id,
-          department,
-          subteam,
-          className: matchedAllowed?.className,
-          studentCode: matchedAllowed?.studentCode,
-          faceStatus: 'none',
-          updatedAt: new Date().toISOString(),
-        };
-      }
 
       const authMethods: AttendanceAuthMethod[] = [];
       let faceDistance: number | undefined;
@@ -1210,7 +1378,12 @@ export async function handleAttendanceRoutes(
     });
 
     if (outcome.error || !outcome.record) {
-      sendJson(res, outcome.status || 400, { error: outcome.error || 'Không thể Check-in.' });
+      sendJson(res, outcome.status || 400, {
+        error: outcome.error || 'Không thể Check-in.',
+        ...(outcome.code ? { code: outcome.code } : {}),
+        ...(outcome.missing ? { missing: outcome.missing } : {}),
+        ...(outcome.setupStatus ? { setupStatus: outcome.setupStatus } : {}),
+      });
       return true;
     }
 
@@ -1385,6 +1558,8 @@ export async function handleAttendanceRoutes(
           const matchedAllowed = findAllowedMemberByEmail(att, u.email, { includeDisabled: true });
           const userRecs = filteredRecords.filter((r) => r.userId === u.id);
           const userMins = userRecs.reduce((acc, r) => acc + (r.durationMinutes || 0), 0);
+          const userPasskeys = serializePublicPasskeys(u);
+          const setupStatus = computeAttendanceSetupStatus(u, att);
           return {
             userId: u.id,
             uid: u.uid,
@@ -1393,7 +1568,9 @@ export async function handleAttendanceRoutes(
             email: u.email,
             avatarUrl: u.avatarUrl,
             role: u.role,
-            passkeysCount: (u.passkeys || []).length,
+            passkeysCount: userPasskeys.length,
+            passkeys: userPasskeys,
+            setupStatus,
             profile: serializePublicProfile(p),
             totalShifts: userRecs.length,
             totalMinutes: userMins,
@@ -1425,8 +1602,10 @@ export async function handleAttendanceRoutes(
       const allowedMembers = allowedList.map((entry) => {
         const matchedUser = matchedByAllowedId.get(entry.id);
         const matchedProfile = matchedUser ? att.profilesByUserId[matchedUser.id] : undefined;
-        const passkeysCount = matchedUser ? (matchedUser.passkeys || []).length : 0;
+        const matchedPasskeys = matchedUser ? serializePublicPasskeys(matchedUser) : [];
+        const passkeysCount = matchedPasskeys.length;
         const hasFace = Boolean(matchedProfile?.faceDescriptor && matchedProfile.faceDescriptor.length === 128);
+        const setupStatus = matchedUser ? computeAttendanceSetupStatus(matchedUser, att) : null;
 
         return {
           id: entry.id,
@@ -1449,6 +1628,8 @@ export async function handleAttendanceRoutes(
           faceStatus: matchedProfile?.faceStatus || 'none',
           hasPasskey: passkeysCount > 0,
           passkeysCount,
+          passkeys: matchedPasskeys,
+          setupStatus,
           isActiveNow: Boolean(matchedUser && activeNow.some((a) => a.userId === matchedUser.id)),
           totalMinutes: matchedUser ? (allUserMinutesById.get(matchedUser.id) || 0) : 0,
         };
@@ -1477,6 +1658,7 @@ export async function handleAttendanceRoutes(
           defaultGraceMinutes: att.config.defaultGraceMinutes,
           hasCustomKioskPin: Boolean(att.config.hasCustomKioskPin),
           kioskPinUpdatedAt: att.config.kioskPinUpdatedAt,
+          deadlineSheetUrl: att.config.deadlineSheetUrl || DEFAULT_DEADLINE_SHEET_URL,
         },
       });
       return true;
@@ -1963,6 +2145,79 @@ export async function handleAttendanceRoutes(
       return true;
     }
 
+    // 8e-2. DELETE /api/attendance/admin/passkeys/:userId/:credentialId
+    const adminPasskeyDelMatch = path.match(/^\/api\/attendance\/admin\/passkeys\/([^/]+)\/([^/]+)$/);
+    if (adminPasskeyDelMatch && method === 'DELETE') {
+      const targetUserId = safeDecodeUriComponent(adminPasskeyDelMatch[1]);
+      const credentialId = safeDecodeUriComponent(adminPasskeyDelMatch[2]);
+      if (!targetUserId || !credentialId) {
+        sendJson(res, 400, { error: 'ID thành viên hoặc Passkey không hợp lệ.' });
+        return true;
+      }
+
+      const outcome = await mutateDb<{
+        passkeys?: ReturnType<typeof serializePublicPasskeys>;
+        error?: string;
+        status?: number;
+      }>((db) => {
+        const targetUser = db.users.find((u) => u.id === targetUserId);
+        if (!targetUser) return { status: 404, error: 'Không tìm thấy thành viên.' };
+        targetUser.passkeys = targetUser.passkeys || [];
+        const idx = targetUser.passkeys.findIndex((pk) => pk.id === credentialId);
+        if (idx === -1) return { status: 404, error: 'Không tìm thấy Passkey cần xóa.' };
+        const [removed] = targetUser.passkeys.splice(idx, 1);
+        targetUser.updatedAt = new Date().toISOString();
+        helpers.pushActivity(
+          db,
+          adminUser.id,
+          'attendance',
+          `Admin xóa Passkey "${removed.deviceName || 'Passkey'}" của @${targetUser.username}`,
+          credentialId
+        );
+        return { passkeys: serializePublicPasskeys(targetUser) };
+      });
+
+      if (outcome.error) {
+        sendJson(res, outcome.status || 400, { error: outcome.error });
+        return true;
+      }
+      sendJson(res, 200, { ok: true, passkeys: outcome.passkeys || [] });
+      return true;
+    }
+
+    // 8e-3. POST /api/attendance/admin/deadlines/sync
+    if (path === '/api/attendance/admin/deadlines/sync' && method === 'POST') {
+      const body = (await parseJsonOrReply(req, res)) || {};
+      let targetSheetUrl = getAttendanceState(dbCheck).config.deadlineSheetUrl || DEFAULT_DEADLINE_SHEET_URL;
+
+      if (typeof body.sheetUrl === 'string' && body.sheetUrl.trim()) {
+        const parsedSheet = parseGoogleSheetUrl(body.sheetUrl.trim());
+        if (!parsedSheet.valid) {
+          sendJson(res, 400, {
+            error: 'Đường dẫn Google Sheet không hợp lệ. Vui lòng dùng link https://docs.google.com/spreadsheets/d/...',
+          });
+          return true;
+        }
+        targetSheetUrl = parsedSheet.canonicalUrl;
+        await mutateDb((db) => {
+          const att = getAttendanceState(db);
+          att.config.deadlineSheetUrl = targetSheetUrl;
+          helpers.pushActivity(db, adminUser.id, 'attendance', 'Admin cập nhật link Google Sheet Deadline');
+        });
+      }
+
+      clearDeadlinesCache();
+      const freshDb = await readDb();
+      const freshAtt = getAttendanceState(freshDb);
+      const syncResult = await fetchAttendanceDeadlines(
+        targetSheetUrl,
+        getAllowedMembersList(freshAtt),
+        { force: true }
+      );
+      sendJson(res, 200, syncResult);
+      return true;
+    }
+
     // 8f. PATCH /api/attendance/admin/config
     if (path === '/api/attendance/admin/config' && method === 'PATCH') {
       const body = await parseJsonOrReply(req, res);
@@ -1972,6 +2227,23 @@ export async function handleAttendanceRoutes(
       if (newKioskPin && !/^\d{4,8}$/.test(newKioskPin)) {
         sendJson(res, 400, { error: 'Mã PIN Kiosk mới phải gồm từ 4 đến 8 chữ số.' });
         return true;
+      }
+
+      let nextDeadlineSheetUrl: string | undefined;
+      if (typeof body.deadlineSheetUrl === 'string') {
+        const rawSheet = body.deadlineSheetUrl.trim();
+        if (rawSheet === '') {
+          nextDeadlineSheetUrl = DEFAULT_DEADLINE_SHEET_URL;
+        } else {
+          const parsedSheet = parseGoogleSheetUrl(rawSheet);
+          if (!parsedSheet.valid) {
+            sendJson(res, 400, {
+              error: 'Link Google Sheet không hợp lệ. Vui lòng dùng đường dẫn https://docs.google.com/spreadsheets/d/...',
+            });
+            return true;
+          }
+          nextDeadlineSheetUrl = parsedSheet.canonicalUrl;
+        }
       }
 
       const updatedCfg = await mutateDb((db) => {
@@ -2001,6 +2273,10 @@ export async function handleAttendanceRoutes(
         ) {
           att.config.defaultGraceMinutes = Math.round(body.defaultGraceMinutes);
         }
+        if (nextDeadlineSheetUrl !== undefined) {
+          att.config.deadlineSheetUrl = nextDeadlineSheetUrl;
+          clearDeadlinesCache();
+        }
         helpers.pushActivity(db, adminUser.id, 'attendance', 'Admin cập nhật cấu hình chấm công & Kiosk');
         return {
           faceMatchThreshold: att.config.faceMatchThreshold,
@@ -2008,6 +2284,7 @@ export async function handleAttendanceRoutes(
           defaultGraceMinutes: att.config.defaultGraceMinutes,
           hasCustomKioskPin: Boolean(att.config.hasCustomKioskPin),
           kioskPinUpdatedAt: att.config.kioskPinUpdatedAt,
+          deadlineSheetUrl: att.config.deadlineSheetUrl || DEFAULT_DEADLINE_SHEET_URL,
         };
       });
 

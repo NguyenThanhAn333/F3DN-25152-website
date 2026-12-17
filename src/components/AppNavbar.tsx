@@ -190,6 +190,25 @@ export const AppNavbar: React.FC = () => {
         <div className="flex items-center gap-1.5 sm:gap-2 shrink-0 justify-self-end">
           <button
             type="button"
+            onClick={() => navigate('team')}
+            className="hidden lg:inline-flex h-9 items-center gap-1.5 px-3 rounded-full text-xs font-semibold border cursor-pointer transition hover:brightness-110"
+            style={{
+              background: route === 'team' ? 'var(--accent-fill)' : 'var(--bg-glass)',
+              borderColor: route === 'team' ? 'var(--accent)' : 'var(--line-strong)',
+              color: route === 'team' ? 'var(--on-accent)' : 'var(--fg)',
+            }}
+            aria-current={route === 'team' ? 'page' : undefined}
+          >
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <circle cx="9" cy="8" r="3" />
+              <circle cx="16.5" cy="9" r="2.2" />
+              <path d="M3.5 19c.6-3.1 2.8-4.8 5.5-4.8s4.9 1.7 5.5 4.8" />
+              <path d="M15.2 14.6c2.1.2 3.8 1.6 4.3 4.4" />
+            </svg>
+            <span>{content.nav.team}</span>
+          </button>
+          <button
+            type="button"
             onClick={() => navigate('attendance')}
             className="hidden sm:inline-flex h-9 items-center gap-1.5 px-3 rounded-full text-xs font-semibold border cursor-pointer transition hover:brightness-110"
             style={{

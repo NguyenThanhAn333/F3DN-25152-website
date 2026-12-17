@@ -63,7 +63,7 @@ function formatDuration(minutes?: number): string {
 }
 
 export const AttendancePage: React.FC = () => {
-  const { lang, user, setAuthModalOpen, pushToast, refreshUser } = useAppStore();
+  const { lang, user, setAuthModalOpen, pushToast, refreshUser, navigate } = useAppStore();
   const isVi = lang === 'Vietnamese';
 
   const [tab, setTab] = useState<AttendanceTab>('checkin');
@@ -865,6 +865,15 @@ export const AttendancePage: React.FC = () => {
               <span>{isVi ? 'Setup Khuôn mặt & Passkey' : 'Setup Face & Passkey'}</span>
             </button>
           )}
+
+          <button
+            type="button"
+            onClick={() => navigate('team')}
+            className="px-4 py-3 rounded-2xl text-xs font-bold border cursor-pointer transition hover:brightness-110 inline-flex items-center gap-2"
+            style={{ background: 'var(--bg-raised)', borderColor: 'var(--line-strong)', color: 'var(--fg)' }}
+          >
+            <span>{isVi ? 'Quản lý đội & Lịch tuần →' : 'Team Hub & Schedule →'}</span>
+          </button>
 
           <button
             type="button"

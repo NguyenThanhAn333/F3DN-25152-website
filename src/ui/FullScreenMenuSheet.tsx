@@ -113,6 +113,15 @@ export const FullScreenMenuSheet: React.FC<FullScreenMenuSheetProps> = ({ onOpen
     },
     {
       num: '06',
+      label: isVi ? 'Quản lý đội (Team Hub)' : 'Team Management Hub',
+      desc: isVi
+        ? 'Lịch làm việc 3 ca, Điểm danh, Giao Task & Feedback Mentor'
+        : 'Weekly 3-Shift Schedule, Attendance, Tasks & Mentor Feedback',
+      targetRoute: 'team',
+      active: route === 'team',
+    },
+    {
+      num: '07',
       label: isVi ? 'Đấu trường F3Sim 1.0' : 'F3Sim 1.0 Arena',
       desc: isVi
         ? 'Mô phỏng robot & luyện tập chiến thuật'
@@ -122,7 +131,7 @@ export const FullScreenMenuSheet: React.FC<FullScreenMenuSheetProps> = ({ onOpen
       active: route === 'games',
     },
     {
-      num: '07',
+      num: '08',
       label: isVi ? 'FAQ & Liên hệ' : 'FAQ & Contact',
       desc: isVi
         ? 'Giải đáp thắc mắc & kết nối cùng đội tuyển'

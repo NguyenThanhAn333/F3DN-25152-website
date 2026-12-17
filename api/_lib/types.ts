@@ -186,7 +186,7 @@ export interface StoredAiMessage {
 export interface ActivityEvent {
   id: string;
   actorId: string;
-  type: 'like' | 'unlike' | 'bookmark' | 'unbookmark' | 'repost' | 'unrepost' | 'reaction' | 'comment' | 'post' | 'follow' | 'unfollow' | 'chat' | 'owner' | 'security' | 'attendance';
+  type: 'like' | 'unlike' | 'bookmark' | 'unbookmark' | 'repost' | 'unrepost' | 'reaction' | 'comment' | 'post' | 'follow' | 'unfollow' | 'chat' | 'owner' | 'security' | 'attendance' | 'team';
   targetId?: string;
   summary: string;
   createdAt: string;
@@ -397,6 +397,138 @@ export interface AttendanceState {
   config: AttendanceConfig;
 }
 
+export type TeamMemberRole = 'owner' | 'admin' | 'mentor' | 'member';
+export type TeamSlotKey = 'noon' | 'afternoon' | 'evening';
+export type TeamDepartmentScope = 'all' | AttendanceDepartment;
+export type TeamParticipantDepartment = AttendanceDepartment | 'mentor';
+export type TeamSlotAttendanceStatus = 'present' | 'late' | 'excused' | 'absent';
+export type TeamTaskPriority = 'low' | 'medium' | 'high' | 'urgent';
+export type TeamTaskStatus = 'todo' | 'in_progress' | 'review_requested' | 'changes_requested' | 'completed';
+export type TeamNotificationType =
+  | 'task_assigned'
+  | 'task_report'
+  | 'feedback_requested'
+  | 'feedback_replied'
+  | 'task_approved'
+  | 'task_changes_requested'
+  | 'task_completed';
+
+export interface TeamMentor {
+  id: string;
+  email: string;
+  displayName: string;
+  specialty?: string;
+  enabled: boolean;
+  addedBy?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface TeamSlotSignup {
+  memberKey: string;
+  userId?: string;
+  displayName: string;
+  department: TeamParticipantDepartment;
+  note?: string;
+  pickedAt: string;
+}
+
+export interface TeamSlotAttendanceEntry {
+  memberKey: string;
+  userId?: string;
+  displayName: string;
+  department: TeamParticipantDepartment;
+  status: TeamSlotAttendanceStatus;
+  note?: string;
+  wasSignedUp: boolean;
+  markedBy: string;
+  markedAt: string;
+}
+
+export interface TeamScheduleSlot {
+  id: string; // `${date}_${slotKey}`
+  weekStart: string; // YYYY-MM-DD (Monday)
+  date: string; // YYYY-MM-DD
+  slotKey: TeamSlotKey;
+  enabled: boolean;
+  startTime: string; // HH:mm
+  endTime: string; // HH:mm
+  title?: string;
+  note?: string;
+  departmentScope: TeamDepartmentScope;
+  signups: TeamSlotSignup[];
+  attendance: Record<string, TeamSlotAttendanceEntry>;
+  updatedBy?: string;
+  updatedAt: string;
+}
+
+export interface TeamTaskAssignee {
+  memberKey: string;
+  userId?: string;
+  displayName: string;
+  department: TeamParticipantDepartment;
+}
+
+export interface TeamTaskReport {
+  id: string;
+  authorKey: string;
+  authorName: string;
+  summary: string;
+  proofUrl?: string;
+  createdAt: string;
+}
+
+export interface TeamTaskFeedbackEntry {
+  id: string;
+  kind: 'request' | 'feedback' | 'approve' | 'request_changes';
+  authorKey: string;
+  authorName: string;
+  authorRole: TeamMemberRole;
+  message: string;
+  createdAt: string;
+}
+
+export interface TeamTask {
+  id: string;
+  title: string;
+  description: string;
+  department: TeamDepartmentScope;
+  assignees: TeamTaskAssignee[];
+  dueDate?: string; // YYYY-MM-DD
+  priority: TeamTaskPriority;
+  status: TeamTaskStatus;
+  feedbackRequested: boolean;
+  reports: TeamTaskReport[];
+  feedbackThread: TeamTaskFeedbackEntry[];
+  completedAt?: string;
+  completedBy?: string;
+  approvedAt?: string;
+  approvedBy?: string;
+  createdByKey: string;
+  createdByName: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface TeamNotification {
+  id: string;
+  recipientKey: string;
+  type: TeamNotificationType;
+  taskId?: string;
+  title: string;
+  message: string;
+  actorName: string;
+  read: boolean;
+  createdAt: string;
+}
+
+export interface TeamManagementState {
+  mentors: TeamMentor[];
+  scheduleSlots: Record<string, TeamScheduleSlot>;
+  tasks: TeamTask[];
+  notifications: TeamNotification[];
+}
+
 export interface DatabaseState {
   visitors: number;
   nextUidSeq?: number;
@@ -412,4 +544,5 @@ export interface DatabaseState {
   siteConfig?: SiteConfig;
   emailOtps?: EmailOtpRecord[];
   attendance?: AttendanceState;
+  teamManagement?: TeamManagementState;
 }

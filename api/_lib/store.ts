@@ -9,6 +9,11 @@ import type {
   DbUser,
   SiteConfig,
   StoredCommunityPost,
+  TeamManagementState,
+  TeamMentor,
+  TeamNotification,
+  TeamScheduleSlot,
+  TeamTask,
 } from './types.js';
 
 export const F3DN_OWNER_EMAILS = [
@@ -243,6 +248,104 @@ export function normalizeAttendanceState(raw: Partial<AttendanceState> | null | 
   };
 }
 
+export function createDefaultTeamManagementState(): TeamManagementState {
+  return {
+    mentors: [],
+    scheduleSlots: {},
+    tasks: [],
+    notifications: [],
+  };
+}
+
+export function normalizeTeamManagementState(
+  raw: Partial<TeamManagementState> | null | undefined
+): TeamManagementState {
+  const def = createDefaultTeamManagementState();
+  if (!raw || typeof raw !== 'object') return def;
+  const now = new Date().toISOString();
+
+  const mentors: TeamMentor[] = Array.isArray(raw.mentors)
+    ? raw.mentors
+        .filter((m): m is TeamMentor => Boolean(m && typeof m === 'object'))
+        .map((m, idx) => ({
+          id: typeof m.id === 'string' && m.id.trim() ? m.id.trim() : `mentor_${idx}`,
+          email: typeof m.email === 'string' ? m.email.trim().toLowerCase() : '',
+          displayName: typeof m.displayName === 'string' ? m.displayName.trim() : '',
+          specialty: typeof m.specialty === 'string' && m.specialty.trim() ? m.specialty.trim() : undefined,
+          enabled: typeof m.enabled === 'boolean' ? m.enabled : true,
+          addedBy: typeof m.addedBy === 'string' ? m.addedBy : undefined,
+          createdAt: typeof m.createdAt === 'string' ? m.createdAt : now,
+          updatedAt: typeof m.updatedAt === 'string' ? m.updatedAt : now,
+        }))
+        .filter((m) => Boolean(m.email && m.displayName))
+    : [];
+
+  const scheduleSlots: Record<string, TeamScheduleSlot> = {};
+  if (raw.scheduleSlots && typeof raw.scheduleSlots === 'object' && !Array.isArray(raw.scheduleSlots)) {
+    for (const [key, slot] of Object.entries(raw.scheduleSlots)) {
+      if (!slot || typeof slot !== 'object') continue;
+      if (typeof slot.date !== 'string' || !slot.date) continue;
+      if (slot.slotKey !== 'noon' && slot.slotKey !== 'afternoon' && slot.slotKey !== 'evening') continue;
+      scheduleSlots[key] = {
+        ...slot,
+        id: typeof slot.id === 'string' && slot.id ? slot.id : key,
+        enabled: Boolean(slot.enabled),
+        departmentScope:
+          slot.departmentScope === 'tech' || slot.departmentScope === 'non-tech' ? slot.departmentScope : 'all',
+        signups: Array.isArray(slot.signups) ? slot.signups : [],
+        attendance:
+          slot.attendance && typeof slot.attendance === 'object' && !Array.isArray(slot.attendance)
+            ? slot.attendance
+            : {},
+        updatedAt: typeof slot.updatedAt === 'string' ? slot.updatedAt : now,
+      };
+    }
+  }
+
+  const tasks: TeamTask[] = Array.isArray(raw.tasks)
+    ? raw.tasks
+        .filter((t): t is TeamTask => Boolean(t && typeof t === 'object' && typeof t.id === 'string' && t.title))
+        .map((t) => ({
+          ...t,
+          department: t.department === 'tech' || t.department === 'non-tech' ? t.department : 'all',
+          priority:
+            t.priority === 'low' || t.priority === 'medium' || t.priority === 'high' || t.priority === 'urgent'
+              ? t.priority
+              : 'medium',
+          status:
+            t.status === 'todo' ||
+            t.status === 'in_progress' ||
+            t.status === 'review_requested' ||
+            t.status === 'changes_requested' ||
+            t.status === 'completed'
+              ? t.status
+              : 'todo',
+          feedbackRequested: Boolean(t.feedbackRequested),
+          assignees: Array.isArray(t.assignees) ? t.assignees : [],
+          reports: Array.isArray(t.reports) ? t.reports : [],
+          feedbackThread: Array.isArray(t.feedbackThread) ? t.feedbackThread : [],
+          createdAt: typeof t.createdAt === 'string' ? t.createdAt : now,
+          updatedAt: typeof t.updatedAt === 'string' ? t.updatedAt : now,
+        }))
+    : [];
+
+  const notifications: TeamNotification[] = Array.isArray(raw.notifications)
+    ? raw.notifications
+        .filter(
+          (n): n is TeamNotification =>
+            Boolean(n && typeof n === 'object' && typeof n.id === 'string' && typeof n.recipientKey === 'string')
+        )
+        .slice(0, 1000)
+    : [];
+
+  return {
+    mentors,
+    scheduleSlots,
+    tasks,
+    notifications,
+  };
+}
+
 export function createDefaultSiteConfig(): SiteConfig {
   return {
     simEnabled: true,
@@ -390,6 +493,7 @@ backRight.setPower((rotY + rotX - rx) / denom);`,
     activityLog: [],
     siteConfig: createDefaultSiteConfig(),
     attendance: createDefaultAttendanceState(),
+    teamManagement: createDefaultTeamManagementState(),
   };
 }
 
@@ -469,6 +573,7 @@ function normalizeState(raw: Partial<DatabaseState> | null | undefined): Databas
     siteConfig: normalizeSiteConfig(raw.siteConfig),
     emailOtps: Array.isArray(raw.emailOtps) ? raw.emailOtps.filter((o) => o && o.expiresAt > Date.now()) : [],
     attendance: normalizeAttendanceState(raw.attendance),
+    teamManagement: normalizeTeamManagementState(raw.teamManagement),
   };
   ensureRootAdminAccount(state);
   // Backfill immutable UIDs for any existing users who don't have one yet

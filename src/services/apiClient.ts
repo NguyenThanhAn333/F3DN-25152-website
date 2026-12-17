@@ -26,6 +26,19 @@ import type {
   AttendanceWorkMode,
   KioskMemberItem,
 } from '../types/attendance';
+import type {
+  TeamBootstrapResponse,
+  TeamDepartmentScope,
+  TeamMentorItem,
+  TeamParticipantDepartment,
+  TeamScheduleSlot,
+  TeamSlotAttendanceStatus,
+  TeamSlotKey,
+  TeamTask,
+  TeamTaskPriority,
+  TeamTaskStatus,
+  TeamWeeklyStats,
+} from '../types/team';
 
 const CLIENT_ID_KEY = 'f3dn_client_id_v1';
 
@@ -815,6 +828,167 @@ export const apiClient = {
     ),
   adminDeleteAttendanceMember: (id: string) =>
     requestJson<{ ok: boolean }>(`/api/attendance/admin/members/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    }),
+
+  // Team Management (/api/team/*)
+  getTeamBootstrap: (weekStart?: string) => {
+    const q = weekStart ? `?weekStart=${encodeURIComponent(weekStart)}` : '';
+    return requestJson<TeamBootstrapResponse>(`/api/team/bootstrap${q}`);
+  },
+  upsertTeamScheduleSlot: (payload: {
+    date: string;
+    slotKey: TeamSlotKey;
+    enabled: boolean;
+    startTime: string;
+    endTime: string;
+    title?: string;
+    note?: string;
+    departmentScope: TeamDepartmentScope;
+  }) =>
+    requestJson<{ ok: boolean; slot: TeamScheduleSlot; weeklyStats: TeamWeeklyStats }>(
+      '/api/team/schedule/slot',
+      {
+        method: 'PUT',
+        body: JSON.stringify(payload),
+      }
+    ),
+  bulkUpdateTeamWeekSchedule: (payload: {
+    weekStart: string;
+    action: 'copy-prev-week' | 'quick-open' | 'clear-week';
+    dayOffsets?: number[];
+    slotKeys?: TeamSlotKey[];
+    departmentScope?: TeamDepartmentScope;
+    title?: string;
+  }) =>
+    requestJson<{
+      ok: boolean;
+      updatedCount: number;
+      weekStart: string;
+      slots: TeamScheduleSlot[];
+      weeklyStats: TeamWeeklyStats;
+    }>('/api/team/schedule/week/bulk', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  pickTeamScheduleSlot: (slotId: string, payload: { action: 'pick' | 'unpick'; note?: string }) =>
+    requestJson<{ ok: boolean; slot: TeamScheduleSlot; weeklyStats: TeamWeeklyStats }>(
+      `/api/team/schedule/slot/${encodeURIComponent(slotId)}/pick`,
+      {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      }
+    ),
+  saveTeamSlotAttendance: (
+    slotId: string,
+    entries: Array<{
+      memberKey: string;
+      displayName?: string;
+      department?: TeamParticipantDepartment;
+      status: TeamSlotAttendanceStatus | null;
+      note?: string;
+    }>
+  ) =>
+    requestJson<{ ok: boolean; slot: TeamScheduleSlot; weeklyStats: TeamWeeklyStats }>(
+      `/api/team/schedule/slot/${encodeURIComponent(slotId)}/attendance`,
+      {
+        method: 'PUT',
+        body: JSON.stringify({ entries }),
+      }
+    ),
+  createTeamTask: (payload: {
+    title: string;
+    description: string;
+    department: TeamDepartmentScope;
+    assigneeKeys: string[];
+    dueDate?: string;
+    priority: TeamTaskPriority;
+  }) =>
+    requestJson<{ ok: boolean; task: TeamTask }>('/api/team/tasks', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  updateTeamTask: (
+    taskId: string,
+    payload: {
+      title?: string;
+      description?: string;
+      department?: TeamDepartmentScope;
+      assigneeKeys?: string[];
+      dueDate?: string | null;
+      priority?: TeamTaskPriority;
+      status?: TeamTaskStatus;
+    }
+  ) =>
+    requestJson<{ ok: boolean; task: TeamTask }>(`/api/team/tasks/${encodeURIComponent(taskId)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    }),
+  deleteTeamTask: (taskId: string) =>
+    requestJson<{ ok: boolean }>(`/api/team/tasks/${encodeURIComponent(taskId)}`, {
+      method: 'DELETE',
+    }),
+  submitTeamTaskReport: (
+    taskId: string,
+    payload: { summary: string; proofUrl?: string; markStatus?: 'in_progress' | 'completed' }
+  ) =>
+    requestJson<{ ok: boolean; task: TeamTask }>(
+      `/api/team/tasks/${encodeURIComponent(taskId)}/report`,
+      {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      }
+    ),
+  updateTeamTaskStatus: (taskId: string, status: 'todo' | 'in_progress' | 'completed') =>
+    requestJson<{ ok: boolean; task: TeamTask }>(
+      `/api/team/tasks/${encodeURIComponent(taskId)}/status`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ status }),
+      }
+    ),
+  requestTeamTaskFeedback: (taskId: string, message: string) =>
+    requestJson<{ ok: boolean; task: TeamTask }>(
+      `/api/team/tasks/${encodeURIComponent(taskId)}/feedback-request`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ message }),
+      }
+    ),
+  replyTeamTaskFeedback: (
+    taskId: string,
+    payload: { message: string; decision?: 'comment' | 'approve' | 'request_changes' }
+  ) =>
+    requestJson<{ ok: boolean; task: TeamTask }>(
+      `/api/team/tasks/${encodeURIComponent(taskId)}/feedback`,
+      {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      }
+    ),
+  markTeamNotificationsRead: (payload: { id?: string; all?: boolean }) =>
+    requestJson<{ ok: boolean; unreadCount: number }>('/api/team/notifications/read', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  addTeamMentor: (payload: { email: string; displayName: string; specialty?: string }) =>
+    requestJson<{ ok: boolean; mentor: TeamMentorItem }>('/api/team/mentors', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  updateTeamMentor: (
+    mentorId: string,
+    payload: { displayName?: string; specialty?: string; enabled?: boolean }
+  ) =>
+    requestJson<{ ok: boolean; mentor: TeamMentorItem }>(
+      `/api/team/mentors/${encodeURIComponent(mentorId)}`,
+      {
+        method: 'PATCH',
+        body: JSON.stringify(payload),
+      }
+    ),
+  deleteTeamMentor: (mentorId: string) =>
+    requestJson<{ ok: boolean }>(`/api/team/mentors/${encodeURIComponent(mentorId)}`, {
       method: 'DELETE',
     }),
 };

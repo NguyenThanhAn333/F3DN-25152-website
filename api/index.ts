@@ -40,6 +40,7 @@ import {
   sendJson,
 } from './_lib/http.js';
 import { handleAttendanceRoutes } from './_lib/attendance.js';
+import { handleTeamRoutes } from './_lib/team.js';
 import { moderateTextServer } from './_lib/moderation.js';
 import {
   createDefaultSiteConfig,
@@ -2921,6 +2922,18 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
   if (path.startsWith('/api/attendance')) {
     const handled = await handleAttendanceRoutes(req, res, path, method, {
       isAdminIdentity,
+      pushActivity,
+    });
+    if (handled) return;
+  }
+
+  // ---------------------------------------------------------------------------
+  // 12. Team Management — Weekly Schedule, Attendance & Tasks (/api/team/*)
+  // ---------------------------------------------------------------------------
+  if (path.startsWith('/api/team')) {
+    const handled = await handleTeamRoutes(req, res, path, method, {
+      isAdminIdentity,
+      isOwnerIdentity,
       pushActivity,
     });
     if (handled) return;

@@ -116,6 +116,13 @@ export const CommandPalette: React.FC = () => {
         run: () => closeAnd(() => navigate('attendance')),
       },
       {
+        id: 'go-team',
+        label: lang === 'Vietnamese' ? 'Quản lý đội (Lịch tuần, Điểm danh & Task)' : 'Team Management (Schedule & Tasks)',
+        hint: '#/team',
+        keywords: 'team management quan ly doi lich lam viec ca trua chieu toi pick lich diem danh task feedback mentor',
+        run: () => closeAnd(() => navigate('team')),
+      },
+      {
         id: 'open-ftc-ai',
         label:
           lang === 'Vietnamese'

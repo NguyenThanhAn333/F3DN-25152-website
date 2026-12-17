@@ -1,0 +1,307 @@
+import express from 'express';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { Zalo, ThreadType, LoginQRCallbackEventType } from 'zca-js';
+
+const PORT = Number(process.env.ZALO_BRIDGE_PORT || process.env.PORT || 3456);
+const WEBHOOK_SECRET = (process.env.ZALO_WEBHOOK_SECRET || process.env.WEBHOOK_SECRET || 'f3dn-25152-secret').trim();
+const SESSION_PATH = path.resolve(process.env.ZALO_SESSION_PATH || './session.json');
+const QR_PATH = path.resolve('./qr.png');
+const FORCE_RELOGIN = process.argv.includes('--relogin');
+
+const app = express();
+app.use(express.json({ limit: '1mb' }));
+
+let zaloApi = null;
+let readyAt = null;
+let botDisplayName = null;
+let latestQrImageDataUrl = null;
+let qrStatus = 'idle'; // idle | waiting_qr | scanned | ready | error
+let lastError = null;
+let loginInFlight = false;
+
+function isAuthorized(req) {
+  if (!WEBHOOK_SECRET) return true;
+  const fromHeader = String(req.headers['x-webhook-secret'] || '').trim();
+  const fromQuery = typeof req.query?.secret === 'string' ? req.query.secret.trim() : '';
+  return fromHeader === WEBHOOK_SECRET || fromQuery === WEBHOOK_SECRET;
+}
+
+async function saveSession(credentials) {
+  await fs.writeFile(SESSION_PATH, JSON.stringify(credentials, null, 2), { encoding: 'utf8', mode: 0o600 });
+  try {
+    await fs.chmod(SESSION_PATH, 0o600);
+  } catch {
+    // chmod may be a no-op on Windows
+  }
+}
+
+async function loadSession() {
+  try {
+    const raw = await fs.readFile(SESSION_PATH, 'utf8');
+    const parsed = JSON.parse(raw);
+    if (parsed && parsed.cookie && parsed.imei && parsed.userAgent) {
+      return parsed;
+    }
+  } catch {
+    // no saved session yet
+  }
+  return null;
+}
+
+async function printRosterSummary(api) {
+  try {
+    const friends = await api.getAllFriends();
+    console.log(`\n=== BẠN BÈ ZALO (${(friends || []).length}) ===`);
+    for (const f of friends || []) {
+      console.log(`- ${f.displayName || f.zaloName || 'Unknown'}  -->  ${f.userId}`);
+    }
+  } catch (err) {
+    console.warn('Không lấy được danh sách bạn bè:', err?.message || err);
+  }
+
+  try {
+    const groupsRes = await api.getAllGroups();
+    const groupIds = Object.keys(groupsRes?.gridVerMap || {});
+    if (groupIds.length > 0) {
+      console.log(`\n=== NHÓM ZALO (${groupIds.length}) ===`);
+      for (const gid of groupIds) {
+        try {
+          const info = await api.getGroupInfo(gid);
+          const name = info?.gridInfoMap?.[gid]?.name || gid;
+          console.log(`- ${name}  -->  group:${gid}`);
+        } catch {
+          console.log(`- Group  -->  group:${gid}`);
+        }
+      }
+    }
+    console.log('');
+  } catch {
+    // ignore
+  }
+}
+
+async function startQrLogin() {
+  if (loginInFlight) return;
+  loginInFlight = true;
+  qrStatus = 'waiting_qr';
+  lastError = null;
+  latestQrImageDataUrl = null;
+  zaloApi = null;
+
+  try {
+    const zalo = new Zalo({ selfListen: false });
+    console.log(`\n📱 Đang tạo mã QR đăng nhập Zalo Bot...`);
+    console.log(`   - File QR cục bộ: ${QR_PATH}`);
+    console.log(`   - Hoặc mở trình duyệt: /zalo-hook/qr?secret=<ZALO_WEBHOOK_SECRET>\n`);
+
+    const api = await zalo.loginQR({ qrPath: QR_PATH }, async (ev) => {
+      if (ev.type === LoginQRCallbackEventType.QRCodeGenerated) {
+        qrStatus = 'waiting_qr';
+        const img = ev.data?.image || '';
+        latestQrImageDataUrl = img.startsWith('data:') ? img : img ? `data:image/png;base64,${img}` : null;
+        try {
+          await ev.actions.saveToFile(QR_PATH);
+        } catch {
+          // ignore
+        }
+      } else if (ev.type === LoginQRCallbackEventType.QRCodeScanned) {
+        qrStatus = 'scanned';
+        botDisplayName = ev.data?.display_name || null;
+        console.log(`📲 Đã quét QR bởi: ${botDisplayName || 'Zalo account'} — hãy bấm Xác nhận trên điện thoại!`);
+      } else if (ev.type === LoginQRCallbackEventType.QRCodeExpired) {
+        console.log('⏳ Mã QR hết hạn, đang tự tạo mã QR mới...');
+        ev.actions.retry();
+      } else if (ev.type === LoginQRCallbackEventType.QRCodeDeclined) {
+        qrStatus = 'error';
+        lastError = 'Đăng nhập QR bị từ chối trên điện thoại.';
+        console.warn('⚠️ Đăng nhập QR bị từ chối.');
+      } else if (ev.type === LoginQRCallbackEventType.GotLoginInfo && ev.data) {
+        await saveSession({
+          cookie: ev.data.cookie,
+          imei: ev.data.imei,
+          userAgent: ev.data.userAgent,
+        });
+        console.log(`💾 Đã lưu session đăng nhập tại ${SESSION_PATH} (khởi động lại không cần quét QR!).`);
+      }
+    });
+
+    zaloApi = api;
+    readyAt = new Date().toISOString();
+    qrStatus = 'ready';
+    latestQrImageDataUrl = null;
+    console.log(`✅ F3DN Zalo Bot đã sẵn sàng! (${botDisplayName || 'Logged in'})`);
+    await printRosterSummary(api);
+  } catch (err) {
+    qrStatus = 'error';
+    lastError = String(err?.message || err);
+    console.error('❌ Lỗi đăng nhập QR Zalo:', lastError);
+  } finally {
+    loginInFlight = false;
+  }
+}
+
+async function initZalo() {
+  if (!FORCE_RELOGIN) {
+    const saved = await loadSession();
+    if (saved) {
+      try {
+        console.log(`🔐 Tìm thấy session tại ${SESSION_PATH}, đang tự động đăng nhập lại...`);
+        const zalo = new Zalo({ selfListen: false });
+        zaloApi = await zalo.login(saved);
+        readyAt = new Date().toISOString();
+        qrStatus = 'ready';
+        console.log('✅ Tự động đăng nhập Zalo Bot từ session thành công!');
+        return;
+      } catch (err) {
+        console.warn('⚠️ Session cũ đã hết hạn hoặc không hợp lệ, chuyển sang quét QR mới:', err?.message || err);
+      }
+    }
+  }
+  await startQrLogin();
+}
+
+// Health check (safe public status, no secrets)
+app.get(['/health', '/zalo-hook/health'], (_req, res) => {
+  res.json({
+    ok: true,
+    zaloReady: Boolean(zaloApi),
+    qrStatus,
+    botDisplayName,
+    readyAt,
+    lastError,
+  });
+});
+
+// Remote QR viewer for headless VPS setup (protected by ZALO_WEBHOOK_SECRET)
+app.get(['/qr', '/zalo-hook/qr'], (req, res) => {
+  if (!isAuthorized(req)) {
+    return res.status(401).send('Unauthorized: thêm ?secret=<ZALO_WEBHOOK_SECRET> vào URL.');
+  }
+  if (!zaloApi && !loginInFlight) {
+    void startQrLogin();
+  }
+  if (zaloApi) {
+    return res.send(
+      `<!doctype html><meta charset="utf-8"><title>F3DN Zalo Bot</title>` +
+        `<body style="font-family:system-ui;background:#02122f;color:#f0ecdd;display:grid;place-items:center;min-height:100vh;margin:0">` +
+        `<div style="text-align:center;padding:32px;border:1px solid rgba(255,255,255,.15);border-radius:20px;background:#0d203e">` +
+        `<h2 style="color:#7dd3b0">✅ Zalo Bot đã đăng nhập thành công!</h2>` +
+        `<p>Tài khoản: <b>${botDisplayName || 'F3DN Bot'}</b> · Ready at: ${readyAt}</p>` +
+        `<p><a href="/zalo-hook/ids?secret=${encodeURIComponent(WEBHOOK_SECRET)}" style="color:#8ba3c5">Xem danh sách Friends & Group IDs (JSON) →</a></p>` +
+        `</div></body>`
+    );
+  }
+  return res.send(
+    `<!doctype html><meta charset="utf-8"><meta http-equiv="refresh" content="4"><title>Quét QR Zalo Bot</title>` +
+      `<body style="font-family:system-ui;background:#02122f;color:#f0ecdd;display:grid;place-items:center;min-height:100vh;margin:0">` +
+      `<div style="text-align:center;padding:32px;border:1px solid rgba(255,255,255,.15);border-radius:20px;background:#0d203e;max-width:380px">` +
+      `<h2>Quét QR bằng nick Zalo Bot F3DN</h2>` +
+      (latestQrImageDataUrl
+        ? `<img src="${latestQrImageDataUrl}" alt="Zalo QR" style="width:260px;height:260px;border-radius:16px;background:#fff;padding:10px" />`
+        : `<p>Đang tạo mã QR... (trang tự làm mới sau 4 giây)</p>`) +
+      `<p style="font-size:13px;opacity:.75">Trạng thái: <b>${qrStatus}</b>${lastError ? ` · ${lastError}` : ''}</p>` +
+      `</div></body>`
+  );
+});
+
+// List friends & groups JSON (protected by ZALO_WEBHOOK_SECRET)
+app.get(['/ids', '/zalo-hook/ids'], async (req, res) => {
+  if (!isAuthorized(req)) {
+    return res.status(401).json({ ok: false, error: 'Unauthorized' });
+  }
+  if (!zaloApi) {
+    return res.status(503).json({ ok: false, error: 'Zalo Bot chưa đăng nhập.' });
+  }
+  try {
+    const friends = (await zaloApi.getAllFriends()) || [];
+    const groupsRes = await zaloApi.getAllGroups();
+    const groupIds = Object.keys(groupsRes?.gridVerMap || {});
+    const groups = [];
+    for (const gid of groupIds) {
+      let name = gid;
+      try {
+        const info = await zaloApi.getGroupInfo(gid);
+        name = info?.gridInfoMap?.[gid]?.name || gid;
+      } catch {
+        // ignore
+      }
+      groups.push({ name, groupId: `group:${gid}` });
+    }
+    return res.json({
+      ok: true,
+      friends: friends.map((f) => ({
+        name: f.displayName || f.zaloName || 'Unknown',
+        userId: String(f.userId),
+      })),
+      groups,
+    });
+  } catch (err) {
+    return res.status(500).json({ ok: false, error: String(err?.message || err) });
+  }
+});
+
+// Main Webhook endpoint called by 25152.vn
+app.post('/zalo-hook', async (req, res) => {
+  try {
+    if (!isAuthorized(req)) {
+      return res.status(401).json({ ok: false, error: 'Sai X-Webhook-Secret' });
+    }
+    if (!zaloApi) {
+      return res.status(503).json({
+        ok: false,
+        error: 'Zalo Bot chưa đăng nhập (mở /zalo-hook/qr?secret=... để quét QR).',
+      });
+    }
+
+    const { member, messageText, mentions } = req.body || {};
+    const targetId = String(member?.zaloUserId || '').trim();
+    if (!targetId || !messageText) {
+      return res.status(400).json({ ok: false, error: 'Thiếu member.zaloUserId hoặc messageText' });
+    }
+
+    const isGroup = targetId.toLowerCase().startsWith('group:');
+    const threadId = isGroup ? targetId.slice(6).trim() : targetId;
+    const threadType = isGroup ? ThreadType.Group : ThreadType.User;
+
+    const validMentions =
+      isGroup && Array.isArray(mentions)
+        ? mentions
+            .filter(
+              (m) =>
+                m &&
+                typeof m.uid === 'string' &&
+                m.uid.trim() &&
+                !m.uid.trim().toLowerCase().startsWith('group:') &&
+                typeof m.pos === 'number' &&
+                typeof m.len === 'number' &&
+                m.pos >= 0 &&
+                m.len > 0 &&
+                m.pos + m.len <= messageText.length
+            )
+            .map((m) => ({
+              uid: m.uid.trim(),
+              pos: Math.floor(m.pos),
+              len: Math.floor(m.len),
+            }))
+        : [];
+
+    const payload = validMentions.length > 0 ? { msg: messageText, mentions: validMentions } : messageText;
+    await zaloApi.sendMessage(payload, threadId, threadType);
+
+    console.log(
+      `📨 [${new Date().toLocaleTimeString('vi-VN')}] Sent to ${member?.displayName || targetId} (${targetId})${
+        validMentions.length > 0 ? ` [@${validMentions.length} mentions]` : ''
+      }`
+    );
+    return res.json({ ok: true, mentionedCount: validMentions.length });
+  } catch (err) {
+    console.error('❌ Lỗi gửi Zalo:', err);
+    return res.status(500).json({ ok: false, error: String(err?.message || err) });
+  }
+});
+
+app.listen(PORT, '127.0.0.1', () => {
+  console.log(`🚀 F3DN Zalo Bridge listening on http://127.0.0.1:${PORT}/zalo-hook`);
+  void initZalo();
+});

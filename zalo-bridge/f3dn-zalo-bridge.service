@@ -1,0 +1,19 @@
+# F3DN 25152 Zalo Webhook Bridge (24/7 systemd service on VPS 25152.vn)
+# Copy to: /etc/systemd/system/f3dn-zalo-bridge.service
+[Unit]
+Description=F3DN 25152 Zalo Deadline Bot Bridge (zca-js)
+After=network.target f3dn-api.service
+
+[Service]
+Type=simple
+User=f3dn
+WorkingDirectory=/opt/f3dn/zalo-bridge
+EnvironmentFile=-/opt/f3dn/.env
+Environment=NODE_ENV=production
+Environment=ZALO_BRIDGE_PORT=3456
+ExecStart=/usr/bin/node server.mjs
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

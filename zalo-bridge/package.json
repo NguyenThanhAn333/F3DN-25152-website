@@ -1,0 +1,15 @@
+{
+  "name": "f3dn-zalo-bridge",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "24/7 Zalo Webhook Bridge (zca-js) with persistent session & real @mentions for F3DN #25152",
+  "scripts": {
+    "start": "node server.mjs",
+    "relogin": "node server.mjs --relogin"
+  },
+  "dependencies": {
+    "express": "^5.1.0",
+    "zca-js": "^2.0.0"
+  }
+}

@@ -76,11 +76,11 @@ export const TeamLockShieldIllust: React.FC<IconProps> = ({ size = 56, className
   </svg>
 );
 
-export const SlotTimeIllust: React.FC<{ slotKey: 'noon' | 'afternoon' | 'evening'; size?: number }> = ({
+export const SlotTimeIllust: React.FC<{ slotKey: string; size?: number }> = ({
   slotKey,
   size = 16,
 }) => {
-  if (slotKey === 'noon') {
+  if (slotKey === 'morning' || slotKey === 'noon') {
     return (
       <svg width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden="true">
         <circle cx="12" cy="12" r="4" stroke="currentColor" strokeWidth="1.8" />
@@ -93,7 +93,7 @@ export const SlotTimeIllust: React.FC<{ slotKey: 'noon' | 'afternoon' | 'evening
       </svg>
     );
   }
-  if (slotKey === 'afternoon') {
+  if (slotKey === 'afternoon' || slotKey === 'afternoon2') {
     return (
       <svg width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden="true">
         <path d="M4 16.5h16" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />

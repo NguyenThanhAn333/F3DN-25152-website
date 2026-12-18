@@ -18,8 +18,10 @@ import {
   createDefaultAllowedMembers,
   createDefaultAttendanceState,
   createDefaultTeamManagementState,
+  DEFAULT_TEAM_SLOT_TEMPLATES,
   mutateDb,
   normalizeReminderBotConfig,
+  normalizeTeamSlotTemplates,
   readDb,
 } from './store.js';
 import type {
@@ -39,6 +41,7 @@ import type {
   TeamSlotAttendanceEntry,
   TeamSlotAttendanceStatus,
   TeamSlotKey,
+  TeamSlotTemplate,
   TeamTask,
   TeamTaskAssignee,
   TeamTaskFeedbackEntry,
@@ -63,13 +66,24 @@ const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const TIME_HM_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 
-export const TEAM_SLOT_KEYS: readonly TeamSlotKey[] = ['noon', 'afternoon', 'evening'] as const;
+const SLOT_KEY_RE = /^[a-z0-9][a-z0-9_-]{1,31}$/i;
 
-export const DEFAULT_SLOT_TIMES: Record<TeamSlotKey, { startTime: string; endTime: string }> = {
-  noon: { startTime: '11:30', endTime: '13:30' },
-  afternoon: { startTime: '14:00', endTime: '17:30' },
-  evening: { startTime: '18:30', endTime: '21:30' },
-};
+function getTeamSlotTemplates(team: TeamManagementState): TeamSlotTemplate[] {
+  return normalizeTeamSlotTemplates(team.slotTemplates);
+}
+
+function getSlotDefaultTimes(
+  team: TeamManagementState,
+  slotKey: TeamSlotKey
+): { startTime: string; endTime: string } {
+  const templates = getTeamSlotTemplates(team);
+  const found =
+    templates.find((t) => t.key === slotKey) ||
+    DEFAULT_TEAM_SLOT_TEMPLATES.find((t) => t.key === slotKey);
+  return found
+    ? { startTime: found.startTime, endTime: found.endTime }
+    : { startTime: '13:35', endTime: '16:05' };
+}
 
 const UNAUTH_ERROR = 'Vui lòng đăng nhập tài khoản thành viên hoặc Mentor đội F3DN để truy cập.';
 const FORBIDDEN_ERROR =
@@ -355,7 +369,7 @@ function buildMaterializedSlot(
   const id = `${date}_${slotKey}`;
   const existing = team.scheduleSlots[id];
   if (existing) return existing;
-  const def = DEFAULT_SLOT_TIMES[slotKey];
+  const def = getSlotDefaultTimes(team, slotKey);
   return {
     id,
     weekStart: getMondayOfWeek(date),
@@ -373,10 +387,11 @@ function buildMaterializedSlot(
 
 function getWeekSlots(team: TeamManagementState, weekStart: string): TeamScheduleSlot[] {
   const days = getWeekDays(weekStart);
+  const templates = getTeamSlotTemplates(team);
   const result: TeamScheduleSlot[] = [];
   for (const date of days) {
-    for (const slotKey of TEAM_SLOT_KEYS) {
-      result.push(buildMaterializedSlot(team, date, slotKey));
+    for (const tpl of templates) {
+      result.push(buildMaterializedSlot(team, date, tpl.key));
     }
   }
   return result;
@@ -556,8 +571,9 @@ function sanitizeSafeUrl(raw: unknown): string | undefined {
 }
 
 function sanitizeSlotKey(raw: unknown): TeamSlotKey | null {
-  if (raw === 'noon' || raw === 'afternoon' || raw === 'evening') return raw;
-  return null;
+  if (typeof raw !== 'string') return null;
+  const trimmed = raw.trim();
+  return SLOT_KEY_RE.test(trimmed) ? trimmed : null;
 }
 
 function sanitizeDepartmentScope(raw: unknown): TeamDepartmentScope {
@@ -589,9 +605,10 @@ function sanitizeAttendanceStatus(raw: unknown): TeamSlotAttendanceStatus | null
 }
 
 function parseSlotId(slotId: string): { date: string; slotKey: TeamSlotKey } | null {
-  const parts = slotId.split('_');
-  if (parts.length !== 2) return null;
-  const [date, keyRaw] = parts;
+  const sep = slotId.indexOf('_');
+  if (sep <= 0) return null;
+  const date = slotId.slice(0, sep);
+  const keyRaw = slotId.slice(sep + 1);
   if (!parseIsoUtc(date)) return null;
   const slotKey = sanitizeSlotKey(keyRaw);
   if (!slotKey) return null;
@@ -743,6 +760,7 @@ export async function handleTeamRoutes(
       today: getTodayIsoVn(),
       weekStart,
       weekDays,
+      slotTemplates: getTeamSlotTemplates(team),
       slots,
       weeklyStats,
       roster,
@@ -750,6 +768,94 @@ export async function handleTeamRoutes(
       tasks,
       notifications: myNotifications,
       unreadCount,
+    });
+    return true;
+  }
+
+  // ---------------------------------------------------------------------------
+  // 1b. PUT /api/team/schedule/templates (Manager only: create/edit/delete shift templates)
+  // ---------------------------------------------------------------------------
+  if (path === '/api/team/schedule/templates' && method === 'PUT') {
+    if (!identity.canManage) {
+      sendJson(res, 403, { error: MANAGER_ONLY_ERROR, code: 'MANAGER_ONLY' });
+      return true;
+    }
+    const body = await parseJsonOrError(req, res);
+    if (!body) return true;
+
+    const resetDefault = body.resetDefault === true;
+    const weekStart = getMondayOfWeek(typeof body.weekStart === 'string' ? body.weekStart : undefined);
+    let nextTemplates: TeamSlotTemplate[] = [];
+
+    if (resetDefault) {
+      nextTemplates = DEFAULT_TEAM_SLOT_TEMPLATES.map((t) => ({ ...t }));
+    } else {
+      if (!Array.isArray(body.slotTemplates) || body.slotTemplates.length === 0) {
+        sendJson(res, 400, { error: 'Cần có ít nhất 1 khung giờ làm việc.' });
+        return true;
+      }
+      if (body.slotTemplates.length > 12) {
+        sendJson(res, 400, { error: 'Tối đa 12 khung giờ làm việc.' });
+        return true;
+      }
+      const seen = new Set<string>();
+      for (let i = 0; i < body.slotTemplates.length; i += 1) {
+        const item = body.slotTemplates[i];
+        if (!item || typeof item !== 'object') {
+          sendJson(res, 400, { error: `Khung giờ #${i + 1} không hợp lệ.` });
+          return true;
+        }
+        const rawKey = sanitizeString((item as Record<string, unknown>).key, 32) || `slot_${Date.now().toString(36)}_${i}`;
+        const key = sanitizeSlotKey(rawKey);
+        const labelVi = sanitizeString((item as Record<string, unknown>).labelVi, 60);
+        const labelEn = sanitizeString((item as Record<string, unknown>).labelEn, 60) || labelVi;
+        const startTime = sanitizeString((item as Record<string, unknown>).startTime, 8);
+        const endTime = sanitizeString((item as Record<string, unknown>).endTime, 8);
+        if (!key) {
+          sendJson(res, 400, { error: `Mã khung giờ #${i + 1} không hợp lệ.` });
+          return true;
+        }
+        if (seen.has(key)) {
+          sendJson(res, 400, { error: `Trùng mã khung giờ "${key}".` });
+          return true;
+        }
+        if (!labelVi) {
+          sendJson(res, 400, { error: `Vui lòng nhập tên cho khung giờ #${i + 1}.` });
+          return true;
+        }
+        if (!TIME_HM_RE.test(startTime) || !TIME_HM_RE.test(endTime) || startTime >= endTime) {
+          sendJson(res, 400, {
+            error: `Giờ bắt đầu/kết thúc của "${labelVi}" không hợp lệ (giờ kết thúc phải sau giờ bắt đầu).`,
+          });
+          return true;
+        }
+        seen.add(key);
+        nextTemplates.push({ key, labelVi, labelEn, startTime, endTime });
+      }
+    }
+
+    let slots: TeamScheduleSlot[] = [];
+    let weeklyStats: ReturnType<typeof computeWeeklyStats> | null = null;
+    await mutateDb((db) => {
+      const team = ensureTeamState(db);
+      team.slotTemplates = nextTemplates;
+      const roster = buildTeamRoster(db, helpers);
+      slots = getWeekSlots(team, weekStart);
+      weeklyStats = computeWeeklyStats(slots, roster);
+      helpers.pushActivity(
+        db,
+        identity.user.id,
+        'team',
+        `${identity.displayName} đã cập nhật ${nextTemplates.length} khung giờ lịch tuần`
+      );
+    });
+
+    sendJson(res, 200, {
+      ok: true,
+      slotTemplates: nextTemplates,
+      weekStart,
+      slots,
+      weeklyStats,
     });
     return true;
   }
@@ -768,10 +874,10 @@ export async function handleTeamRoutes(
     const date = sanitizeString(body.date, 16);
     const slotKey = sanitizeSlotKey(body.slotKey);
     if (!parseIsoUtc(date) || !slotKey) {
-      sendJson(res, 400, { error: 'Ngày hoặc khung giờ (noon/afternoon/evening) không hợp lệ.' });
+      sendJson(res, 400, { error: 'Ngày hoặc mã khung giờ không hợp lệ.' });
       return true;
     }
-    const def = DEFAULT_SLOT_TIMES[slotKey];
+    const def = getSlotDefaultTimes(ensureTeamState(dbSnapshot), slotKey);
     const startTime = sanitizeString(body.startTime, 8) || def.startTime;
     const endTime = sanitizeString(body.endTime, 8) || def.endTime;
     if (!TIME_HM_RE.test(startTime) || !TIME_HM_RE.test(endTime) || startTime >= endTime) {
@@ -860,10 +966,11 @@ export async function handleTeamRoutes(
       if (action === 'copy-prev-week') {
         const prevWeekStart = addDaysIso(weekStart, -7);
         const prevDays = getWeekDays(prevWeekStart);
+        const activeKeys = getTeamSlotTemplates(team).map((t) => t.key);
         for (let i = 0; i < 7; i += 1) {
           const prevDate = prevDays[i];
           const targetDate = targetDays[i];
-          for (const slotKey of TEAM_SLOT_KEYS) {
+          for (const slotKey of activeKeys) {
             const prevSlot = team.scheduleSlots[`${prevDate}_${slotKey}`];
             if (!prevSlot || !prevSlot.enabled) continue;
             const targetId = `${targetDate}_${slotKey}`;
@@ -904,7 +1011,7 @@ export async function handleTeamRoutes(
           for (const slotKey of slotKeys) {
             const targetId = `${targetDate}_${slotKey}`;
             const existing = team.scheduleSlots[targetId];
-            const def = DEFAULT_SLOT_TIMES[slotKey];
+            const def = getSlotDefaultTimes(team, slotKey);
             team.scheduleSlots[targetId] = {
               id: targetId,
               weekStart,
@@ -925,8 +1032,9 @@ export async function handleTeamRoutes(
           }
         }
       } else if (action === 'clear-week') {
+        const activeKeys = getTeamSlotTemplates(team).map((t) => t.key);
         for (const targetDate of targetDays) {
-          for (const slotKey of TEAM_SLOT_KEYS) {
+          for (const slotKey of activeKeys) {
             const targetId = `${targetDate}_${slotKey}`;
             const existing = team.scheduleSlots[targetId];
             if (existing && existing.enabled) {
@@ -1058,7 +1166,7 @@ export async function handleTeamRoutes(
 
       let slot = team.scheduleSlots[slotId];
       if (!slot) {
-        const def = DEFAULT_SLOT_TIMES[parsed.slotKey];
+        const def = getSlotDefaultTimes(team, parsed.slotKey);
         slot = {
           id: slotId,
           weekStart: getMondayOfWeek(parsed.date),

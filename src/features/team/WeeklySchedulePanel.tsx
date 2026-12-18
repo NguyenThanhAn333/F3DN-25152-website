@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { apiClient, ApiError } from '../../services/apiClient';
 import type { ToastItem } from '../../types';
 import {
+  DEFAULT_TEAM_SLOT_TEMPLATES,
   getDeptScopeLabel,
   getParticipantDeptLabel,
   TEAM_SLOT_META,
@@ -11,6 +12,7 @@ import {
   type TeamScheduleSlot,
   type TeamSlotAttendanceStatus,
   type TeamSlotKey,
+  type TeamSlotTemplate,
   type TeamWeeklyStats,
 } from '../../types/team';
 import { SlotTimeIllust } from './TeamIllustrations';
@@ -21,6 +23,7 @@ interface WeeklySchedulePanelProps {
   today: string;
   weekStart: string;
   weekDays: string[];
+  slotTemplates?: TeamSlotTemplate[];
   slots: TeamScheduleSlot[];
   weeklyStats: TeamWeeklyStats;
   roster: TeamRosterItem[];
@@ -28,10 +31,14 @@ interface WeeklySchedulePanelProps {
   onChangeWeek: (nextWeekStart: string) => void;
   onSlotUpdated: (slot: TeamScheduleSlot, weeklyStats: TeamWeeklyStats) => void;
   onWeekBulkUpdated: (slots: TeamScheduleSlot[], weeklyStats: TeamWeeklyStats) => void;
+  onTemplatesUpdated?: (
+    slotTemplates: TeamSlotTemplate[],
+    slots: TeamScheduleSlot[],
+    weeklyStats: TeamWeeklyStats
+  ) => void;
   onToast: (toast: Omit<ToastItem, 'id'>) => void;
 }
 
-const SLOT_KEYS: TeamSlotKey[] = ['noon', 'afternoon', 'evening'];
 const DAY_LABELS_VI = ['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN'];
 const DAY_LABELS_EN = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
@@ -76,6 +83,7 @@ export const WeeklySchedulePanel: React.FC<WeeklySchedulePanelProps> = ({
   today,
   weekStart,
   weekDays,
+  slotTemplates,
   slots,
   weeklyStats,
   roster,
@@ -83,10 +91,100 @@ export const WeeklySchedulePanel: React.FC<WeeklySchedulePanelProps> = ({
   onChangeWeek,
   onSlotUpdated,
   onWeekBulkUpdated,
+  onTemplatesUpdated,
   onToast,
 }) => {
+  const activeTemplates = useMemo<TeamSlotTemplate[]>(
+    () => (slotTemplates && slotTemplates.length > 0 ? slotTemplates : DEFAULT_TEAM_SLOT_TEMPLATES),
+    [slotTemplates]
+  );
+
+  const getSlotMeta = (slotKey: TeamSlotKey) => {
+    const tpl = activeTemplates.find((t) => t.key === slotKey);
+    if (tpl) {
+      return {
+        labelVi: tpl.labelVi,
+        labelEn: tpl.labelEn,
+        defaultStart: tpl.startTime,
+        defaultEnd: tpl.endTime,
+      };
+    }
+    return (
+      TEAM_SLOT_META[slotKey] || {
+        labelVi: slotKey,
+        labelEn: slotKey,
+        defaultStart: '13:35',
+        defaultEnd: '16:05',
+      }
+    );
+  };
+
   const [busySlotId, setBusySlotId] = useState<string | null>(null);
   const [bulkBusy, setBulkBusy] = useState(false);
+
+  // Template Manager modal state (Manager/Admin)
+  const [tplModalOpen, setTplModalOpen] = useState(false);
+  const [tplDraft, setTplDraft] = useState<TeamSlotTemplate[]>([]);
+  const [tplSaving, setTplSaving] = useState(false);
+
+  const openTemplateModal = () => {
+    setTplDraft(activeTemplates.map((t) => ({ ...t })));
+    setTplModalOpen(true);
+  };
+
+  const handleSaveTemplates = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (tplDraft.length === 0) {
+      onToast({ title: isVi ? 'Cần có ít nhất 1 khung giờ' : 'At least 1 shift template required', type: 'warning' });
+      return;
+    }
+    setTplSaving(true);
+    try {
+      const res = await apiClient.updateTeamSlotTemplates({
+        weekStart,
+        slotTemplates: tplDraft.map((t) => ({
+          ...t,
+          labelVi: t.labelVi.trim(),
+          labelEn: (t.labelEn || t.labelVi).trim(),
+        })),
+      });
+      onTemplatesUpdated?.(res.slotTemplates, res.slots, res.weeklyStats);
+      setTplModalOpen(false);
+      onToast({
+        title: isVi ? `Đã lưu ${res.slotTemplates.length} khung giờ lịch tuần` : 'Saved weekly shift templates',
+        type: 'success',
+      });
+    } catch (err) {
+      onToast({
+        title: isVi ? 'Không thể lưu khung giờ' : 'Failed to save shift templates',
+        message: err instanceof ApiError ? err.message : undefined,
+        type: 'error',
+      });
+    } finally {
+      setTplSaving(false);
+    }
+  };
+
+  const handleResetDefaultTemplates = async () => {
+    setTplSaving(true);
+    try {
+      const res = await apiClient.updateTeamSlotTemplates({ weekStart, resetDefault: true });
+      onTemplatesUpdated?.(res.slotTemplates, res.slots, res.weeklyStats);
+      setTplDraft(res.slotTemplates.map((t) => ({ ...t })));
+      onToast({
+        title: isVi ? 'Đã khôi phục 5 khung giờ chuẩn F3DN' : 'Restored 5 default F3DN shifts',
+        type: 'success',
+      });
+    } catch (err) {
+      onToast({
+        title: isVi ? 'Khôi phục thất bại' : 'Failed to restore defaults',
+        message: err instanceof ApiError ? err.message : undefined,
+        type: 'error',
+      });
+    } finally {
+      setTplSaving(false);
+    }
+  };
 
   // Quick-open modal/panel state (Manager)
   const [quickOpenVisible, setQuickOpenVisible] = useState(false);
@@ -410,6 +508,15 @@ export const WeeklySchedulePanel: React.FC<WeeklySchedulePanelProps> = ({
             <button
               type="button"
               disabled={bulkBusy}
+              onClick={openTemplateModal}
+              className="px-3.5 py-2 rounded-xl text-xs font-semibold border cursor-pointer transition hover:brightness-110 disabled:opacity-50"
+              style={{ background: 'var(--bg-raised)', borderColor: 'var(--accent)', color: 'var(--fg)' }}
+            >
+              {isVi ? 'Tạo / Sửa khung giờ' : 'Edit shift templates'}
+            </button>
+            <button
+              type="button"
+              disabled={bulkBusy}
               onClick={handleCopyPrevWeek}
               className="px-3.5 py-2 rounded-xl text-xs font-semibold border cursor-pointer transition hover:brightness-110 disabled:opacity-50"
               style={{ background: 'var(--bg-raised)', borderColor: 'var(--line-strong)', color: 'var(--fg)' }}
@@ -477,9 +584,10 @@ export const WeeklySchedulePanel: React.FC<WeeklySchedulePanelProps> = ({
                 {isVi ? 'Chọn khung giờ' : 'Select shifts'}
               </div>
               <div className="flex flex-wrap gap-1.5">
-                {SLOT_KEYS.map((sk) => {
+                {activeTemplates.map((tpl) => {
+                  const sk = tpl.key;
                   const active = quickSlots.includes(sk);
-                  const meta = TEAM_SLOT_META[sk];
+                  const meta = getSlotMeta(sk);
                   return (
                     <button
                       key={sk}
@@ -600,8 +708,9 @@ export const WeeklySchedulePanel: React.FC<WeeklySchedulePanelProps> = ({
               </tr>
             </thead>
             <tbody>
-              {SLOT_KEYS.map((slotKey) => {
-                const meta = TEAM_SLOT_META[slotKey];
+              {activeTemplates.map((tpl) => {
+                const slotKey = tpl.key;
+                const meta = getSlotMeta(slotKey);
                 return (
                   <tr key={slotKey} style={{ borderBottom: '1px solid var(--line)' }}>
                     <td className="p-3 align-top" style={{ background: 'var(--bg-raised)' }}>
@@ -973,7 +1082,7 @@ export const WeeklySchedulePanel: React.FC<WeeklySchedulePanelProps> = ({
             <div className="flex items-start justify-between gap-3">
               <div>
                 <div className="font-mono text-[11px] uppercase" style={{ color: 'var(--accent)' }}>
-                  {formatDayMonth(detailSlot.date)} · {isVi ? TEAM_SLOT_META[detailSlot.slotKey].labelVi : TEAM_SLOT_META[detailSlot.slotKey].labelEn} ({detailSlot.startTime}–{detailSlot.endTime})
+                  {formatDayMonth(detailSlot.date)} · {isVi ? getSlotMeta(detailSlot.slotKey).labelVi : getSlotMeta(detailSlot.slotKey).labelEn} ({detailSlot.startTime}–{detailSlot.endTime})
                 </div>
                 <h3 className="text-lg font-bold mt-0.5" style={{ color: 'var(--fg)' }}>
                   {detailSlot.title || (isVi ? 'Ca làm việc đội F3DN' : 'F3DN Team Shift')}
@@ -1282,8 +1391,8 @@ export const WeeklySchedulePanel: React.FC<WeeklySchedulePanelProps> = ({
                 <h3 className="text-lg font-bold mt-0.5" style={{ color: 'var(--fg)' }}>
                   {formatDayMonth(attendanceSlot.date)} ·{' '}
                   {isVi
-                    ? TEAM_SLOT_META[attendanceSlot.slotKey].labelVi
-                    : TEAM_SLOT_META[attendanceSlot.slotKey].labelEn}{' '}
+                    ? getSlotMeta(attendanceSlot.slotKey).labelVi
+                    : getSlotMeta(attendanceSlot.slotKey).labelEn}{' '}
                   ({attendanceSlot.startTime}–{attendanceSlot.endTime})
                 </h3>
               </div>
@@ -1418,6 +1527,164 @@ export const WeeklySchedulePanel: React.FC<WeeklySchedulePanelProps> = ({
               </button>
             </div>
           </div>
+        </div>
+      )}
+      {/* Shift Templates Manager Modal (Admin / Mentor) */}
+      {me.canManage && tplModalOpen && (
+        <div
+          className="fixed inset-0 z-[95] flex items-center justify-center p-4"
+          style={{ background: 'rgba(2, 12, 30, 0.72)', backdropFilter: 'blur(6px)' }}
+          data-lenis-prevent
+          data-lenis-prevent-wheel
+          data-lenis-prevent-touch
+          onClick={() => setTplModalOpen(false)}
+        >
+          <form
+            onSubmit={handleSaveTemplates}
+            className="w-full max-w-2xl rounded-3xl border p-5 sm:p-6 space-y-4 max-h-[88vh] overflow-y-auto"
+            style={{ background: 'var(--bg-raised)', borderColor: 'var(--line-strong)', color: 'var(--fg)' }}
+            data-lenis-prevent
+            data-lenis-prevent-wheel
+            data-lenis-prevent-touch
+            onWheel={(e) => e.stopPropagation()}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <div className="font-mono text-[11px] uppercase" style={{ color: 'var(--accent)' }}>
+                  {isVi ? 'QUẢN LÝ KHUNG GIỜ LỊCH TUẦN' : 'WEEKLY SHIFT TEMPLATES'}
+                </div>
+                <h3 className="text-lg font-bold mt-0.5">
+                  {isVi ? 'Tạo / Chỉnh sửa khung giờ làm việc' : 'Create & Edit Shift Time Slots'}
+                </h3>
+                <p className="text-xs mt-1" style={{ color: 'var(--fg-muted)' }}>
+                  {isVi
+                    ? 'Tùy chỉnh tên ca và giờ bắt đầu – kết thúc mặc định (đồng bộ chuẩn lịch F3DN, tối đa 12 khung giờ).'
+                    : 'Customize shift names and default start/end times (up to 12 slots).'}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setTplModalOpen(false)}
+                className="border-0 bg-transparent text-lg cursor-pointer"
+                style={{ color: 'var(--fg-faint)' }}
+              >
+                ×
+              </button>
+            </div>
+
+            <div className="space-y-2.5">
+              {tplDraft.map((tpl, idx) => (
+                <div
+                  key={tpl.key}
+                  className="grid grid-cols-1 sm:grid-cols-[1fr_110px_110px_auto] gap-2 items-center rounded-2xl border p-3"
+                  style={{ background: 'var(--bg-sunken)', borderColor: 'var(--line)' }}
+                >
+                  <input
+                    type="text"
+                    value={tpl.labelVi}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setTplDraft((prev) =>
+                        prev.map((row, i) => (i === idx ? { ...row, labelVi: val, labelEn: val } : row))
+                      );
+                    }}
+                    placeholder={isVi ? 'Tên khung giờ (VD: Ca Sáng)' : 'Shift name'}
+                    className="rounded-xl border px-3 py-2 text-xs font-semibold"
+                    style={{ background: 'var(--bg-raised)', borderColor: 'var(--line-strong)', color: 'var(--fg)' }}
+                    required
+                  />
+                  <input
+                    type="time"
+                    value={tpl.startTime}
+                    onChange={(e) =>
+                      setTplDraft((prev) =>
+                        prev.map((row, i) => (i === idx ? { ...row, startTime: e.target.value } : row))
+                      )
+                    }
+                    className="rounded-xl border px-2.5 py-2 text-xs font-mono"
+                    style={{ background: 'var(--bg-raised)', borderColor: 'var(--line-strong)', color: 'var(--fg)' }}
+                    required
+                  />
+                  <input
+                    type="time"
+                    value={tpl.endTime}
+                    onChange={(e) =>
+                      setTplDraft((prev) =>
+                        prev.map((row, i) => (i === idx ? { ...row, endTime: e.target.value } : row))
+                      )
+                    }
+                    className="rounded-xl border px-2.5 py-2 text-xs font-mono"
+                    style={{ background: 'var(--bg-raised)', borderColor: 'var(--line-strong)', color: 'var(--fg)' }}
+                    required
+                  />
+                  <button
+                    type="button"
+                    disabled={tplDraft.length <= 1}
+                    onClick={() => setTplDraft((prev) => prev.filter((_, i) => i !== idx))}
+                    className="px-2.5 py-2 rounded-xl text-xs font-semibold border cursor-pointer disabled:opacity-40"
+                    style={{ background: 'transparent', borderColor: 'var(--danger)', color: 'var(--danger)' }}
+                    title={isVi ? 'Xóa khung giờ này' : 'Remove slot'}
+                  >
+                    {isVi ? 'Xóa' : 'Del'}
+                  </button>
+                </div>
+              ))}
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  disabled={tplDraft.length >= 12}
+                  onClick={() =>
+                    setTplDraft((prev) => [
+                      ...prev,
+                      {
+                        key: `slot_${Date.now().toString(36)}`,
+                        labelVi: isVi ? `Ca mới ${prev.length + 1}` : `Shift ${prev.length + 1}`,
+                        labelEn: `Shift ${prev.length + 1}`,
+                        startTime: '14:00',
+                        endTime: '16:00',
+                      },
+                    ])
+                  }
+                  className="px-3.5 py-2 rounded-xl text-xs font-bold border cursor-pointer disabled:opacity-40"
+                  style={{ background: 'var(--bg-sunken)', borderColor: 'var(--green)', color: 'var(--green)' }}
+                >
+                  + {isVi ? 'Thêm khung giờ mới' : 'Add new slot'}
+                </button>
+                <button
+                  type="button"
+                  disabled={tplSaving}
+                  onClick={handleResetDefaultTemplates}
+                  className="px-3.5 py-2 rounded-xl text-xs font-semibold border cursor-pointer disabled:opacity-50"
+                  style={{ background: 'transparent', borderColor: 'var(--line-strong)', color: 'var(--fg-muted)' }}
+                >
+                  {isVi ? '↺ Khôi phục 5 ca chuẩn' : '↺ Restore 5 defaults'}
+                </button>
+              </div>
+
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={() => setTplModalOpen(false)}
+                  className="px-4 py-2 rounded-xl text-xs font-semibold border cursor-pointer"
+                  style={{ background: 'transparent', borderColor: 'var(--line-strong)', color: 'var(--fg-muted)' }}
+                >
+                  {isVi ? 'Hủy' : 'Cancel'}
+                </button>
+                <button
+                  type="submit"
+                  disabled={tplSaving}
+                  className="px-4 py-2 rounded-xl text-xs font-bold border-0 cursor-pointer disabled:opacity-50"
+                  style={{ background: 'var(--accent-fill)', color: 'var(--on-accent)' }}
+                >
+                  {tplSaving ? (isVi ? 'Đang lưu...' : 'Saving...') : isVi ? 'Lưu khung giờ' : 'Save templates'}
+                </button>
+              </div>
+            </div>
+          </form>
         </div>
       )}
     </div>

@@ -549,6 +549,7 @@ export const TeamManagementPage: React.FC = () => {
           today={data.today}
           weekStart={data.weekStart}
           weekDays={data.weekDays}
+          slotTemplates={data.slotTemplates}
           slots={data.slots}
           weeklyStats={data.weeklyStats}
           roster={data.roster}
@@ -556,6 +557,11 @@ export const TeamManagementPage: React.FC = () => {
           onChangeWeek={handleChangeWeek}
           onSlotUpdated={handleSlotUpdated}
           onWeekBulkUpdated={handleWeekBulkUpdated}
+          onTemplatesUpdated={(nextTemplates, nextSlots, nextStats) =>
+            setData((prev) =>
+              prev ? { ...prev, slotTemplates: nextTemplates, slots: nextSlots, weeklyStats: nextStats } : prev
+            )
+          }
           onToast={pushToast}
         />
       )}

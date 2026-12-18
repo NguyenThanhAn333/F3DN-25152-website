@@ -1,5 +1,13 @@
 export type TeamMemberRole = 'owner' | 'admin' | 'mentor' | 'member';
-export type TeamSlotKey = 'noon' | 'afternoon' | 'evening';
+export type TeamSlotKey = string;
+
+export interface TeamSlotTemplate {
+  key: TeamSlotKey;
+  labelVi: string;
+  labelEn: string;
+  startTime: string;
+  endTime: string;
+}
 export type TeamDepartmentScope = 'all' | 'tech' | 'non-tech';
 export type TeamParticipantDepartment = 'tech' | 'non-tech' | 'mentor';
 export type TeamSlotAttendanceStatus = 'present' | 'late' | 'excused' | 'absent';
@@ -199,6 +207,7 @@ export interface TeamBootstrapResponse {
   today: string;
   weekStart: string;
   weekDays: string[];
+  slotTemplates?: TeamSlotTemplate[];
   slots: TeamScheduleSlot[];
   weeklyStats: TeamWeeklyStats;
   roster: TeamRosterItem[];
@@ -208,8 +217,16 @@ export interface TeamBootstrapResponse {
   unreadCount: number;
 }
 
+export const DEFAULT_TEAM_SLOT_TEMPLATES: TeamSlotTemplate[] = [
+  { key: 'morning', labelVi: 'Ca Sáng', labelEn: 'Morning Shift', startTime: '07:30', endTime: '11:45' },
+  { key: 'noon', labelVi: 'Ca Trưa', labelEn: 'Midday Shift', startTime: '11:45', endTime: '13:35' },
+  { key: 'afternoon', labelVi: 'Ca Chiều 1', labelEn: 'Afternoon Shift 1', startTime: '13:35', endTime: '16:05' },
+  { key: 'afternoon2', labelVi: 'Ca Chiều 2', labelEn: 'Afternoon Shift 2', startTime: '16:15', endTime: '17:30' },
+  { key: 'evening', labelVi: 'Ca Tối', labelEn: 'Evening Shift', startTime: '19:00', endTime: '21:30' },
+];
+
 export const TEAM_SLOT_META: Record<
-  TeamSlotKey,
+  string,
   {
     labelVi: string;
     labelEn: string;
@@ -217,9 +234,11 @@ export const TEAM_SLOT_META: Record<
     defaultEnd: string;
   }
 > = {
-  noon: { labelVi: 'Ca Trưa', labelEn: 'Noon', defaultStart: '11:30', defaultEnd: '13:30' },
-  afternoon: { labelVi: 'Ca Chiều', labelEn: 'Afternoon', defaultStart: '14:00', defaultEnd: '17:30' },
-  evening: { labelVi: 'Ca Tối', labelEn: 'Evening', defaultStart: '18:30', defaultEnd: '21:30' },
+  morning: { labelVi: 'Ca Sáng', labelEn: 'Morning Shift', defaultStart: '07:30', defaultEnd: '11:45' },
+  noon: { labelVi: 'Ca Trưa', labelEn: 'Midday Shift', defaultStart: '11:45', defaultEnd: '13:35' },
+  afternoon: { labelVi: 'Ca Chiều 1', labelEn: 'Afternoon Shift 1', defaultStart: '13:35', defaultEnd: '16:05' },
+  afternoon2: { labelVi: 'Ca Chiều 2', labelEn: 'Afternoon Shift 2', defaultStart: '16:15', defaultEnd: '17:30' },
+  evening: { labelVi: 'Ca Tối', labelEn: 'Evening Shift', defaultStart: '19:00', defaultEnd: '21:30' },
 };
 
 export function getTeamRoleLabel(role: TeamMemberRole, isVi: boolean): string {

@@ -17,6 +17,7 @@ import type {
   TeamMentor,
   TeamNotification,
   TeamScheduleSlot,
+  TeamSlotTemplate,
   TeamTask,
 } from './types.js';
 
@@ -347,9 +348,44 @@ export function normalizeReminderBotConfig(
   };
 }
 
+export const DEFAULT_TEAM_SLOT_TEMPLATES: readonly TeamSlotTemplate[] = [
+  { key: 'morning', labelVi: 'Ca Sáng', labelEn: 'Morning Shift', startTime: '07:30', endTime: '11:45' },
+  { key: 'noon', labelVi: 'Ca Trưa', labelEn: 'Midday Shift', startTime: '11:45', endTime: '13:35' },
+  { key: 'afternoon', labelVi: 'Ca Chiều 1', labelEn: 'Afternoon Shift 1', startTime: '13:35', endTime: '16:05' },
+  { key: 'afternoon2', labelVi: 'Ca Chiều 2', labelEn: 'Afternoon Shift 2', startTime: '16:15', endTime: '17:30' },
+  { key: 'evening', labelVi: 'Ca Tối', labelEn: 'Evening Shift', startTime: '19:00', endTime: '21:30' },
+];
+
+export function normalizeTeamSlotTemplates(raw: unknown): TeamSlotTemplate[] {
+  const timeRe = /^([01]\d|2[0-3]):[0-5]\d$/;
+  const keyRe = /^[a-z0-9][a-z0-9_-]{1,31}$/i;
+  if (!Array.isArray(raw)) {
+    return DEFAULT_TEAM_SLOT_TEMPLATES.map((t) => ({ ...t }));
+  }
+  const seen = new Set<string>();
+  const out: TeamSlotTemplate[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== 'object') continue;
+    const obj = item as Partial<TeamSlotTemplate>;
+    const key = typeof obj.key === 'string' ? obj.key.trim() : '';
+    const labelVi = typeof obj.labelVi === 'string' ? obj.labelVi.trim().slice(0, 60) : '';
+    const labelEn = typeof obj.labelEn === 'string' && obj.labelEn.trim() ? obj.labelEn.trim().slice(0, 60) : labelVi;
+    const startTime = typeof obj.startTime === 'string' ? obj.startTime.trim() : '';
+    const endTime = typeof obj.endTime === 'string' ? obj.endTime.trim() : '';
+    if (!keyRe.test(key) || seen.has(key) || !labelVi || !timeRe.test(startTime) || !timeRe.test(endTime) || startTime >= endTime) {
+      continue;
+    }
+    seen.add(key);
+    out.push({ key, labelVi, labelEn, startTime, endTime });
+    if (out.length >= 12) break;
+  }
+  return out.length > 0 ? out : DEFAULT_TEAM_SLOT_TEMPLATES.map((t) => ({ ...t }));
+}
+
 export function createDefaultTeamManagementState(): TeamManagementState {
   return {
     mentors: [],
+    slotTemplates: DEFAULT_TEAM_SLOT_TEMPLATES.map((t) => ({ ...t })),
     scheduleSlots: {},
     tasks: [],
     notifications: [],
@@ -386,7 +422,7 @@ export function normalizeTeamManagementState(
     for (const [key, slot] of Object.entries(raw.scheduleSlots)) {
       if (!slot || typeof slot !== 'object') continue;
       if (typeof slot.date !== 'string' || !slot.date) continue;
-      if (slot.slotKey !== 'noon' && slot.slotKey !== 'afternoon' && slot.slotKey !== 'evening') continue;
+      if (typeof slot.slotKey !== 'string' || !/^[a-z0-9][a-z0-9_-]{1,31}$/i.test(slot.slotKey)) continue;
       scheduleSlots[key] = {
         ...slot,
         id: typeof slot.id === 'string' && slot.id ? slot.id : key,
@@ -456,8 +492,11 @@ export function normalizeTeamManagementState(
         .slice(0, 300)
     : [];
 
+  const slotTemplates = normalizeTeamSlotTemplates(raw.slotTemplates);
+
   return {
     mentors,
+    slotTemplates,
     scheduleSlots,
     tasks,
     notifications,

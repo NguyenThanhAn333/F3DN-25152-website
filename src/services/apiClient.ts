@@ -44,6 +44,7 @@ import type {
   TeamScheduleSlot,
   TeamSlotAttendanceStatus,
   TeamSlotKey,
+  TeamSlotTemplate,
   TeamTask,
   TeamTaskPriority,
   TeamTaskStatus,
@@ -906,6 +907,21 @@ export const apiClient = {
         body: JSON.stringify(payload),
       }
     ),
+  updateTeamSlotTemplates: (payload: {
+    weekStart: string;
+    slotTemplates?: TeamSlotTemplate[];
+    resetDefault?: boolean;
+  }) =>
+    requestJson<{
+      ok: boolean;
+      slotTemplates: TeamSlotTemplate[];
+      weekStart: string;
+      slots: TeamScheduleSlot[];
+      weeklyStats: TeamWeeklyStats;
+    }>('/api/team/schedule/templates', {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    }),
   bulkUpdateTeamWeekSchedule: (payload: {
     weekStart: string;
     action: 'copy-prev-week' | 'quick-open' | 'clear-week';

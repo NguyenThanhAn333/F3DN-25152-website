@@ -444,7 +444,15 @@ export interface AttendanceState {
 }
 
 export type TeamMemberRole = 'owner' | 'admin' | 'mentor' | 'member';
-export type TeamSlotKey = 'noon' | 'afternoon' | 'evening';
+export type TeamSlotKey = string;
+
+export interface TeamSlotTemplate {
+  key: TeamSlotKey;
+  labelVi: string;
+  labelEn: string;
+  startTime: string;
+  endTime: string;
+}
 export type TeamDepartmentScope = 'all' | AttendanceDepartment;
 export type TeamParticipantDepartment = AttendanceDepartment | 'mentor';
 export type TeamSlotAttendanceStatus = 'present' | 'late' | 'excused' | 'absent';
@@ -611,6 +619,7 @@ export interface ReminderDeliveryLog {
 
 export interface TeamManagementState {
   mentors: TeamMentor[];
+  slotTemplates?: TeamSlotTemplate[];
   scheduleSlots: Record<string, TeamScheduleSlot>;
   tasks: TeamTask[];
   notifications: TeamNotification[];

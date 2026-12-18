@@ -32,7 +32,10 @@ import {
   AttendanceCalendarU431,
   formatLocalDateIso,
 } from '../features/attendance/AttendanceCalendarU431';
-import { AttendanceSessionPickerU279 } from '../features/attendance/AttendanceSessionPickerU279';
+import {
+  AttendanceSessionPickerU279,
+  type AttendanceTimeSlotSelection,
+} from '../features/attendance/AttendanceSessionPickerU279';
 import {
   AdminShieldIllust,
   BiometricVaultIllust,
@@ -115,6 +118,9 @@ export const AttendancePage: React.FC = () => {
   const [entryMode, setEntryMode] = useState<'live' | 'makeup'>('live');
   const [workMode, setWorkMode] = useState<AttendanceWorkMode>('lab');
   const [selectedSessionId, setSelectedSessionId] = useState('');
+  const [selectedWorkSlot, setSelectedWorkSlot] = useState<AttendanceTimeSlotSelection | null>(null);
+  const [livePickerNonce, setLivePickerNonce] = useState(0);
+  const [makeupPickerNonce, setMakeupPickerNonce] = useState(0);
   const [goal, setGoal] = useState('');
   const [worklog, setWorklog] = useState('');
   const [shiftBusy, setShiftBusy] = useState(false);
@@ -583,19 +589,29 @@ export const AttendancePage: React.FC = () => {
     }
     setShiftBusy(true);
     try {
+      const trimmedGoal = goal.trim();
+      const slotPrefix =
+        !selectedSessionId && selectedWorkSlot?.startTime && selectedWorkSlot?.endTime
+          ? `[${selectedWorkSlot.startTime}–${selectedWorkSlot.endTime}] `
+          : '';
+      const hasTimePrefix = /^\[\d{2}:\d{2}\s*[–-]\s*\d{2}:\d{2}\]/.test(trimmedGoal);
+      const finalGoal = slotPrefix && !hasTimePrefix ? `${slotPrefix}${trimmedGoal}` : trimmedGoal;
+
       await apiClient.attendanceCheckIn({
         verificationMode: 'byod',
         department: dept,
         subteam,
         workMode,
         sessionId: selectedSessionId || undefined,
-        goal: goal.trim(),
+        goal: finalGoal,
         biometricToken: biometricToken || undefined,
         faceDescriptor: verifiedFace?.descriptor,
         livenessPassed: verifiedFace?.livenessPassed,
       });
       setGoal('');
       setSelectedSessionId('');
+      setSelectedWorkSlot(null);
+      setLivePickerNonce((n) => n + 1);
       setBiometricToken(null);
       setVerifiedFace(null);
       pushToast({
@@ -746,6 +762,7 @@ export const AttendancePage: React.FC = () => {
       setMakeupGoal('');
       setMakeupWorklog('');
       setSelectedSessionId('');
+      setMakeupPickerNonce((n) => n + 1);
       setBiometricToken(null);
       setVerifiedFace(null);
       pushToast({
@@ -1526,7 +1543,13 @@ export const AttendancePage: React.FC = () => {
                       type="button"
                       role="tab"
                       aria-selected={entryMode === 'live'}
-                      onClick={() => setEntryMode('live')}
+                      onClick={() => {
+                        if (entryMode !== 'live') {
+                          setEntryMode('live');
+                          setSelectedSessionId('');
+                          setSelectedWorkSlot(null);
+                        }
+                      }}
                       className="py-2.5 px-3 rounded-xl text-xs font-bold border transition cursor-pointer flex items-center justify-center gap-1.5"
                       style={{
                         background: entryMode === 'live' ? 'var(--accent-fill)' : 'transparent',
@@ -1541,7 +1564,13 @@ export const AttendancePage: React.FC = () => {
                       type="button"
                       role="tab"
                       aria-selected={entryMode === 'makeup'}
-                      onClick={() => setEntryMode('makeup')}
+                      onClick={() => {
+                        if (entryMode !== 'makeup') {
+                          setEntryMode('makeup');
+                          setSelectedSessionId('');
+                          setSelectedWorkSlot(null);
+                        }
+                      }}
                       className="py-2.5 px-3 rounded-xl text-xs font-bold border transition cursor-pointer flex items-center justify-center gap-1.5"
                       style={{
                         background: entryMode === 'makeup' ? 'var(--accent-fill)' : 'transparent',
@@ -1839,10 +1868,17 @@ export const AttendancePage: React.FC = () => {
 
                     {/* Lucian #279 Interactive Date & Time-Slot Session Picker (Makeup) */}
                     <AttendanceSessionPickerU279
-                      key="makeup-session-picker"
+                      key={`makeup-session-picker-${makeupPickerNonce}`}
                       sessions={availableSessions}
                       value={selectedSessionId}
                       onChange={setSelectedSessionId}
+                      onSelectTimeSlot={(slot) => {
+                        setSelectedSessionId(slot.sessionId);
+                        if (slot.startTime && slot.endTime) {
+                          setMakeupStartTime(slot.startTime);
+                          setMakeupEndTime(slot.endTime);
+                        }
+                      }}
                       isVi={isVi}
                       mode="makeup"
                       focusDate={makeupDate}
@@ -1982,13 +2018,47 @@ export const AttendancePage: React.FC = () => {
 
                     {/* Lucian #279 Interactive Date & Time-Slot Session Picker (Live) */}
                     <AttendanceSessionPickerU279
-                      key="live-session-picker"
+                      key={`live-session-picker-${livePickerNonce}`}
                       sessions={availableSessions}
                       value={selectedSessionId}
                       onChange={setSelectedSessionId}
+                      onSelectTimeSlot={(slot) => {
+                        setSelectedSessionId(slot.sessionId);
+                        setSelectedWorkSlot(slot);
+                      }}
                       isVi={isVi}
                       mode="live"
                     />
+
+                    {selectedWorkSlot && (
+                      <div
+                        className="rounded-xl border px-3 py-2 text-xs flex items-center justify-between gap-2"
+                        style={{
+                          background: 'color-mix(in srgb, var(--green) 10%, transparent)',
+                          borderColor: 'color-mix(in srgb, var(--green) 38%, transparent)',
+                          color: 'var(--fg)',
+                        }}
+                      >
+                        <span className="truncate">
+                          <span className="font-mono font-bold" style={{ color: 'var(--green)' }}>
+                            {isVi ? 'Khung giờ đã chọn:' : 'Selected shift:'}
+                          </span>{' '}
+                          <span className="font-semibold">{selectedWorkSlot.label}</span>
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSelectedWorkSlot(null);
+                            setSelectedSessionId('');
+                            setLivePickerNonce((n) => n + 1);
+                          }}
+                          className="shrink-0 text-[11px] font-mono underline bg-transparent border-0 cursor-pointer"
+                          style={{ color: 'var(--fg-muted)' }}
+                        >
+                          {isVi ? 'Bỏ chọn' : 'Clear'}
+                        </button>
+                      </div>
+                    )}
 
                     <label className="block space-y-1.5 text-xs font-semibold">
                       <span>{isVi ? 'Mục tiêu công việc trong buổi này' : 'Goal for this shift'}</span>

@@ -87,6 +87,9 @@ export const AdminAttendancePanel: React.FC<AdminAttendancePanelProps> = ({
   const [matchThreshold, setMatchThreshold] = useState(0.52);
   const [defaultGrace, setDefaultGrace] = useState(10);
   const [deadlineSheetUrl, setDeadlineSheetUrl] = useState('');
+  const [sheetsModalOpen, setSheetsModalOpen] = useState(false);
+  const [sheetsExportUrlDraft, setSheetsExportUrlDraft] = useState('');
+  const [sheetsBusy, setSheetsBusy] = useState(false);
   const [cfgBusy, setCfgBusy] = useState(false);
   const [deadlineSyncBusy, setDeadlineSyncBusy] = useState(false);
   const [deletingAdminPkKey, setDeletingAdminPkKey] = useState<string | null>(null);
@@ -129,6 +132,7 @@ export const AdminAttendancePanel: React.FC<AdminAttendancePanelProps> = ({
       setDefaultGrace(res.config.defaultGraceMinutes);
       setSessGrace(res.config.defaultGraceMinutes);
       setDeadlineSheetUrl(res.config.deadlineSheetUrl || '');
+      setSheetsExportUrlDraft(res.config.sheetsExportUrl || '');
     } catch (err) {
       onToast({
         title: isVi ? 'Không thể tải bảng quản trị chấm công' : 'Failed to load admin overview',
@@ -178,6 +182,87 @@ export const AdminAttendancePanel: React.FC<AdminAttendancePanelProps> = ({
         (r.sessionTitle || '').toLowerCase().includes(q)
     );
   }, [data, searchText]);
+
+  const sheetsFeedUrl = useMemo(() => {
+    const token = data?.config?.sheetsFeedToken;
+    if (!token || typeof window === 'undefined') return '';
+    const params = new URLSearchParams({ token });
+    if (deptFilter !== 'all') params.set('dept', deptFilter);
+    if (periodFilter !== 'all') params.set('range', periodFilter);
+    return `${window.location.origin}/api/attendance/sheets/feed.csv?${params.toString()}`;
+  }, [data?.config?.sheetsFeedToken, deptFilter, periodFilter]);
+
+  const sheetsImportFormula = sheetsFeedUrl ? `=IMPORTDATA("${sheetsFeedUrl}")` : '';
+
+  const handleCopySheetsText = async (text: string, labelVi: string, labelEn: string) => {
+    if (!text) return;
+    try {
+      await navigator.clipboard.writeText(text);
+      onToast({ title: isVi ? `Đã copy ${labelVi}` : `Copied ${labelEn}`, type: 'success' });
+    } catch {
+      onToast({ title: isVi ? 'Không thể copy tự động, hãy bôi đen copy thủ công' : 'Copy failed', type: 'warning' });
+    }
+  };
+
+  const handleOpenNewGoogleSheet = async () => {
+    if (sheetsImportFormula) {
+      try {
+        await navigator.clipboard.writeText(sheetsImportFormula);
+      } catch {
+        // ignore clipboard permission error
+      }
+    }
+    window.open('https://sheets.new', '_blank', 'noopener,noreferrer');
+    onToast({
+      title: isVi ? 'Đã copy công thức =IMPORTDATA & mở Google Sheets mới' : 'Copied =IMPORTDATA & opened sheets.new',
+      message: isVi ? 'Chỉ cần dán (Ctrl+V) vào ô A1 là dữ liệu chấm công tự đồng bộ!' : 'Paste (Ctrl+V) into cell A1 to live-sync!',
+      type: 'success',
+    });
+  };
+
+  const handleSaveSheetsUrl = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSheetsBusy(true);
+    try {
+      const res = await apiClient.adminUpdateAttendanceConfig({
+        sheetsExportUrl: sheetsExportUrlDraft.trim(),
+      });
+      setData((prev) => (prev ? { ...prev, config: res.config } : prev));
+      setSheetsExportUrlDraft(res.config.sheetsExportUrl || '');
+      onToast({
+        title: isVi ? 'Đã lưu link Google Sheet chấm công' : 'Saved Attendance Google Sheet link',
+        type: 'success',
+      });
+    } catch (err) {
+      onToast({
+        title: isVi ? 'Lưu link Google Sheet thất bại' : 'Failed to save Google Sheet link',
+        message: err instanceof Error ? err.message : undefined,
+        type: 'error',
+      });
+    } finally {
+      setSheetsBusy(false);
+    }
+  };
+
+  const handleRotateSheetsToken = async () => {
+    setSheetsBusy(true);
+    try {
+      const res = await apiClient.adminUpdateAttendanceConfig({ rotateSheetsToken: true });
+      setData((prev) => (prev ? { ...prev, config: res.config } : prev));
+      onToast({
+        title: isVi ? 'Đã tạo lại Token Google Sheets mới (link cũ đã bị thu hồi)' : 'Rotated Sheets feed token',
+        type: 'success',
+      });
+    } catch (err) {
+      onToast({
+        title: isVi ? 'Đổi token thất bại' : 'Failed to rotate token',
+        message: err instanceof Error ? err.message : undefined,
+        type: 'error',
+      });
+    } finally {
+      setSheetsBusy(false);
+    }
+  };
 
   const handleExportCsv = () => {
     if (!filteredRecords.length) {
@@ -627,14 +712,37 @@ export const AdminAttendancePanel: React.FC<AdminAttendancePanelProps> = ({
           ))}
         </div>
 
-        <button
-          type="button"
-          onClick={handleExportCsv}
-          className="px-4 py-2 rounded-full text-xs font-bold border cursor-pointer"
-          style={{ background: 'rgba(125,211,176,0.16)', borderColor: 'var(--green)', color: 'var(--green)' }}
-        >
-          ⬇ {isVi ? 'Xuất CSV / Excel' : 'Export CSV / Excel'}
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setSheetsModalOpen(true)}
+            className="px-4 py-2 rounded-full text-xs font-bold border cursor-pointer transition hover:brightness-110"
+            style={{ background: 'var(--accent-fill)', borderColor: 'var(--accent)', color: 'var(--on-accent)' }}
+          >
+            {isVi ? 'Link Google Sheets (Live)' : 'Live Google Sheets'}
+          </button>
+
+          {data?.config?.sheetsExportUrl && (
+            <a
+              href={data.config.sheetsExportUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="px-3.5 py-2 rounded-full text-xs font-bold border no-underline transition hover:brightness-110"
+              style={{ background: 'var(--bg-raised)', borderColor: 'var(--line-strong)', color: 'var(--fg)' }}
+            >
+              {isVi ? 'Mở Sheet đội ↗' : 'Open Team Sheet ↗'}
+            </a>
+          )}
+
+          <button
+            type="button"
+            onClick={handleExportCsv}
+            className="px-4 py-2 rounded-full text-xs font-bold border cursor-pointer"
+            style={{ background: 'rgba(125,211,176,0.16)', borderColor: 'var(--green)', color: 'var(--green)' }}
+          >
+            ⬇ {isVi ? 'Xuất CSV / Excel' : 'Export CSV / Excel'}
+          </button>
+        </div>
       </div>
 
       {/* TAB 1: Records & Worklog */}
@@ -1902,6 +2010,136 @@ export const AdminAttendancePanel: React.FC<AdminAttendancePanelProps> = ({
               </button>
             </div>
           </form>
+        </div>
+      )}
+      {/* Google Sheets Live Sync (SaaS) Modal */}
+      {sheetsModalOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4"
+          style={{ background: 'rgba(2, 18, 47, 0.72)', backdropFilter: 'blur(6px)' }}
+          data-lenis-prevent
+          data-lenis-prevent-wheel
+          data-lenis-prevent-touch
+          onClick={() => setSheetsModalOpen(false)}
+        >
+          <div
+            className="w-full max-w-xl rounded-3xl border p-6 space-y-4 max-h-[90dvh] overflow-y-auto"
+            style={{ background: 'var(--bg-raised)', borderColor: 'var(--line-strong)', color: 'var(--fg)' }}
+            data-lenis-prevent
+            data-lenis-prevent-wheel
+            data-lenis-prevent-touch
+            onWheel={(e) => e.stopPropagation()}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <div className="text-[11px] font-mono uppercase tracking-wider" style={{ color: 'var(--accent)' }}>
+                  GOOGLE SHEETS LIVE SYNC · SAAS FEED
+                </div>
+                <h3 className="text-lg font-bold mt-0.5">
+                  {isVi ? 'Kết nối Bảng chấm công sang Google Sheets' : 'Live Sync Attendance to Google Sheets'}
+                </h3>
+                <p className="text-xs mt-1" style={{ color: 'var(--fg-muted)' }}>
+                  {isVi
+                    ? 'Dán công thức bên dưới vào ô A1 trên Google Sheets — dữ liệu chấm công (theo bộ lọc Ban & Thời gian hiện tại) sẽ tự cập nhật trực tiếp từ server.'
+                    : 'Paste the formula below into cell A1 in Google Sheets to auto-sync live attendance records.'}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSheetsModalOpen(false)}
+                className="px-2.5 py-1 rounded-lg text-xs border cursor-pointer"
+                style={{ background: 'var(--bg-sunken)', borderColor: 'var(--line)', color: 'var(--fg)' }}
+              >
+                ✕
+              </button>
+            </div>
+
+            <div className="space-y-2 rounded-2xl border p-4" style={{ background: 'var(--bg-sunken)', borderColor: 'var(--line)' }}>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[11px] font-mono uppercase font-bold" style={{ color: 'var(--green)' }}>
+                  {isVi ? 'Bước 1 · Công thức đồng bộ trực tiếp (dán vào ô A1)' : 'Step 1 · Live formula (paste into A1)'}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => handleCopySheetsText(sheetsImportFormula, 'công thức =IMPORTDATA', 'formula')}
+                  className="px-3 py-1 rounded-full text-[11px] font-bold border cursor-pointer"
+                  style={{ background: 'var(--bg-raised)', borderColor: 'var(--line-strong)', color: 'var(--fg)' }}
+                >
+                  {isVi ? 'Copy công thức' : 'Copy formula'}
+                </button>
+              </div>
+              <code
+                className="block w-full rounded-xl border px-3 py-2 text-[11px] font-mono break-all select-all"
+                style={{ background: 'var(--bg-raised)', borderColor: 'var(--line)', color: 'var(--fg)' }}
+              >
+                {sheetsImportFormula || '—'}
+              </code>
+              <div className="flex flex-wrap items-center gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={handleOpenNewGoogleSheet}
+                  className="px-4 py-2 rounded-full text-xs font-bold border-0 cursor-pointer transition hover:brightness-110"
+                  style={{ background: 'var(--green)', color: 'var(--fg-inverse)' }}
+                >
+                  {isVi ? '+ Tạo Google Sheet mới (sheets.new) & Copy công thức ↗' : '+ Create Google Sheet (sheets.new) & Copy ↗'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleCopySheetsText(sheetsFeedUrl, 'link CSV Feed', 'CSV Feed URL')}
+                  className="px-3 py-2 rounded-full text-xs font-semibold border cursor-pointer"
+                  style={{ background: 'var(--bg-raised)', borderColor: 'var(--line-strong)', color: 'var(--fg)' }}
+                >
+                  {isVi ? 'Copy link CSV Feed' : 'Copy CSV Feed URL'}
+                </button>
+              </div>
+            </div>
+
+            <form
+              onSubmit={handleSaveSheetsUrl}
+              className="space-y-2.5 rounded-2xl border p-4"
+              style={{ background: 'var(--bg-sunken)', borderColor: 'var(--line)' }}
+            >
+              <div className="text-[11px] font-mono uppercase font-bold" style={{ color: 'var(--fg-faint)' }}>
+                {isVi ? 'Bước 2 · Lưu link Google Sheet chấm công của đội (để mở nhanh 1 chạm)' : 'Step 2 · Save your team Google Sheet URL'}
+              </div>
+              <div className="flex flex-col sm:flex-row gap-2">
+                <input
+                  type="url"
+                  value={sheetsExportUrlDraft}
+                  onChange={(e) => setSheetsExportUrlDraft(e.target.value)}
+                  placeholder="https://docs.google.com/spreadsheets/d/..."
+                  className="flex-1 rounded-xl border px-3 py-2 text-xs"
+                  style={{ background: 'var(--bg-raised)', borderColor: 'var(--line-strong)', color: 'var(--fg)' }}
+                />
+                <button
+                  type="submit"
+                  disabled={sheetsBusy}
+                  className="px-4 py-2 rounded-xl text-xs font-bold border-0 cursor-pointer shrink-0"
+                  style={{ background: 'var(--accent-fill)', color: 'var(--on-accent)' }}
+                >
+                  {sheetsBusy ? '...' : isVi ? 'Lưu link Sheet' : 'Save Sheet URL'}
+                </button>
+              </div>
+            </form>
+
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-[11px]" style={{ color: 'var(--fg-faint)' }}>
+              <span>
+                {isVi
+                  ? 'Bảo mật: Link Feed dùng token riêng. Đổi token nếu muốn thu hồi link cũ.'
+                  : 'Security: Feed uses a private token. Rotate to revoke old links.'}
+              </span>
+              <button
+                type="button"
+                disabled={sheetsBusy}
+                onClick={handleRotateSheetsToken}
+                className="px-3 py-1.5 rounded-full text-[11px] font-semibold border cursor-pointer"
+                style={{ background: 'var(--bg-sunken)', borderColor: 'var(--amber)', color: 'var(--amber)' }}
+              >
+                {isVi ? 'Đổi Token bảo mật' : 'Rotate Token'}
+              </button>
+            </div>
+          </div>
         </div>
       )}
     </div>

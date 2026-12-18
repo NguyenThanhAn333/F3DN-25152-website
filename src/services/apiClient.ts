@@ -5,7 +5,11 @@ import type {
   CommunityPost,
   CommunityUser,
   CustomGalleryImage,
+  CustomTeamMember,
+  GroupChatMessage,
+  GroupChatRoom,
   PostCodeSnippet,
+  ScrimmageEvent,
   SiteConfig,
   SiteContentOverrides,
   ThreadSection,
@@ -446,12 +450,49 @@ export const apiClient = {
     simUrl?: string;
     overrides?: { Vietnamese?: SiteContentOverrides; English?: SiteContentOverrides };
     hiddenImageFiles?: string[];
+    teamMembers?: CustomTeamMember[];
     resetOverrides?: boolean;
   }) =>
     requestJson<{ ok: boolean; config: SiteConfig }>('/api/owner/site-config', {
       method: 'PATCH',
       body: JSON.stringify(payload),
     }),
+
+  // Group Chat Rooms & Scrimmage Schedule
+  getGroupRooms: () => requestJson<{ rooms: GroupChatRoom[] }>('/api/community/rooms'),
+  createGroupRoom: (payload: { name: string; description?: string }) =>
+    requestJson<{ room: GroupChatRoom }>('/api/community/rooms', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  toggleJoinGroupRoom: (roomId: string) =>
+    requestJson<{ room: GroupChatRoom; joined: boolean }>(
+      `/api/community/rooms/${encodeURIComponent(roomId)}/join`,
+      { method: 'POST', body: JSON.stringify({}) }
+    ),
+  sendGroupRoomMessage: (roomId: string, body: string) =>
+    requestJson<{ room: GroupChatRoom; message: GroupChatMessage }>(
+      `/api/community/rooms/${encodeURIComponent(roomId)}/messages`,
+      { method: 'POST', body: JSON.stringify({ body }) }
+    ),
+  getScrimmageEvents: () => requestJson<{ events: ScrimmageEvent[] }>('/api/community/scrimmages'),
+  createScrimmageEvent: (payload: {
+    title: string;
+    date: string;
+    time?: string;
+    location?: string;
+    type?: 'scrimmage' | 'outreach' | 'workshop';
+    description?: string;
+  }) =>
+    requestJson<{ event: ScrimmageEvent }>('/api/community/scrimmages', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  toggleScrimmageRsvp: (eventId: string) =>
+    requestJson<{ event: ScrimmageEvent; joined: boolean }>(
+      `/api/community/scrimmages/${encodeURIComponent(eventId)}/rsvp`,
+      { method: 'POST', body: JSON.stringify({}) }
+    ),
   ownerAddGalleryImage: (payload: {
     categoryId: string;
     url: string;
@@ -790,6 +831,8 @@ export const apiClient = {
     faceMatchThreshold?: number;
     defaultGraceMinutes?: number;
     deadlineSheetUrl?: string;
+    sheetsExportUrl?: string;
+    rotateSheetsToken?: boolean;
   }) =>
     requestJson<{
       ok: boolean;
@@ -800,6 +843,8 @@ export const apiClient = {
         hasCustomKioskPin: boolean;
         kioskPinUpdatedAt?: string;
         deadlineSheetUrl?: string;
+        sheetsFeedToken?: string;
+        sheetsExportUrl?: string;
       };
     }>('/api/attendance/admin/config', {
       method: 'PATCH',

@@ -367,6 +367,115 @@ export async function handleAttendanceRoutes(
   };
 
   // ---------------------------------------------------------------------------
+  // 0. GET /api/attendance/sheets/feed.csv?token=<sheetsFeedToken>
+  //    Live SaaS CSV feed for Google Sheets =IMPORTDATA("...")
+  // ---------------------------------------------------------------------------
+  if (path === '/api/attendance/sheets/feed.csv' && method === 'GET') {
+    const db = await readDb();
+    const att = getAttendanceState(db);
+    const expectedToken = (att.config.sheetsFeedToken || '').trim();
+    const providedToken = (url.searchParams.get('token') || '').trim();
+
+    let tokenValid = false;
+    if (expectedToken.length >= 16 && providedToken.length === expectedToken.length) {
+      try {
+        tokenValid = crypto.timingSafeEqual(Buffer.from(providedToken), Buffer.from(expectedToken));
+      } catch {
+        tokenValid = false;
+      }
+    }
+    if (!tokenValid) {
+      sendJson(res, 401, { error: 'Token Google Sheets feed không hợp lệ hoặc đã bị thu hồi.' });
+      return true;
+    }
+
+    const deptParam = url.searchParams.get('dept');
+    const rangeParam = url.searchParams.get('range') || 'all';
+    const nowMs = Date.now();
+    const cutoffMs =
+      rangeParam === 'week'
+        ? nowMs - 7 * 86_400_000
+        : rangeParam === 'month'
+          ? nowMs - 30 * 86_400_000
+          : 0;
+
+    const csvCell = (val: unknown): string => {
+      let s = String(val ?? '');
+      if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`;
+      if (/[",\r\n]/.test(s)) return `"${s.replace(/"/g, '""')}"`;
+      return s;
+    };
+
+    const fmtVn = (iso?: string): string => {
+      if (!iso) return '';
+      const d = new Date(iso);
+      if (Number.isNaN(d.getTime())) return iso;
+      return d.toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' });
+    };
+
+    const filtered = att.records
+      .filter((r) => {
+        if (deptParam === 'tech' || deptParam === 'non-tech') {
+          if (r.department !== deptParam) return false;
+        }
+        if (cutoffMs > 0) {
+          const t = Date.parse(r.checkInAt);
+          if (Number.isFinite(t) && t < cutoffMs) return false;
+        }
+        return true;
+      })
+      .sort((a, b) => Date.parse(b.checkInAt) - Date.parse(a.checkInAt));
+
+    const headers = [
+      'ID',
+      'Thành viên',
+      'Username',
+      'Ban',
+      'Tiểu ban',
+      'Chế độ',
+      'Buổi chuẩn',
+      'Giờ vào (VN)',
+      'Giờ ra (VN)',
+      'Thời lượng (phút)',
+      'Đúng giờ / Muộn',
+      'Muộn (phút)',
+      'Xác thực',
+      'Mục tiêu',
+      'Kết quả Worklog',
+      'Trạng thái',
+      'Loại ca',
+    ];
+
+    const rows = filtered.map((r) => [
+      r.id,
+      r.displayName,
+      r.username,
+      r.department === 'tech' ? 'Tech' : 'Non-Tech',
+      r.subteam,
+      r.workMode === 'lab' ? 'Tại Lab' : 'Online',
+      r.sessionTitle || 'Ca tự do',
+      fmtVn(r.checkInAt),
+      fmtVn(r.checkOutAt),
+      r.durationMinutes ?? '',
+      r.punctuality === 'on-time' ? 'Đúng giờ' : r.punctuality === 'late' ? 'Đi muộn' : 'Ca tự do',
+      r.lateMinutes ?? 0,
+      r.authMethods.join('+'),
+      r.goal,
+      r.worklog || '',
+      r.status,
+      r.isMakeup ? 'Chấm bù' : 'Trực tiếp',
+    ]);
+
+    const csv = '\uFEFF' + [headers, ...rows].map((row) => row.map(csvCell).join(',')).join('\r\n');
+    res.statusCode = 200;
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('Content-Disposition', 'inline; filename="f3dn-attendance-live.csv"');
+    res.end(csv);
+    return true;
+  }
+
+  // ---------------------------------------------------------------------------
   // 1. GET /api/attendance/bootstrap
   // ---------------------------------------------------------------------------
   if (path === '/api/attendance/bootstrap' && method === 'GET') {
@@ -1984,6 +2093,8 @@ export async function handleAttendanceRoutes(
           hasCustomKioskPin: Boolean(att.config.hasCustomKioskPin),
           kioskPinUpdatedAt: att.config.kioskPinUpdatedAt,
           deadlineSheetUrl: att.config.deadlineSheetUrl || DEFAULT_DEADLINE_SHEET_URL,
+          sheetsFeedToken: att.config.sheetsFeedToken,
+          sheetsExportUrl: att.config.sheetsExportUrl || '',
         },
       });
       return true;
@@ -2571,6 +2682,23 @@ export async function handleAttendanceRoutes(
         }
       }
 
+      let nextSheetsExportUrl: string | undefined;
+      if (typeof body.sheetsExportUrl === 'string') {
+        const rawExport = body.sheetsExportUrl.trim();
+        if (rawExport === '') {
+          nextSheetsExportUrl = '';
+        } else {
+          const parsedExport = parseGoogleSheetUrl(rawExport);
+          if (!parsedExport.valid) {
+            sendJson(res, 400, {
+              error: 'Link Google Sheet xuất chấm công không hợp lệ. Vui lòng dùng link https://docs.google.com/spreadsheets/d/...',
+            });
+            return true;
+          }
+          nextSheetsExportUrl = parsedExport.canonicalUrl;
+        }
+      }
+
       const updatedCfg = await mutateDb((db) => {
         const att = getAttendanceState(db);
         const nowIso = new Date().toISOString();
@@ -2602,6 +2730,12 @@ export async function handleAttendanceRoutes(
           att.config.deadlineSheetUrl = nextDeadlineSheetUrl;
           clearDeadlinesCache();
         }
+        if (nextSheetsExportUrl !== undefined) {
+          att.config.sheetsExportUrl = nextSheetsExportUrl;
+        }
+        if (body.rotateSheetsToken === true || !att.config.sheetsFeedToken) {
+          att.config.sheetsFeedToken = crypto.randomBytes(16).toString('hex');
+        }
         helpers.pushActivity(db, adminUser.id, 'attendance', 'Admin cập nhật cấu hình chấm công & Kiosk');
         return {
           faceMatchThreshold: att.config.faceMatchThreshold,
@@ -2610,6 +2744,8 @@ export async function handleAttendanceRoutes(
           hasCustomKioskPin: Boolean(att.config.hasCustomKioskPin),
           kioskPinUpdatedAt: att.config.kioskPinUpdatedAt,
           deadlineSheetUrl: att.config.deadlineSheetUrl || DEFAULT_DEADLINE_SHEET_URL,
+          sheetsFeedToken: att.config.sheetsFeedToken,
+          sheetsExportUrl: att.config.sheetsExportUrl || '',
         };
       });
 

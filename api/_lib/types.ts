@@ -239,6 +239,49 @@ export interface SiteContentOverrides {
   footerNote?: string;
 }
 
+export interface CustomTeamMember {
+  id: string;
+  name: string;
+  role: string;
+  avatarUrl?: string;
+  bio?: string;
+  group?: 'leader' | 'member';
+}
+
+export interface GroupChatMessage {
+  id: string;
+  roomId: string;
+  author: string;
+  authorHandle: string;
+  authorAvatar?: string;
+  body: string;
+  createdAt: string;
+}
+
+export interface GroupChatRoom {
+  id: string;
+  name: string;
+  description: string;
+  createdBy: string;
+  memberHandles: string[];
+  videoRoomSlug: string;
+  messages: GroupChatMessage[];
+  createdAt: string;
+}
+
+export interface ScrimmageEvent {
+  id: string;
+  title: string;
+  date: string;
+  time: string;
+  location: string;
+  type: 'scrimmage' | 'outreach' | 'workshop';
+  description: string;
+  rsvpHandles: string[];
+  videoRoomSlug?: string;
+  createdAt: string;
+}
+
 export interface SiteConfig {
   simEnabled: boolean;
   simUrl: string;
@@ -248,6 +291,7 @@ export interface SiteConfig {
   };
   customImages: CustomGalleryImage[];
   hiddenImageFiles: string[];
+  teamMembers?: CustomTeamMember[];
   updatedAt?: string;
 }
 
@@ -337,6 +381,8 @@ export interface AttendanceConfig {
   faceMatchThreshold: number;
   defaultGraceMinutes: number;
   deadlineSheetUrl?: string;
+  sheetsFeedToken?: string;
+  sheetsExportUrl?: string;
 }
 
 export type AttendanceSetupMissingItem = 'profile' | 'face' | 'passkey';
@@ -585,6 +631,8 @@ export interface DatabaseState {
   aiHistoryByActor: Record<string, StoredAiMessage[]>;
   activityLog: ActivityEvent[];
   siteConfig?: SiteConfig;
+  groupRooms?: GroupChatRoom[];
+  scrimmageEvents?: ScrimmageEvent[];
   emailOtps?: EmailOtpRecord[];
   attendance?: AttendanceState;
   teamManagement?: TeamManagementState;

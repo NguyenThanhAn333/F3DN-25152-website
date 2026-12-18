@@ -377,5 +377,7 @@ export interface AttendanceAdminOverviewResponse {
     hasCustomKioskPin: boolean;
     kioskPinUpdatedAt?: string;
     deadlineSheetUrl?: string;
+    sheetsFeedToken?: string;
+    sheetsExportUrl?: string;
   };
 }

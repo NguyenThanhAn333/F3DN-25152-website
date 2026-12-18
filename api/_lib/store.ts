@@ -7,8 +7,10 @@ import type {
   ClientCommunityPost,
   DatabaseState,
   DbUser,
+  GroupChatRoom,
   ReminderBotConfig,
   ReminderDeliveryLog,
+  ScrimmageEvent,
   SiteConfig,
   StoredCommunityPost,
   TeamManagementState,
@@ -185,6 +187,8 @@ export function createDefaultAttendanceState(): AttendanceState {
       faceMatchThreshold: 0.52,
       defaultGraceMinutes: 10,
       deadlineSheetUrl: DEFAULT_DEADLINE_SHEET_URL,
+      sheetsFeedToken: crypto.randomBytes(16).toString('hex'),
+      sheetsExportUrl: '',
     },
   };
 }
@@ -246,6 +250,12 @@ export function normalizeAttendanceState(raw: Partial<AttendanceState> | null | 
         typeof rawCfg?.deadlineSheetUrl === 'string' && rawCfg.deadlineSheetUrl.trim()
           ? rawCfg.deadlineSheetUrl.trim()
           : DEFAULT_DEADLINE_SHEET_URL,
+      sheetsFeedToken:
+        typeof rawCfg?.sheetsFeedToken === 'string' && rawCfg.sheetsFeedToken.trim().length >= 16
+          ? rawCfg.sheetsFeedToken.trim()
+          : def.config.sheetsFeedToken,
+      sheetsExportUrl:
+        typeof rawCfg?.sheetsExportUrl === 'string' ? rawCfg.sheetsExportUrl.trim() : '',
     },
   };
 }
@@ -466,6 +476,7 @@ export function createDefaultSiteConfig(): SiteConfig {
     },
     customImages: [],
     hiddenImageFiles: [],
+    teamMembers: [],
   };
 }
 
@@ -487,8 +498,94 @@ export function normalizeSiteConfig(raw: Partial<SiteConfig> | null | undefined)
     },
     customImages: Array.isArray(raw.customImages) ? raw.customImages : [],
     hiddenImageFiles: Array.isArray(raw.hiddenImageFiles) ? raw.hiddenImageFiles : [],
+    teamMembers: Array.isArray(raw.teamMembers) ? raw.teamMembers : [],
     updatedAt: typeof raw.updatedAt === 'string' ? raw.updatedAt : undefined,
   };
+}
+
+export function createSeedGroupRooms(): GroupChatRoom[] {
+  const now = new Date().toISOString();
+  return [
+    {
+      id: 'room-ftc-general',
+      name: 'F3DN Robotics Lab',
+      description: 'Phòng thảo luận chung về cơ khí CAD, lập trình Java/Autonomous và chiến thuật FTC.',
+      createdBy: 'f3dn.25152',
+      memberHandles: ['f3dn.25152'],
+      videoRoomSlug: 'F3DN25152-RoboticsLab',
+      messages: [
+        {
+          id: 'gmsg-1',
+          roomId: 'room-ftc-general',
+          author: 'FTC_F3DN.43',
+          authorHandle: 'f3dn.25152',
+          body: 'Chào mừng đến với phòng Group Chat F3DN Robotics Lab! Bạn có thể trao đổi kỹ thuật hoặc bấm "Gọi Video" để họp trực tiếp ngay.',
+          createdAt: now,
+        },
+      ],
+      createdAt: now,
+    },
+    {
+      id: 'room-decode-strategy',
+      name: 'DECODE 2025–2026 Strategy',
+      description: 'Phân tích luật thi đấu DECODE, chấm điểm liên minh và lịch tập luyện cùng các đội bạn.',
+      createdBy: 'f3dn.25152',
+      memberHandles: ['f3dn.25152'],
+      videoRoomSlug: 'F3DN25152-DecodeStrategy',
+      messages: [
+        {
+          id: 'gmsg-2',
+          roomId: 'room-decode-strategy',
+          author: 'FTC_F3DN.43',
+          authorHandle: 'f3dn.25152',
+          body: 'Chia sẻ ý tưởng Autonomous & EndGame mùa giải DECODE tại đây nhé!',
+          createdAt: now,
+        },
+      ],
+      createdAt: now,
+    },
+  ];
+}
+
+export function createSeedScrimmageEvents(): ScrimmageEvent[] {
+  const now = new Date().toISOString();
+  return [
+    {
+      id: 'scrim-1',
+      title: 'FTC Weekly Scrimmage & Robot Inspection',
+      date: '2026-05-03',
+      time: '14:00 – 17:30 (GMT+7)',
+      location: 'Beta Building · FPT University Đà Nẵng & Online Jitsi',
+      type: 'scrimmage',
+      description: 'Giao lưu thi đấu thử nghiệm robot trên sa bàn chuẩn FTC, kiểm tra kích thước 18x18x18 inch và tối ưu chiến thuật liên minh.',
+      rsvpHandles: ['f3dn.25152'],
+      videoRoomSlug: 'F3DN25152-WeeklyScrimmage',
+      createdAt: now,
+    },
+    {
+      id: 'scrim-2',
+      title: 'Workshop CAD Onshape & FTC Autonomous 101',
+      date: '2026-05-10',
+      time: '19:30 – 21:00 (GMT+7)',
+      location: 'Online · Jitsi Meet F3DN',
+      type: 'workshop',
+      description: 'Hướng dẫn thiết kế cơ cấu cơ khí chuẩn FTC bằng Onshape và cấu trúc code RoadRunner / Mecanum Drive.',
+      rsvpHandles: ['f3dn.25152'],
+      videoRoomSlug: 'F3DN25152-CadAutoWorkshop',
+      createdAt: now,
+    },
+    {
+      id: 'scrim-3',
+      title: 'STEM Outreach & Robotics Demo Day',
+      date: '2026-05-24',
+      time: '08:30 – 11:30 (GMT+7)',
+      location: 'THPT FPT Đà Nẵng',
+      type: 'outreach',
+      description: 'Ngày hội trải nghiệm điều khiển robot FTC, giao lưu cùng học sinh và giới thiệu kho học liệu STEM F3DN.',
+      rsvpHandles: ['f3dn.25152'],
+      createdAt: now,
+    },
+  ];
 }
 
 function createSeedState(): DatabaseState {
@@ -602,6 +699,8 @@ backRight.setPower((rotY + rotX - rx) / denom);`,
     aiHistoryByActor: {},
     activityLog: [],
     siteConfig: createDefaultSiteConfig(),
+    groupRooms: createSeedGroupRooms(),
+    scrimmageEvents: createSeedScrimmageEvents(),
     attendance: createDefaultAttendanceState(),
     teamManagement: createDefaultTeamManagementState(),
   };
@@ -681,6 +780,11 @@ function normalizeState(raw: Partial<DatabaseState> | null | undefined): Databas
       raw.aiHistoryByActor && typeof raw.aiHistoryByActor === 'object' ? raw.aiHistoryByActor : {},
     activityLog: Array.isArray(raw.activityLog) ? raw.activityLog : [],
     siteConfig: normalizeSiteConfig(raw.siteConfig),
+    groupRooms: Array.isArray(raw.groupRooms) && raw.groupRooms.length > 0 ? raw.groupRooms : createSeedGroupRooms(),
+    scrimmageEvents:
+      Array.isArray(raw.scrimmageEvents) && raw.scrimmageEvents.length > 0
+        ? raw.scrimmageEvents
+        : createSeedScrimmageEvents(),
     emailOtps: Array.isArray(raw.emailOtps) ? raw.emailOtps.filter((o) => o && o.expiresAt > Date.now()) : [],
     attendance: normalizeAttendanceState(raw.attendance),
     teamManagement: normalizeTeamManagementState(raw.teamManagement),

@@ -851,6 +851,20 @@ export const apiClient = {
       method: 'PATCH',
       body: JSON.stringify(payload),
     }),
+  adminSyncMembersFromSheet: (sheetUrl?: string) =>
+    requestJson<{
+      ok: boolean;
+      sheetUrl: string;
+      membersAdded: number;
+      membersUpdated: number;
+      mentorsAdded: number;
+      mentorsUpdated: number;
+      totalMembers: number;
+      totalMentors: number;
+    }>('/api/attendance/admin/members/sync-sheet', {
+      method: 'POST',
+      body: JSON.stringify(sheetUrl ? { sheetUrl } : {}),
+    }),
   adminAddAttendanceMember: (payload: {
     email: string;
     displayName: string;

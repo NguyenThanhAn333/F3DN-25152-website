@@ -102,6 +102,33 @@ export const AdminAttendancePanel: React.FC<AdminAttendancePanelProps> = ({
   const [newMemberCode, setNewMemberCode] = useState('');
   const [newMemberDept, setNewMemberDept] = useState<AttendanceDepartment>('tech');
   const [addMemberBusy, setAddMemberBusy] = useState(false);
+  const [syncSheetMembersBusy, setSyncSheetMembersBusy] = useState(false);
+
+  const handleSyncMembersFromSheet = async () => {
+    setSyncSheetMembersBusy(true);
+    try {
+      const res = await apiClient.adminSyncMembersFromSheet();
+      await loadOverview();
+      onDataChanged?.();
+      onToast({
+        title: isVi
+          ? `Đã đồng bộ từ Form Google Sheet (+${res.membersAdded} TV, +${res.mentorsAdded} Mentor)`
+          : `Synced from Google Sheet (+${res.membersAdded} members, +${res.mentorsAdded} mentors)`,
+        message: isVi
+          ? `Tổng: ${res.totalMembers} thành viên chấm công · ${res.totalMentors} Mentor (cập nhật ${res.membersUpdated} TV, ${res.mentorsUpdated} Mentor).`
+          : `Total: ${res.totalMembers} members · ${res.totalMentors} mentors.`,
+        type: 'success',
+      });
+    } catch (err) {
+      onToast({
+        title: isVi ? 'Đồng bộ Form thành viên thất bại' : 'Failed to sync members from Sheet',
+        message: err instanceof ApiError ? err.message : undefined,
+        type: 'error',
+      });
+    } finally {
+      setSyncSheetMembersBusy(false);
+    }
+  };
 
   const [editingMember, setEditingMember] = useState<OfficialFtcRosterStatusRow | null>(null);
   const [editMName, setEditMName] = useState('');
@@ -939,9 +966,26 @@ export const AdminAttendancePanel: React.FC<AdminAttendancePanelProps> = ({
                   {isVi ? '➕ Thêm thành viên mới vào danh sách chấm công' : '➕ Add Member to Attendance Roster'}
                 </h3>
               </div>
-              <span className="text-[11px] font-mono" style={{ color: 'var(--fg-faint)' }}>
-                {officialStats.enabled}/{officialStats.total} {isVi ? 'đang bật' : 'enabled'}
-              </span>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  disabled={syncSheetMembersBusy}
+                  onClick={handleSyncMembersFromSheet}
+                  className="px-3.5 py-1.5 rounded-full text-xs font-bold border cursor-pointer transition hover:brightness-110 disabled:opacity-50"
+                  style={{ background: 'rgba(125,211,176,0.16)', borderColor: 'var(--green)', color: 'var(--green)' }}
+                >
+                  {syncSheetMembersBusy
+                    ? isVi
+                      ? 'Đang đồng bộ...'
+                      : 'Syncing...'
+                    : isVi
+                      ? '↻ Đồng bộ từ Form Google Sheet (TV + Mentor)'
+                      : '↻ Sync from Google Sheet Form'}
+                </button>
+                <span className="text-[11px] font-mono" style={{ color: 'var(--fg-faint)' }}>
+                  {officialStats.enabled}/{officialStats.total} {isVi ? 'đang bật' : 'enabled'}
+                </span>
+              </div>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5">

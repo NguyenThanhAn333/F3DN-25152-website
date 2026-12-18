@@ -35,6 +35,16 @@ const FETCH_TIMEOUT_MS = 12_000;
 const DEFAULT_SPREADSHEET_ID = '1Fla3kmnN6Q5BVxns6B1K5XwOTaYV-oqIEXx9AonEPB8';
 export const FEEDBACK_WEB_FORM_URL =
   'https://docs.google.com/forms/d/1ZIQxk-XdUgD0RLunAlmb5Kc6YPWnbGu_UFJ1hgSHu_E/viewform';
+export const DEFAULT_FEEDBACK_RESPONSES_SHEET_URL =
+  'https://docs.google.com/spreadsheets/d/1hkNXSuSOhLi7_nAWNSVwKsQTrhr2HHb_Wy2jc7lap4Y/edit';
+export const DEFAULT_MEMBERS_FORM_SHEET_URL =
+  'https://docs.google.com/spreadsheets/d/1eXDKx-AQyjMRDOZzUKbB3rnB-I5zthc5mXnaG20KIlQ/edit';
+
+export function isFeedbackWebItem(title: string, code?: string): boolean {
+  const normCode = (code || '').trim().toUpperCase();
+  const normTitle = normalizeViText(title);
+  return normCode === 'FTC-001' || normTitle.includes('feedback web');
+}
 
 export function resolveAutoDocUrl(
   existingDocUrl: string | undefined,
@@ -42,9 +52,7 @@ export function resolveAutoDocUrl(
   code?: string
 ): string | undefined {
   if (existingDocUrl && existingDocUrl.trim()) return existingDocUrl.trim();
-  const normCode = (code || '').trim().toUpperCase();
-  const normTitle = normalizeViText(title);
-  if (normCode === 'FTC-001' || normTitle.includes('feedback web')) {
+  if (isFeedbackWebItem(title, code)) {
     return FEEDBACK_WEB_FORM_URL;
   }
   return undefined;
@@ -715,4 +723,202 @@ export async function fetchAttendanceDeadlines(
   });
 
   return result;
+}
+
+// ---------------------------------------------------------------------------
+// Feedback Web Responses Sheet Sync (auto-skip reminders for submitted members)
+// ---------------------------------------------------------------------------
+export interface FeedbackWebSubmission {
+  name: string;
+  normalizedName: string;
+  submittedAt: string;
+  docUrl?: string;
+}
+
+interface FeedbackCacheEntry {
+  expiresAt: number;
+  submissions: FeedbackWebSubmission[];
+}
+
+const feedbackSubmissionsCache = new Map<string, FeedbackCacheEntry>();
+
+export async function fetchFeedbackWebSubmitters(
+  rawUrl?: string,
+  options?: { force?: boolean }
+): Promise<FeedbackWebSubmission[]> {
+  const parsed = parseGoogleSheetUrl(rawUrl || DEFAULT_FEEDBACK_RESPONSES_SHEET_URL);
+  if (!parsed.valid) return [];
+  const cacheKey = parsed.spreadsheetId;
+  const cached = feedbackSubmissionsCache.get(cacheKey);
+  if (!options?.force && cached && cached.expiresAt > Date.now()) {
+    return cached.submissions;
+  }
+
+  try {
+    const csvUrl = `https://docs.google.com/spreadsheets/d/${parsed.spreadsheetId}/export?format=csv`;
+    const fetched = await fetchTextWithTimeout(csvUrl);
+    const isHtml = fetched.contentType.toLowerCase().includes('text/html') || fetched.text.trimStart().startsWith('<!');
+    if (fetched.status !== 200 || isHtml) {
+      return cached?.submissions || [];
+    }
+    const matrix = parseCsvMatrix(fetched.text);
+    if (matrix.length < 2) return [];
+
+    const header = matrix[0].map((h) => normalizeViText(h));
+    const nameCol = header.findIndex((h) => h.includes('ho va ten') || h.includes('ten') || h.includes('name'));
+    const linkCol = header.findIndex((h) => h.includes('link') || h.includes('doc') || h.includes('url'));
+    const idxName = nameCol >= 0 ? nameCol : 1;
+    const idxLink = linkCol >= 0 ? linkCol : 2;
+
+    const byNorm = new Map<string, FeedbackWebSubmission>();
+    for (let i = 1; i < matrix.length; i += 1) {
+      const row = matrix[i];
+      const name = (row[idxName] || '').trim();
+      const normalizedName = normalizeViText(name);
+      if (!normalizedName) continue;
+      const rawLink = (row[idxLink] || '').trim();
+      const docUrl = /^https?:\/\/\S+$/i.test(rawLink) ? rawLink : undefined;
+      byNorm.set(normalizedName, {
+        name,
+        normalizedName,
+        submittedAt: (row[0] || '').trim(),
+        docUrl,
+      });
+    }
+    const submissions = Array.from(byNorm.values());
+    feedbackSubmissionsCache.set(cacheKey, {
+      expiresAt: Date.now() + CACHE_TTL_MS,
+      submissions,
+    });
+    return submissions;
+  } catch {
+    return cached?.submissions || [];
+  }
+}
+
+export function hasMemberSubmittedFeedback(
+  memberDisplayName: string,
+  submissions: FeedbackWebSubmission[]
+): boolean {
+  const normMember = normalizeViText(memberDisplayName);
+  if (!normMember || submissions.length === 0) return false;
+  return submissions.some((s) => s.normalizedName === normMember);
+}
+
+// ---------------------------------------------------------------------------
+// Members & Mentors Form Responses Sheet Sync (strictly non-PII columns only)
+// ---------------------------------------------------------------------------
+export interface SyncedFormMemberRow {
+  displayName: string;
+  className: string;
+  email: string;
+  studentCode: string;
+  department: AttendanceDepartment;
+}
+
+export interface SyncedFormMentorRow {
+  displayName: string;
+  email: string;
+  specialty?: string;
+}
+
+export async function fetchMembersFromFormSheet(rawUrl?: string): Promise<{
+  ok: boolean;
+  sheetUrl: string;
+  members: SyncedFormMemberRow[];
+  mentors: SyncedFormMentorRow[];
+  error?: string;
+}> {
+  const parsed = parseGoogleSheetUrl(rawUrl || DEFAULT_MEMBERS_FORM_SHEET_URL);
+  if (!parsed.valid) {
+    return { ok: false, sheetUrl: rawUrl || DEFAULT_MEMBERS_FORM_SHEET_URL, members: [], mentors: [], error: 'Link Google Sheet không hợp lệ.' };
+  }
+
+  const csvUrl = `https://docs.google.com/spreadsheets/d/${parsed.spreadsheetId}/export?format=csv`;
+  let fetched: { status: number; contentType: string; text: string };
+  try {
+    fetched = await fetchTextWithTimeout(csvUrl);
+  } catch (err) {
+    return {
+      ok: false,
+      sheetUrl: parsed.canonicalUrl,
+      members: [],
+      mentors: [],
+      error: `Không thể đọc Google Sheet (${err instanceof Error ? err.message : 'lỗi mạng'}).`,
+    };
+  }
+  const isPrivate =
+    fetched.status === 401 ||
+    fetched.status === 403 ||
+    fetched.contentType.toLowerCase().includes('text/html') ||
+    fetched.text.trimStart().startsWith('<!');
+  if (fetched.status !== 200 || isPrivate) {
+    return {
+      ok: false,
+      sheetUrl: parsed.canonicalUrl,
+      members: [],
+      mentors: [],
+      error: isPrivate
+        ? 'Google Sheet đang ở chế độ riêng tư. Hãy bật "Bất kỳ ai có đường liên kết → Người xem".'
+        : `Không thể đọc Google Sheet (HTTP ${fetched.status}).`,
+    };
+  }
+
+  const matrix = parseCsvMatrix(fetched.text);
+  if (matrix.length < 2) {
+    return { ok: false, sheetUrl: parsed.canonicalUrl, members: [], mentors: [], error: 'Sheet chưa có dữ liệu thành viên.' };
+  }
+
+  // Strictly read ONLY non-PII operational columns (ignore DOB, phone, CCCD, Facebook, fund)
+  const header = matrix[0].map((h) => normalizeViText(h));
+  const idxName = header.findIndex((h) => h.includes('ho va ten') || h === 'ten');
+  const idxClass = header.findIndex((h) => h === 'lop' || h.includes('lop'));
+  const idxEmail = header.findIndex((h) => h.includes('email') || h.includes('mail'));
+  const idxCode = header.findIndex((h) => h.includes('ma so') || h.includes('ma hs') || h.includes('student'));
+  const idxRole = header.findIndex((h) => h.includes('vai tro') || h.includes('ban') || h.includes('role'));
+
+  if (idxName < 0 || idxEmail < 0 || idxRole < 0) {
+    return {
+      ok: false,
+      sheetUrl: parsed.canonicalUrl,
+      members: [],
+      mentors: [],
+      error: 'Không tìm thấy đủ cột "Họ và tên", "Email", "Vai trò" trong Form Sheet.',
+    };
+  }
+
+  const emailRe = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+  const membersByEmail = new Map<string, SyncedFormMemberRow>();
+  const mentorsByEmail = new Map<string, SyncedFormMentorRow>();
+
+  for (let i = 1; i < matrix.length; i += 1) {
+    const row = matrix[i];
+    const displayName = (row[idxName] || '').trim().replace(/\s+/g, ' ');
+    const email = (row[idxEmail] || '').trim().toLowerCase();
+    const className = idxClass >= 0 ? (row[idxClass] || '').trim().toUpperCase().slice(0, 24) : '';
+    const rawCode = idxCode >= 0 ? (row[idxCode] || '').trim().toUpperCase() : '';
+    const studentCode = /^[A-Z0-9_-]{3,20}$/.test(rawCode) ? rawCode : '';
+    const roleRaw = normalizeViText(row[idxRole] || '');
+
+    if (displayName.length < 2 || !emailRe.test(email)) continue;
+
+    if (roleRaw.includes('mentor')) {
+      mentorsByEmail.set(email, {
+        displayName,
+        email,
+        specialty: className || 'Mentor F3DN',
+      });
+    } else if (roleRaw.includes('non-tech') || roleRaw.includes('non tech') || roleRaw.includes('nontech')) {
+      membersByEmail.set(email, { displayName, className, email, studentCode, department: 'non-tech' });
+    } else if (roleRaw.includes('tech')) {
+      membersByEmail.set(email, { displayName, className, email, studentCode, department: 'tech' });
+    }
+  }
+
+  return {
+    ok: true,
+    sheetUrl: parsed.canonicalUrl,
+    members: Array.from(membersByEmail.values()),
+    mentors: Array.from(mentorsByEmail.values()),
+  };
 }

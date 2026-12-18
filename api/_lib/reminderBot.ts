@@ -3,7 +3,11 @@ import dns from 'node:dns/promises';
 import net from 'node:net';
 import {
   FEEDBACK_WEB_FORM_URL,
+  type FeedbackWebSubmission,
   fetchAttendanceDeadlines,
+  fetchFeedbackWebSubmitters,
+  hasMemberSubmittedFeedback,
+  isFeedbackWebItem,
   normalizeViText,
   resolveAutoDocUrl,
 } from './deadlines.js';
@@ -946,15 +950,20 @@ export async function buildMemberReminderDigests(
     itemCount: 0,
   };
   let sheetItems: Awaited<ReturnType<typeof fetchAttendanceDeadlines>>['items'] = [];
+  let feedbackSubmitters: FeedbackWebSubmission[] = [];
 
   if (cfg.includeSheetDeadlines) {
     try {
-      const snap = await fetchAttendanceDeadlines(
-        db.attendance?.config?.deadlineSheetUrl,
-        allowedMembers,
-        { force: opts?.forceSheetSync }
-      );
+      const [snap, submitters] = await Promise.all([
+        fetchAttendanceDeadlines(
+          db.attendance?.config?.deadlineSheetUrl,
+          allowedMembers,
+          { force: opts?.forceSheetSync }
+        ),
+        fetchFeedbackWebSubmitters(undefined, { force: opts?.forceSheetSync }),
+      ]);
       sheetItems = snap.items.filter((i) => i.status !== 'completed' && Boolean(i.dueDate));
+      feedbackSubmitters = submitters;
       sheetSync = {
         enabled: true,
         ok: snap.ok,
@@ -1008,6 +1017,10 @@ export async function buildMemberReminderDigests(
     // Source 2: Google Sheet Deadlines
     for (const dl of sheetItems) {
       if (!matchesSheetAssignee(dl.assignee, member)) continue;
+      // Auto-skip Feedback web (FTC-001) if member already submitted the Feedback Google Form
+      if (isFeedbackWebItem(dl.title, dl.code) && hasMemberSubmittedFeedback(member.displayName, feedbackSubmitters)) {
+        continue;
+      }
       const daysLeft = diffDaysIso(dl.dueDate, dateKey);
       if (daysLeft === null || daysLeft > cfg.daysBefore) continue;
 

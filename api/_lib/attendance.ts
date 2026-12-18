@@ -25,6 +25,7 @@ import {
 import {
   createDefaultAllowedMembers,
   createDefaultAttendanceState,
+  createDefaultTeamManagementState,
   DEFAULT_DEADLINE_SHEET_URL,
   hashAttendancePin,
   mutateDb,
@@ -33,6 +34,7 @@ import {
 import {
   clearDeadlinesCache,
   fetchAttendanceDeadlines,
+  fetchMembersFromFormSheet,
   parseGoogleSheetUrl,
 } from './deadlines.js';
 import type {
@@ -2097,6 +2099,124 @@ export async function handleAttendanceRoutes(
           sheetsExportUrl: att.config.sheetsExportUrl || '',
         },
       });
+      return true;
+    }
+
+    // 8a-1b. POST /api/attendance/admin/members/sync-sheet
+    // Sync non-PII operational fields (Name, Class, Email, Student Code, Role) from Members Form Sheet
+    // into attendance.allowedMembers (Tech/Non-Tech) AND teamManagement.mentors (Mentor)
+    if (path === '/api/attendance/admin/members/sync-sheet' && method === 'POST') {
+      const body = (await parseJsonOrReply(req, res)) || {};
+      const sheetUrl = typeof body.sheetUrl === 'string' && body.sheetUrl.trim() ? body.sheetUrl.trim() : undefined;
+      const fetched = await fetchMembersFromFormSheet(sheetUrl);
+      if (!fetched.ok) {
+        sendJson(res, 400, { error: fetched.error || 'Không thể đồng bộ Form thành viên.' });
+        return true;
+      }
+
+      const summary = await mutateDb((db) => {
+        const att = getAttendanceState(db);
+        const list = getAllowedMembersList(att);
+        const now = new Date().toISOString();
+        let membersAdded = 0;
+        let membersUpdated = 0;
+
+        for (const row of fetched.members) {
+          const existing = list.find((m) => m.email.trim().toLowerCase() === row.email);
+          if (existing) {
+            let changed = false;
+            if (existing.displayName !== row.displayName) {
+              existing.displayName = row.displayName;
+              changed = true;
+            }
+            if (row.className && existing.className !== row.className) {
+              existing.className = row.className;
+              changed = true;
+            }
+            if (row.studentCode && existing.studentCode !== row.studentCode) {
+              existing.studentCode = row.studentCode;
+              changed = true;
+            }
+            if (existing.department !== row.department) {
+              existing.department = row.department;
+              changed = true;
+            }
+            if (changed) {
+              existing.updatedAt = now;
+              membersUpdated += 1;
+            }
+          } else {
+            list.push({
+              id: `attm_${crypto.randomBytes(6).toString('hex')}`,
+              email: row.email,
+              displayName: row.displayName,
+              className: row.className,
+              studentCode: row.studentCode,
+              department: row.department,
+              enabled: true,
+              addedBy: adminUser.displayName,
+              createdAt: now,
+              updatedAt: now,
+            });
+            membersAdded += 1;
+          }
+        }
+        att.allowedMembers = list;
+
+        if (!db.teamManagement) {
+          db.teamManagement = createDefaultTeamManagementState();
+        }
+        const mentors = db.teamManagement.mentors;
+        let mentorsAdded = 0;
+        let mentorsUpdated = 0;
+        for (const mRow of fetched.mentors) {
+          const existingM = mentors.find((m) => m.email.trim().toLowerCase() === mRow.email);
+          if (existingM) {
+            let changed = false;
+            if (existingM.displayName !== mRow.displayName) {
+              existingM.displayName = mRow.displayName;
+              changed = true;
+            }
+            if (mRow.specialty && existingM.specialty !== mRow.specialty) {
+              existingM.specialty = mRow.specialty;
+              changed = true;
+            }
+            if (changed) {
+              existingM.updatedAt = now;
+              mentorsUpdated += 1;
+            }
+          } else {
+            mentors.push({
+              id: `mentor_${crypto.randomBytes(6).toString('hex')}`,
+              email: mRow.email,
+              displayName: mRow.displayName,
+              specialty: mRow.specialty,
+              enabled: true,
+              addedBy: adminUser.displayName,
+              createdAt: now,
+              updatedAt: now,
+            });
+            mentorsAdded += 1;
+          }
+        }
+
+        helpers.pushActivity(
+          db,
+          adminUser.id,
+          'attendance',
+          `Đồng bộ Form thành viên: +${membersAdded} TV, cập nhật ${membersUpdated} TV, +${mentorsAdded} Mentor`
+        );
+        return {
+          membersAdded,
+          membersUpdated,
+          mentorsAdded,
+          mentorsUpdated,
+          totalMembers: list.length,
+          totalMentors: mentors.length,
+        };
+      });
+
+      sendJson(res, 200, { ok: true, sheetUrl: fetched.sheetUrl, ...summary });
       return true;
     }
 

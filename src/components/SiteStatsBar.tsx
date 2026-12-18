@@ -226,7 +226,7 @@ export const SiteStatsBar: React.FC = () => {
           </span>
         </div>
         <span className="font-mono text-[11px]" style={{ color: 'var(--fg-faint)' }}>
-          f3dn-25152-website.vercel.app
+          25152.vn
         </span>
       </div>
 

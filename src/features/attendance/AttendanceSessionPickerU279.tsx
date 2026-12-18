@@ -42,90 +42,68 @@ const WEEKDAYS_VI = ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'];
 const WEEKDAYS_EN = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const MONTHS_SHORT_EN = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
-const FREE_SHIFT_KEY = '__free__';
+const CUSTOM_SHIFT_KEY = '__custom__';
 
 const PRESET_WORK_SLOTS: PresetWorkSlot[] = [
   {
     id: 'slot-morning',
     startTime: '07:30',
-    endTime: '11:30',
+    endTime: '11:45',
     labelVi: 'Ca Sáng',
     labelEn: 'Morning Shift',
-    tagVi: '4h',
-    tagEn: '4h',
+    tagVi: '4h15',
+    tagEn: '4h15',
     tier: 'shift',
   },
   {
     id: 'slot-midday',
-    startTime: '11:30',
-    endTime: '13:30',
+    startTime: '11:45',
+    endTime: '13:35',
     labelVi: 'Ca Trưa',
     labelEn: 'Midday Shift',
-    tagVi: '2h',
-    tagEn: '2h',
+    tagVi: '1h50',
+    tagEn: '1h50',
     tier: 'shift',
   },
   {
-    id: 'slot-afternoon',
-    startTime: '13:30',
+    id: 'slot-afternoon-1',
+    startTime: '13:35',
+    endTime: '16:05',
+    labelVi: 'Ca Chiều 1',
+    labelEn: 'Afternoon Shift 1',
+    tagVi: '2h30',
+    tagEn: '2h30',
+    tier: 'shift',
+  },
+  {
+    id: 'slot-afternoon-2',
+    startTime: '16:15',
     endTime: '17:30',
-    labelVi: 'Ca Chiều',
-    labelEn: 'Afternoon Shift',
-    tagVi: '4h',
-    tagEn: '4h',
+    labelVi: 'Ca Chiều 2',
+    labelEn: 'Afternoon Shift 2',
+    tagVi: '1h15',
+    tagEn: '1h15',
     tier: 'shift',
   },
   {
     id: 'slot-evening',
-    startTime: '17:30',
+    startTime: '19:00',
     endTime: '21:30',
     labelVi: 'Ca Tối',
     labelEn: 'Evening Shift',
-    tagVi: '4h',
-    tagEn: '4h',
+    tagVi: '2h30',
+    tagEn: '2h30',
     tier: 'shift',
   },
-  {
-    id: 'slot-quick-08',
-    startTime: '08:00',
-    endTime: '10:00',
-    labelVi: 'Khung sáng linh hoạt',
-    labelEn: 'Morning Block',
-    tagVi: '2h',
-    tagEn: '2h',
-    tier: 'quick',
-  },
-  {
-    id: 'slot-quick-14',
-    startTime: '14:00',
-    endTime: '16:00',
-    labelVi: 'Khung chiều linh hoạt',
-    labelEn: 'Afternoon Block',
-    tagVi: '2h',
-    tagEn: '2h',
-    tier: 'quick',
-  },
-  {
-    id: 'slot-quick-16',
-    startTime: '16:00',
-    endTime: '18:00',
-    labelVi: 'Khung cuối chiều',
-    labelEn: 'Late Afternoon',
-    tagVi: '2h',
-    tagEn: '2h',
-    tier: 'quick',
-  },
-  {
-    id: 'slot-quick-19',
-    startTime: '19:00',
-    endTime: '21:00',
-    labelVi: 'Khung tối linh hoạt',
-    labelEn: 'Evening Block',
-    tagVi: '2h',
-    tagEn: '2h',
-    tier: 'quick',
-  },
 ];
+
+function formatDurationMinutes(mins: number): string {
+  const h = Math.floor(mins / 60);
+  const m = mins % 60;
+  if (h === 0) return `${m}m`;
+  if (m === 0) return `${h}h`;
+  return `${h}h${String(m).padStart(2, '0')}`;
+}
 
 function startOfLocalDay(d: Date): Date {
   return new Date(d.getFullYear(), d.getMonth(), d.getDate());
@@ -415,15 +393,74 @@ export const AttendanceSessionPickerU279: React.FC<AttendanceSessionPickerU279Pr
     setConfirmAnimKey((k) => k + 1);
   };
 
-  const handleConfirmFreeShift = () => {
-    const label = isVi ? 'Ca tự do (linh hoạt)' : 'Flexible / Free Shift';
+  // Custom schedule ("Tự tạo lịch") inputs
+  const [customStart, setCustomStart] = useState('14:00');
+  const [customEnd, setCustomEnd] = useState('16:00');
+  const [customTitle, setCustomTitle] = useState('');
+  const [confirmedCustom, setConfirmedCustom] = useState<{
+    startTime: string;
+    endTime: string;
+    title: string;
+    durationTag: string;
+  } | null>(null);
+
+  const customValidation = useMemo(() => {
+    const s = parseHHmmToMinutes(customStart);
+    const e = parseHHmmToMinutes(customEnd);
+    if (s === null || e === null) {
+      return {
+        valid: false,
+        durationMinutes: 0,
+        error: isVi ? 'Vui lòng chọn đủ giờ bắt đầu và giờ kết thúc.' : 'Please pick both start and end times.',
+      };
+    }
+    if (e <= s) {
+      return {
+        valid: false,
+        durationMinutes: 0,
+        error: isVi ? 'Giờ kết thúc phải sau giờ bắt đầu.' : 'End time must be after start time.',
+      };
+    }
+    const dur = e - s;
+    if (dur < 5) {
+      return {
+        valid: false,
+        durationMinutes: dur,
+        error: isVi ? 'Thời lượng tối thiểu 5 phút.' : 'Minimum duration is 5 minutes.',
+      };
+    }
+    if (isSlotFutureForMakeup(customEnd)) {
+      return {
+        valid: false,
+        durationMinutes: dur,
+        error: isVi
+          ? 'Chế độ chấm bù không cho chọn giờ kết thúc ở tương lai.'
+          : 'Makeup mode cannot use a future end time.',
+      };
+    }
+    return { valid: true, durationMinutes: dur, error: '' };
+  }, [customStart, customEnd, isVi, mode, activeDayIso, todayKey, nowMinutes]);
+
+  const handleConfirmCustomShift = () => {
+    if (!customValidation.valid) return;
+    const cleanTitle = customTitle.trim() || (isVi ? 'Lịch tự tạo' : 'Custom Schedule');
+    const durationTag = formatDurationMinutes(customValidation.durationMinutes);
+    const label = `${customStart} – ${customEnd} · ${cleanTitle}`;
     lastCommittedRef.current = '';
     onChange('');
     onSelectTimeSlot?.({
       sessionId: '',
       label,
+      startTime: customStart,
+      endTime: customEnd,
     });
-    setConfirmedKey(FREE_SHIFT_KEY);
+    setConfirmedCustom({
+      startTime: customStart,
+      endTime: customEnd,
+      title: cleanTitle,
+      durationTag,
+    });
+    setConfirmedKey(CUSTOM_SHIFT_KEY);
     setExpandedKey(null);
     setConfirmed(true);
     setConfirmAnimKey((k) => k + 1);
@@ -438,7 +475,15 @@ export const AttendanceSessionPickerU279: React.FC<AttendanceSessionPickerU279Pr
   const confirmedDisplay = useMemo(() => {
     const dayPrefix = formatWeekdayDate(activeDayIso, isVi);
 
-    if (confirmedKey && confirmedKey !== FREE_SHIFT_KEY) {
+    if (confirmedKey === CUSTOM_SHIFT_KEY && confirmedCustom) {
+      return {
+        summary: `${dayPrefix} · ${confirmedCustom.startTime} – ${confirmedCustom.endTime} (${confirmedCustom.title})`,
+        kind: 'preset' as const,
+        durationTag: confirmedCustom.durationTag,
+      };
+    }
+
+    if (confirmedKey && confirmedKey !== CUSTOM_SHIFT_KEY) {
       const preset = PRESET_WORK_SLOTS.find((s) => s.id === confirmedKey);
       if (preset) {
         const title = isVi ? preset.labelVi : preset.labelEn;
@@ -460,10 +505,10 @@ export const AttendanceSessionPickerU279: React.FC<AttendanceSessionPickerU279Pr
     }
 
     return {
-      summary: `${dayPrefix} · ${isVi ? 'Ca tự do (linh hoạt)' : 'Flexible / Free Shift'}`,
+      summary: `${dayPrefix} · ${isVi ? 'Lịch tự tạo' : 'Custom Schedule'}`,
       kind: 'free' as const,
     };
-  }, [activeDayIso, confirmedKey, activeDaySessions, selectedSession, isVi]);
+  }, [activeDayIso, confirmedKey, confirmedCustom, activeDaySessions, selectedSession, isVi]);
 
   const standardCount = activeDaySessions.length;
 
@@ -749,44 +794,95 @@ export const AttendanceSessionPickerU279: React.FC<AttendanceSessionPickerU279Pr
               );
             })}
 
-            {/* Always-available Free Shift row */}
+            {/* Custom Schedule ("Tự tạo lịch") row + inline time builder */}
             {(() => {
-              const isExpanded = expandedKey === FREE_SHIFT_KEY;
-              const isCurrent = confirmedKey === FREE_SHIFT_KEY && !value;
+              const isExpanded = expandedKey === CUSTOM_SHIFT_KEY;
+              const isCurrent = confirmedKey === CUSTOM_SHIFT_KEY && !value;
               return (
-                <div className={`u279-rw${isExpanded ? ' is-on' : ''}`}>
-                  <button
-                    type="button"
-                    className={`u279-tm${isCurrent ? ' is-current' : ''}`}
-                    aria-expanded={isExpanded}
-                    onClick={() => handleToggleRow(FREE_SHIFT_KEY)}
-                  >
-                    <span className="u279-tm-main">
-                      <span className="u279-tm-top">
-                        <span className="u279-tm-time is-free">
-                          {isVi ? 'Linh hoạt' : 'Flexible'}
+                <div className="u279-custom-wrap">
+                  <div className="u279-rw">
+                    <button
+                      type="button"
+                      className={`u279-tm${isCurrent ? ' is-current' : ''}`}
+                      aria-expanded={isExpanded}
+                      onClick={() => handleToggleRow(CUSTOM_SHIFT_KEY)}
+                    >
+                      <span className="u279-tm-main">
+                        <span className="u279-tm-top">
+                          <span className="u279-tm-time is-free">
+                            {isCurrent && confirmedCustom
+                              ? `${confirmedCustom.startTime} – ${confirmedCustom.endTime}`
+                              : isVi
+                                ? '+ Tự chọn khung giờ'
+                                : '+ Pick custom hours'}
+                          </span>
+                        </span>
+                        <span className="u279-tm-name">
+                          {isVi ? 'Tự tạo lịch' : 'Custom Schedule'}
                         </span>
                       </span>
-                      <span className="u279-tm-name">
-                        {isVi ? 'Ca tự do (linh hoạt)' : 'Flexible / Free Shift'}
+                      <span className="u279-tm-badges">
+                        {isCurrent && (
+                          <span className="u279-cur-tag">{isVi ? 'Đang chọn' : 'Selected'}</span>
+                        )}
+                        <span className="u279-scope is-free">
+                          {isExpanded ? (isVi ? 'Đóng' : 'Close') : isVi ? 'Tự tạo' : 'Custom'}
+                        </span>
                       </span>
-                    </span>
-                    <span className="u279-tm-badges">
-                      {isCurrent && (
-                        <span className="u279-cur-tag">{isVi ? 'Đang chọn' : 'Selected'}</span>
+                    </button>
+                  </div>
+
+                  {isExpanded && (
+                    <div className="u279-custom-panel">
+                      <div className="u279-custom-grid">
+                        <label className="u279-custom-field">
+                          <span>{isVi ? 'Giờ bắt đầu' : 'Start time'}</span>
+                          <input
+                            type="time"
+                            value={customStart}
+                            onChange={(e) => setCustomStart(e.target.value)}
+                          />
+                        </label>
+                        <label className="u279-custom-field">
+                          <span>{isVi ? 'Giờ kết thúc' : 'End time'}</span>
+                          <input
+                            type="time"
+                            value={customEnd}
+                            onChange={(e) => setCustomEnd(e.target.value)}
+                          />
+                        </label>
+                      </div>
+
+                      <label className="u279-custom-field">
+                        <span>{isVi ? 'Tên lịch / Ghi chú ca (tùy chọn)' : 'Shift label (optional)'}</span>
+                        <input
+                          type="text"
+                          value={customTitle}
+                          onChange={(e) => setCustomTitle(e.target.value)}
+                          maxLength={60}
+                          placeholder={isVi ? 'VD: Lắp ráp Robot, Chỉnh CAD...' : 'e.g. Robot Assembly, CAD Review...'}
+                        />
+                      </label>
+
+                      {!customValidation.valid ? (
+                        <div className="u279-custom-err">{customValidation.error}</div>
+                      ) : (
+                        <div className="u279-custom-foot">
+                          <span className="u279-custom-dur">
+                            {isVi ? 'Thời lượng:' : 'Duration:'}{' '}
+                            <strong>{formatDurationMinutes(customValidation.durationMinutes)}</strong>
+                          </span>
+                          <button
+                            type="button"
+                            className="u279-custom-confirm"
+                            onClick={handleConfirmCustomShift}
+                          >
+                            {isVi ? 'Xác nhận lịch này' : 'Confirm custom shift'}
+                          </button>
+                        </div>
                       )}
-                      <span className="u279-scope is-free">{isVi ? 'Tự do' : 'Anytime'}</span>
-                    </span>
-                  </button>
-                  <button
-                    type="button"
-                    className="u279-ok"
-                    tabIndex={isExpanded ? 0 : -1}
-                    aria-hidden={!isExpanded}
-                    onClick={handleConfirmFreeShift}
-                  >
-                    {isVi ? 'Xác nhận' : 'Confirm'}
-                  </button>
+                    </div>
+                  )}
                 </div>
               );
             })()}

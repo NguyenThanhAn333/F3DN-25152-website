@@ -949,7 +949,12 @@ export async function handleTeamRoutes(
     }
     const weekStart = getMondayOfWeek(rawWeekStart);
     const action = sanitizeString(body.action, 32);
-    if (action !== 'copy-prev-week' && action !== 'quick-open' && action !== 'clear-week') {
+    if (
+      action !== 'copy-prev-week' &&
+      action !== 'quick-open' &&
+      action !== 'clear-week' &&
+      action !== 'set-slots'
+    ) {
       sendJson(res, 400, { error: 'Hành động không hợp lệ.' });
       return true;
     }
@@ -1028,6 +1033,48 @@ export async function handleTeamRoutes(
               updatedBy: identity.displayName,
               updatedAt: now,
             };
+            updatedCount += 1;
+          }
+        }
+      } else if (action === 'set-slots') {
+        const rawIds = Array.isArray(body.slotIds) ? body.slotIds : [];
+        const targetEnabled = typeof body.enabled === 'boolean' ? body.enabled : true;
+        const departmentScope = sanitizeDepartmentScope(body.departmentScope);
+        const weekDaySet = new Set(targetDays);
+        const seenIds = new Set<string>();
+
+        for (const rawId of rawIds) {
+          if (typeof rawId !== 'string') continue;
+          const slotId = rawId.trim();
+          if (!slotId || seenIds.has(slotId)) continue;
+          const parsed = parseSlotId(slotId);
+          if (!parsed || !weekDaySet.has(parsed.date)) continue;
+          seenIds.add(slotId);
+
+          const existing = team.scheduleSlots[slotId];
+          if (targetEnabled) {
+            const def = getSlotDefaultTimes(team, parsed.slotKey);
+            team.scheduleSlots[slotId] = {
+              id: slotId,
+              weekStart,
+              date: parsed.date,
+              slotKey: parsed.slotKey,
+              enabled: true,
+              startTime: existing?.startTime || def.startTime,
+              endTime: existing?.endTime || def.endTime,
+              title: existing?.title,
+              note: existing?.note,
+              departmentScope: existing?.departmentScope || departmentScope,
+              signups: existing?.signups || [],
+              attendance: existing?.attendance || {},
+              updatedBy: identity.displayName,
+              updatedAt: now,
+            };
+            updatedCount += 1;
+          } else if (existing && existing.enabled) {
+            existing.enabled = false;
+            existing.updatedBy = identity.displayName;
+            existing.updatedAt = now;
             updatedCount += 1;
           }
         }

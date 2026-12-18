@@ -122,6 +122,53 @@ export const WeeklySchedulePanel: React.FC<WeeklySchedulePanelProps> = ({
   const [busySlotId, setBusySlotId] = useState<string | null>(null);
   const [bulkBusy, setBulkBusy] = useState(false);
 
+  // Multi-select bulk open/close state (Manager/Admin)
+  const [selectMode, setSelectMode] = useState(false);
+  const [selectedSlotIds, setSelectedSlotIds] = useState<string[]>([]);
+
+  const selectedSet = useMemo(() => new Set(selectedSlotIds), [selectedSlotIds]);
+
+  const toggleSelectIds = (ids: string[]) => {
+    setSelectedSlotIds((prev) => {
+      const next = new Set(prev);
+      const allSelected = ids.length > 0 && ids.every((id) => next.has(id));
+      for (const id of ids) {
+        if (allSelected) next.delete(id);
+        else next.add(id);
+      }
+      return Array.from(next);
+    });
+  };
+
+  const handleBulkSetSlots = async (slotIds: string[], enabled: boolean, labelVi: string, labelEn: string) => {
+    if (slotIds.length === 0) return;
+    setBulkBusy(true);
+    try {
+      const res = await apiClient.bulkUpdateTeamWeekSchedule({
+        weekStart,
+        action: 'set-slots',
+        slotIds,
+        enabled,
+      });
+      onWeekBulkUpdated(res.slots, res.weeklyStats);
+      setSelectedSlotIds([]);
+      onToast({
+        title: isVi
+          ? `${enabled ? 'Đã mở' : 'Đã đóng'} ${res.updatedCount} lịch (${labelVi})`
+          : `${enabled ? 'Opened' : 'Closed'} ${res.updatedCount} shifts (${labelEn})`,
+        type: 'success',
+      });
+    } catch (err) {
+      onToast({
+        title: isVi ? 'Cập nhật lịch thất bại' : 'Failed to update shifts',
+        message: err instanceof ApiError ? err.message : undefined,
+        type: 'error',
+      });
+    } finally {
+      setBulkBusy(false);
+    }
+  };
+
   // Template Manager modal state (Manager/Admin)
   const [tplModalOpen, setTplModalOpen] = useState(false);
   const [tplDraft, setTplDraft] = useState<TeamSlotTemplate[]>([]);
@@ -508,6 +555,28 @@ export const WeeklySchedulePanel: React.FC<WeeklySchedulePanelProps> = ({
             <button
               type="button"
               disabled={bulkBusy}
+              onClick={() => {
+                setSelectMode((v) => !v);
+                setSelectedSlotIds([]);
+              }}
+              className="px-3.5 py-2 rounded-xl text-xs font-semibold border cursor-pointer transition hover:brightness-110 disabled:opacity-50"
+              style={{
+                background: selectMode ? 'var(--green)' : 'var(--bg-raised)',
+                borderColor: selectMode ? 'var(--green)' : 'var(--line-strong)',
+                color: selectMode ? 'var(--fg-inverse)' : 'var(--fg)',
+              }}
+            >
+              {selectMode
+                ? isVi
+                  ? '✓ Đang chọn nhiều ô'
+                  : '✓ Selecting slots'
+                : isVi
+                  ? 'Chọn nhiều ô'
+                  : 'Multi-select'}
+            </button>
+            <button
+              type="button"
+              disabled={bulkBusy}
               onClick={openTemplateModal}
               className="px-3.5 py-2 rounded-xl text-xs font-semibold border cursor-pointer transition hover:brightness-110 disabled:opacity-50"
               style={{ background: 'var(--bg-raised)', borderColor: 'var(--accent)', color: 'var(--fg)' }}
@@ -526,6 +595,88 @@ export const WeeklySchedulePanel: React.FC<WeeklySchedulePanelProps> = ({
           </div>
         )}
       </div>
+
+      {/* Multi-select Bulk Toolbar (Manager) */}
+      {me.canManage && selectMode && (
+        <div
+          className="rounded-2xl border p-3.5 flex flex-wrap items-center justify-between gap-3"
+          style={{ background: 'var(--bg-raised)', borderColor: 'var(--green)' }}
+        >
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="text-[11px] font-mono font-bold mr-1" style={{ color: 'var(--green)' }}>
+              {isVi ? `ĐÃ CHỌN: ${selectedSlotIds.length}` : `SELECTED: ${selectedSlotIds.length}`}
+            </span>
+            <button
+              type="button"
+              onClick={() => {
+                const ids = weekDays.slice(0, 5).flatMap((d) => activeTemplates.map((t) => `${d}_${t.key}`));
+                toggleSelectIds(ids);
+              }}
+              className="px-2.5 py-1 rounded-lg text-[11px] font-semibold border cursor-pointer"
+              style={{ background: 'var(--bg-sunken)', borderColor: 'var(--line-strong)', color: 'var(--fg)' }}
+            >
+              {isVi ? 'Cụm T2–T6' : 'Mon–Fri'}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                const ids = weekDays.slice(5, 7).flatMap((d) => activeTemplates.map((t) => `${d}_${t.key}`));
+                toggleSelectIds(ids);
+              }}
+              className="px-2.5 py-1 rounded-lg text-[11px] font-semibold border cursor-pointer"
+              style={{ background: 'var(--bg-sunken)', borderColor: 'var(--line-strong)', color: 'var(--fg)' }}
+            >
+              {isVi ? 'Cụm T7–CN' : 'Weekend'}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                const allIds = weekDays.flatMap((d) => activeTemplates.map((t) => `${d}_${t.key}`));
+                setSelectedSlotIds(allIds);
+              }}
+              className="px-2.5 py-1 rounded-lg text-[11px] font-semibold border cursor-pointer"
+              style={{ background: 'var(--bg-sunken)', borderColor: 'var(--line-strong)', color: 'var(--fg)' }}
+            >
+              {isVi ? 'Toàn bộ tuần' : 'Select all'}
+            </button>
+            {selectedSlotIds.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setSelectedSlotIds([])}
+                className="px-2.5 py-1 rounded-lg text-[11px] font-semibold border cursor-pointer"
+                style={{ background: 'transparent', borderColor: 'var(--line)', color: 'var(--fg-muted)' }}
+              >
+                {isVi ? 'Bỏ chọn' : 'Clear'}
+              </button>
+            )}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              disabled={bulkBusy || selectedSlotIds.length === 0}
+              onClick={() =>
+                handleBulkSetSlots(selectedSlotIds, true, `${selectedSlotIds.length} ô đã chọn`, 'selected slots')
+              }
+              className="px-3.5 py-1.5 rounded-xl text-xs font-bold border-0 cursor-pointer disabled:opacity-40"
+              style={{ background: 'var(--green)', color: 'var(--fg-inverse)' }}
+            >
+              {isVi ? `Mở (${selectedSlotIds.length}) lịch đã chọn` : `Open (${selectedSlotIds.length})`}
+            </button>
+            <button
+              type="button"
+              disabled={bulkBusy || selectedSlotIds.length === 0}
+              onClick={() =>
+                handleBulkSetSlots(selectedSlotIds, false, `${selectedSlotIds.length} ô đã chọn`, 'selected slots')
+              }
+              className="px-3.5 py-1.5 rounded-xl text-xs font-bold border cursor-pointer disabled:opacity-40"
+              style={{ background: 'transparent', borderColor: 'var(--danger)', color: 'var(--danger)' }}
+            >
+              {isVi ? `Đóng (${selectedSlotIds.length})` : `Close (${selectedSlotIds.length})`}
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Quick Open Form (Manager) */}
       {me.canManage && quickOpenVisible && (
@@ -684,6 +835,8 @@ export const WeeklySchedulePanel: React.FC<WeeklySchedulePanelProps> = ({
                 </th>
                 {weekDays.map((date, idx) => {
                   const isToday = date === today;
+                  const colSlotIds = activeTemplates.map((t) => `${date}_${t.key}`);
+                  const colAllSelected = colSlotIds.length > 0 && colSlotIds.every((id) => selectedSet.has(id));
                   return (
                     <th
                       key={date}
@@ -702,6 +855,20 @@ export const WeeklySchedulePanel: React.FC<WeeklySchedulePanelProps> = ({
                       <div className="font-mono text-[11px]" style={{ color: 'var(--fg-faint)' }}>
                         {formatDayMonth(date)}
                       </div>
+                      {me.canManage && selectMode && (
+                        <button
+                          type="button"
+                          onClick={() => toggleSelectIds(colSlotIds)}
+                          className="mt-1.5 px-2 py-0.5 rounded-md text-[10px] font-semibold border cursor-pointer"
+                          style={{
+                            background: colAllSelected ? 'var(--green)' : 'var(--bg-sunken)',
+                            borderColor: colAllSelected ? 'var(--green)' : 'var(--line-strong)',
+                            color: colAllSelected ? 'var(--fg-inverse)' : 'var(--fg-muted)',
+                          }}
+                        >
+                          {colAllSelected ? (isVi ? 'Bỏ cả ngày' : 'Unpick day') : isVi ? 'Chọn cả ngày' : 'Pick day'}
+                        </button>
+                      )}
                     </th>
                   );
                 })}
@@ -711,6 +878,10 @@ export const WeeklySchedulePanel: React.FC<WeeklySchedulePanelProps> = ({
               {activeTemplates.map((tpl) => {
                 const slotKey = tpl.key;
                 const meta = getSlotMeta(slotKey);
+                const rowSlotIds = weekDays.map((d) => `${d}_${slotKey}`);
+                const rowEnabledCount = rowSlotIds.filter((id) => slotMap.get(id)?.enabled).length;
+                const rowAllEnabled = rowSlotIds.length > 0 && rowEnabledCount === rowSlotIds.length;
+                const rowAllSelected = rowSlotIds.length > 0 && rowSlotIds.every((id) => selectedSet.has(id));
                 return (
                   <tr key={slotKey} style={{ borderBottom: '1px solid var(--line)' }}>
                     <td className="p-3 align-top" style={{ background: 'var(--bg-raised)' }}>
@@ -721,6 +892,52 @@ export const WeeklySchedulePanel: React.FC<WeeklySchedulePanelProps> = ({
                       <div className="font-mono text-[11px] mt-1" style={{ color: 'var(--fg-faint)' }}>
                         {meta.defaultStart} – {meta.defaultEnd}
                       </div>
+                      {me.canManage && (
+                        <div className="mt-2.5 flex flex-col gap-1.5">
+                          {selectMode ? (
+                            <button
+                              type="button"
+                              onClick={() => toggleSelectIds(rowSlotIds)}
+                              className="w-full px-2 py-1 rounded-lg text-[10px] font-bold border cursor-pointer"
+                              style={{
+                                background: rowAllSelected ? 'var(--green)' : 'var(--bg-sunken)',
+                                borderColor: rowAllSelected ? 'var(--green)' : 'var(--line-strong)',
+                                color: rowAllSelected ? 'var(--fg-inverse)' : 'var(--fg)',
+                              }}
+                            >
+                              {rowAllSelected
+                                ? isVi
+                                  ? '✓ Bỏ chọn cả hàng'
+                                  : '✓ Unpick row'
+                                : isVi
+                                  ? 'Chọn cả 7 ngày'
+                                  : 'Select 7 days'}
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              disabled={bulkBusy}
+                              onClick={() =>
+                                handleBulkSetSlots(rowSlotIds, !rowAllEnabled, meta.labelVi, meta.labelEn)
+                              }
+                              className="w-full px-2 py-1 rounded-lg text-[10px] font-bold border cursor-pointer transition hover:brightness-110 disabled:opacity-50"
+                              style={{
+                                background: rowAllEnabled ? 'transparent' : 'rgba(125,211,176,0.16)',
+                                borderColor: rowAllEnabled ? 'var(--line-strong)' : 'var(--green)',
+                                color: rowAllEnabled ? 'var(--fg-muted)' : 'var(--green)',
+                              }}
+                            >
+                              {rowAllEnabled
+                                ? isVi
+                                  ? 'Tắt cả tuần'
+                                  : 'Close all 7d'
+                                : isVi
+                                  ? `Bật cả tuần (${rowEnabledCount}/${rowSlotIds.length})`
+                                  : `Open all (${rowEnabledCount}/${rowSlotIds.length})`}
+                            </button>
+                          )}
+                        </div>
+                      )}
                     </td>
 
                     {weekDays.map((date) => {
@@ -732,6 +949,7 @@ export const WeeklySchedulePanel: React.FC<WeeklySchedulePanelProps> = ({
                       const myAtt = slot.attendance[me.memberKey];
                       const attCount = Object.keys(slot.attendance).length;
                       const isToday = date === today;
+                      const isSelected = selectMode && selectedSet.has(slotId);
 
                       return (
                         <td
@@ -743,24 +961,45 @@ export const WeeklySchedulePanel: React.FC<WeeklySchedulePanelProps> = ({
                           }}
                         >
                           <div
-                            className="rounded-xl border p-2.5 min-h-[126px] flex flex-col justify-between gap-2 transition"
+                            onClick={
+                              me.canManage && selectMode
+                                ? () => toggleSelectIds([slotId])
+                                : undefined
+                            }
+                            className={`rounded-xl border p-2.5 min-h-[126px] flex flex-col justify-between gap-2 transition${
+                              me.canManage && selectMode ? ' cursor-pointer' : ''
+                            }`}
                             style={{
-                              background: slot.enabled
-                                ? isPicked
-                                  ? 'var(--accent-soft)'
-                                  : 'var(--bg-raised)'
-                                : 'transparent',
-                              borderColor: slot.enabled
-                                ? isPicked
-                                  ? 'var(--accent)'
-                                  : 'var(--line-strong)'
-                                : 'var(--line)',
-                              opacity: slot.enabled ? 1 : 0.65,
+                              background: isSelected
+                                ? 'rgba(125,211,176,0.16)'
+                                : slot.enabled
+                                  ? isPicked
+                                    ? 'var(--accent-soft)'
+                                    : 'var(--bg-raised)'
+                                  : 'transparent',
+                              borderColor: isSelected
+                                ? 'var(--green)'
+                                : slot.enabled
+                                  ? isPicked
+                                    ? 'var(--accent)'
+                                    : 'var(--line-strong)'
+                                  : 'var(--line)',
+                              opacity: isSelected || slot.enabled ? 1 : 0.65,
                             }}
                           >
                             <div className="space-y-1">
                               <div className="flex items-center justify-between gap-1">
-                                <span className="font-mono text-[10px] font-semibold" style={{ color: 'var(--fg-faint)' }}>
+                                <span className="font-mono text-[10px] font-semibold inline-flex items-center gap-1.5" style={{ color: 'var(--fg-faint)' }}>
+                                  {me.canManage && selectMode && (
+                                    <input
+                                      type="checkbox"
+                                      checked={isSelected}
+                                      onChange={() => toggleSelectIds([slotId])}
+                                      onClick={(e) => e.stopPropagation()}
+                                      aria-label={slotId}
+                                      className="accent-emerald-400 cursor-pointer"
+                                    />
+                                  )}
                                   {slot.startTime}–{slot.endTime}
                                 </span>
                                 {slot.enabled ? (

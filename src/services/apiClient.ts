@@ -924,9 +924,11 @@ export const apiClient = {
     }),
   bulkUpdateTeamWeekSchedule: (payload: {
     weekStart: string;
-    action: 'copy-prev-week' | 'quick-open' | 'clear-week';
+    action: 'copy-prev-week' | 'quick-open' | 'clear-week' | 'set-slots';
     dayOffsets?: number[];
     slotKeys?: TeamSlotKey[];
+    slotIds?: string[];
+    enabled?: boolean;
     departmentScope?: TeamDepartmentScope;
     title?: string;
   }) =>

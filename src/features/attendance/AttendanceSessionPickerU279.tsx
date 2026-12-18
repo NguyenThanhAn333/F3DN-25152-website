@@ -794,99 +794,98 @@ export const AttendanceSessionPickerU279: React.FC<AttendanceSessionPickerU279Pr
               );
             })}
 
-            {/* Custom Schedule ("Tự tạo lịch") row + inline time builder */}
+            {/* Custom Schedule ("Tự tạo lịch") trigger row */}
             {(() => {
               const isExpanded = expandedKey === CUSTOM_SHIFT_KEY;
               const isCurrent = confirmedKey === CUSTOM_SHIFT_KEY && !value;
               return (
-                <div className="u279-custom-wrap">
-                  <div className="u279-rw">
-                    <button
-                      type="button"
-                      className={`u279-tm${isCurrent ? ' is-current' : ''}`}
-                      aria-expanded={isExpanded}
-                      onClick={() => handleToggleRow(CUSTOM_SHIFT_KEY)}
-                    >
-                      <span className="u279-tm-main">
-                        <span className="u279-tm-top">
-                          <span className="u279-tm-time is-free">
-                            {isCurrent && confirmedCustom
-                              ? `${confirmedCustom.startTime} – ${confirmedCustom.endTime}`
-                              : isVi
-                                ? '+ Tự chọn khung giờ'
-                                : '+ Pick custom hours'}
-                          </span>
-                        </span>
-                        <span className="u279-tm-name">
-                          {isVi ? 'Tự tạo lịch' : 'Custom Schedule'}
+                <div className="u279-rw">
+                  <button
+                    type="button"
+                    className={`u279-tm${isCurrent ? ' is-current' : ''}`}
+                    aria-expanded={isExpanded}
+                    onClick={() => handleToggleRow(CUSTOM_SHIFT_KEY)}
+                  >
+                    <span className="u279-tm-main">
+                      <span className="u279-tm-top">
+                        <span className="u279-tm-time is-free">
+                          {isCurrent && confirmedCustom
+                            ? `${confirmedCustom.startTime} – ${confirmedCustom.endTime}`
+                            : isVi
+                              ? '+ Tự chọn khung giờ'
+                              : '+ Pick custom hours'}
                         </span>
                       </span>
-                      <span className="u279-tm-badges">
-                        {isCurrent && (
-                          <span className="u279-cur-tag">{isVi ? 'Đang chọn' : 'Selected'}</span>
-                        )}
-                        <span className="u279-scope is-free">
-                          {isExpanded ? (isVi ? 'Đóng' : 'Close') : isVi ? 'Tự tạo' : 'Custom'}
-                        </span>
+                      <span className="u279-tm-name">
+                        {isVi ? 'Tự tạo lịch' : 'Custom Schedule'}
                       </span>
-                    </button>
-                  </div>
-
-                  {isExpanded && (
-                    <div className="u279-custom-panel">
-                      <div className="u279-custom-grid">
-                        <label className="u279-custom-field">
-                          <span>{isVi ? 'Giờ bắt đầu' : 'Start time'}</span>
-                          <input
-                            type="time"
-                            value={customStart}
-                            onChange={(e) => setCustomStart(e.target.value)}
-                          />
-                        </label>
-                        <label className="u279-custom-field">
-                          <span>{isVi ? 'Giờ kết thúc' : 'End time'}</span>
-                          <input
-                            type="time"
-                            value={customEnd}
-                            onChange={(e) => setCustomEnd(e.target.value)}
-                          />
-                        </label>
-                      </div>
-
-                      <label className="u279-custom-field">
-                        <span>{isVi ? 'Tên lịch / Ghi chú ca (tùy chọn)' : 'Shift label (optional)'}</span>
-                        <input
-                          type="text"
-                          value={customTitle}
-                          onChange={(e) => setCustomTitle(e.target.value)}
-                          maxLength={60}
-                          placeholder={isVi ? 'VD: Lắp ráp Robot, Chỉnh CAD...' : 'e.g. Robot Assembly, CAD Review...'}
-                        />
-                      </label>
-
-                      {!customValidation.valid ? (
-                        <div className="u279-custom-err">{customValidation.error}</div>
-                      ) : (
-                        <div className="u279-custom-foot">
-                          <span className="u279-custom-dur">
-                            {isVi ? 'Thời lượng:' : 'Duration:'}{' '}
-                            <strong>{formatDurationMinutes(customValidation.durationMinutes)}</strong>
-                          </span>
-                          <button
-                            type="button"
-                            className="u279-custom-confirm"
-                            onClick={handleConfirmCustomShift}
-                          >
-                            {isVi ? 'Xác nhận lịch này' : 'Confirm custom shift'}
-                          </button>
-                        </div>
+                    </span>
+                    <span className="u279-tm-badges">
+                      {isCurrent && (
+                        <span className="u279-cur-tag">{isVi ? 'Đang chọn' : 'Selected'}</span>
                       )}
-                    </div>
-                  )}
+                      <span className="u279-scope is-free">
+                        {isExpanded ? (isVi ? 'Đóng' : 'Close') : isVi ? 'Tự tạo' : 'Custom'}
+                      </span>
+                    </span>
+                  </button>
                 </div>
               );
             })()}
           </div>
+
+          {/* Render custom schedule builder OUTSIDE the 280px scroll list so it is always visible on click */}
+          {expandedKey === CUSTOM_SHIFT_KEY && (
+            <div className="u279-custom-panel">
+              <div className="u279-custom-grid">
+                <label className="u279-custom-field">
+                  <span>{isVi ? 'Giờ bắt đầu' : 'Start time'}</span>
+                  <input
+                    type="time"
+                    value={customStart}
+                    onChange={(e) => setCustomStart(e.target.value)}
+                  />
+                </label>
+                <label className="u279-custom-field">
+                  <span>{isVi ? 'Giờ kết thúc' : 'End time'}</span>
+                  <input
+                    type="time"
+                    value={customEnd}
+                    onChange={(e) => setCustomEnd(e.target.value)}
+                  />
+                </label>
+              </div>
+
+              <label className="u279-custom-field">
+                <span>{isVi ? 'Tên lịch / Ghi chú ca (tùy chọn)' : 'Shift label (optional)'}</span>
+                <input
+                  type="text"
+                  value={customTitle}
+                  onChange={(e) => setCustomTitle(e.target.value)}
+                  maxLength={60}
+                  placeholder={isVi ? 'VD: Lắp ráp Robot, Chỉnh CAD...' : 'e.g. Robot Assembly, CAD Review...'}
+                />
+              </label>
+
+              {!customValidation.valid ? (
+                <div className="u279-custom-err">{customValidation.error}</div>
+              ) : (
+                <div className="u279-custom-foot">
+                  <span className="u279-custom-dur">
+                    {isVi ? 'Thời lượng:' : 'Duration:'}{' '}
+                    <strong>{formatDurationMinutes(customValidation.durationMinutes)}</strong>
+                  </span>
+                  <button
+                    type="button"
+                    className="u279-custom-confirm"
+                    onClick={handleConfirmCustomShift}
+                  >
+                    {isVi ? 'Xác nhận lịch này' : 'Confirm custom shift'}
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
         </>
       )}
     </div>

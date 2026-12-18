@@ -26,7 +26,8 @@ export type TeamNotificationType =
   | 'feedback_replied'
   | 'task_approved'
   | 'task_changes_requested'
-  | 'task_completed';
+  | 'task_completed'
+  | 'weekly_mentor_digest';
 
 export interface TeamIdentity {
   userId: string;
@@ -156,6 +157,38 @@ export interface TeamTaskReport {
   summary: string;
   proofUrl?: string;
   createdAt: string;
+}
+
+export interface WeeklyMentorMemberTaskItem {
+  id: string;
+  date: string;
+  dateDisplay: string;
+  title: string;
+  status: TeamTaskStatus;
+  completed: boolean;
+  feedbackRequested: boolean;
+}
+
+export interface WeeklyMentorMemberSummary {
+  memberKey: string;
+  displayName: string;
+  department: TeamParticipantDepartment;
+  className?: string;
+  totalTasks: number;
+  incompleteCount: number;
+  completedCount: number;
+  tasks: WeeklyMentorMemberTaskItem[];
+}
+
+export interface WeeklyMentorTaskSummary {
+  weekStart: string;
+  weekEnd: string;
+  totalTasks: number;
+  totalIncomplete: number;
+  totalCompleted: number;
+  members: WeeklyMentorMemberSummary[];
+  summaryText: string;
+  lastSentWeek?: string;
 }
 
 export interface TeamTaskFeedbackEntry {

@@ -11,6 +11,7 @@ import {
   type TeamTask,
   type TeamTaskPriority,
   type TeamTaskStatus,
+  type WeeklyMentorTaskSummary,
 } from '../../types/team';
 
 interface TeamTasksPanelProps {
@@ -53,6 +54,36 @@ function getStatusMeta(status: TeamTaskStatus, isVi: boolean) {
     case 'completed':
       return { label: isVi ? 'Hoàn thành' : 'Completed', color: 'var(--green)' };
   }
+}
+
+function getTodayIsoLocal(): string {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+function shiftIsoDate(iso: string, days: number): string {
+  const [y, m, d] = iso.split('-').map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d + days));
+  return `${dt.getUTCFullYear()}-${String(dt.getUTCMonth() + 1).padStart(2, '0')}-${String(dt.getUTCDate()).padStart(2, '0')}`;
+}
+
+function formatIsoDm(iso: string): string {
+  const m = iso.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  return m ? `${m[3]}/${m[2]}` : iso;
+}
+
+interface QuickTaskRow {
+  id: string;
+  title: string;
+  assigneeKeys: string[];
+}
+
+function makeQuickRow(): QuickTaskRow {
+  return {
+    id: `qr_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+    title: '',
+    assigneeKeys: [],
+  };
 }
 
 function formatDateTimeShort(iso: string): string {
@@ -98,8 +129,23 @@ export const TeamTasksPanel: React.FC<TeamTasksPanelProps> = ({
   // Report submission form inside Task Detail
   const [reportSummary, setReportSummary] = useState('');
   const [reportProofUrl, setReportProofUrl] = useState('');
-  const [reportMarkComplete, setReportMarkComplete] = useState(false);
+  const [reportMarkComplete, setReportMarkComplete] = useState(true);
+  const [reportRequestFeedback, setReportRequestFeedback] = useState(false);
   const [reportBusy, setReportBusy] = useState(false);
+
+  // Quick daily task assigner (Manager)
+  const [quickDate, setQuickDate] = useState<string>(() => getTodayIsoLocal());
+  const [quickRows, setQuickRows] = useState<QuickTaskRow[]>(() => [makeQuickRow()]);
+  const [openPickerRowId, setOpenPickerRowId] = useState<string | null>(null);
+  const [quickBusy, setQuickBusy] = useState(false);
+
+  // Weekly Mentor Summary (Manager)
+  const [weeklyOpen, setWeeklyOpen] = useState(false);
+  const [weeklySummary, setWeeklySummary] = useState<WeeklyMentorTaskSummary | null>(null);
+  const [weeklyEmailConfigured, setWeeklyEmailConfigured] = useState(false);
+  const [weeklyLoading, setWeeklyLoading] = useState(false);
+  const [weeklySending, setWeeklySending] = useState(false);
+  const [weeklyShowEmpty, setWeeklyShowEmpty] = useState(false);
 
   // Feedback request form (Member/Mentor)
   const [fbRequestMsg, setFbRequestMsg] = useState('');
@@ -247,6 +293,105 @@ export const TeamTasksPanel: React.FC<TeamTasksPanelProps> = ({
     }
   };
 
+  const loadWeeklySummary = async (weekStart?: string) => {
+    if (!me.canManage) return;
+    setWeeklyLoading(true);
+    try {
+      const res = await apiClient.getWeeklyMentorTaskSummary(weekStart);
+      setWeeklySummary(res.summary);
+      setWeeklyEmailConfigured(res.emailConfigured);
+    } catch (err) {
+      onToast({
+        title: isVi ? 'Không thể tải tổng hợp tuần' : 'Could not load weekly summary',
+        message: err instanceof ApiError ? err.message : undefined,
+        type: 'error',
+      });
+    } finally {
+      setWeeklyLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    if (weeklyOpen && me.canManage) {
+      void loadWeeklySummary(weeklySummary?.weekStart);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [weeklyOpen, tasks.length]);
+
+  const handleQuickAssignAll = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const validRows = quickRows
+      .map((r) => ({ ...r, title: r.title.trim() }))
+      .filter((r) => r.title.length > 0);
+    if (validRows.length === 0) {
+      onToast({
+        title: isVi ? 'Vui lòng nhập ít nhất 1 nhiệm vụ nhỏ' : 'Enter at least one task',
+        type: 'warning',
+      });
+      return;
+    }
+    setQuickBusy(true);
+    try {
+      let createdCount = 0;
+      for (const row of validRows) {
+        const res = await apiClient.createTeamTask({
+          title: row.title,
+          description: '',
+          department: 'all',
+          priority: 'medium',
+          dueDate: quickDate || undefined,
+          assigneeKeys: row.assigneeKeys,
+        });
+        onTaskUpserted(res.task);
+        createdCount += 1;
+      }
+      setQuickRows([makeQuickRow()]);
+      setOpenPickerRowId(null);
+      onToast({
+        title: isVi
+          ? `Đã giao ${createdCount} nhiệm vụ (${formatIsoDm(quickDate)}) & gửi thông báo tới thành viên`
+          : `Assigned ${createdCount} tasks & notified members`,
+        type: 'success',
+      });
+    } catch (err) {
+      onToast({
+        title: isVi ? 'Giao nhiệm vụ thất bại' : 'Assignment failed',
+        message: err instanceof ApiError ? err.message : undefined,
+        type: 'error',
+      });
+    } finally {
+      setQuickBusy(false);
+    }
+  };
+
+  const handleSendWeeklyToMentors = async () => {
+    if (!weeklySummary) return;
+    setWeeklySending(true);
+    try {
+      const res = await apiClient.sendWeeklyMentorTaskSummary({
+        weekStart: weeklySummary.weekStart,
+        sendEmail: true,
+      });
+      setWeeklySummary(res.summary);
+      setWeeklyEmailConfigured(res.emailConfigured);
+      onToast({
+        title: isVi ? 'Đã gửi tổng hợp tuần đến Mentor' : 'Weekly summary sent to Mentors',
+        message: isVi
+          ? `${res.notifiedCount} thông báo trong web${res.emailSent > 0 ? ` · ${res.emailSent} email Gmail` : ''}`
+          : `${res.notifiedCount} in-app notifications${res.emailSent > 0 ? ` · ${res.emailSent} emails` : ''}`,
+        type: 'success',
+      });
+    } catch (err) {
+      onToast({
+        title: isVi ? 'Không thể gửi tổng hợp tuần' : 'Send failed',
+        message: err instanceof ApiError ? err.message : undefined,
+        type: 'error',
+      });
+    } finally {
+      setWeeklySending(false);
+    }
+  };
+
   const handleSubmitReport = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedTask || !reportSummary.trim()) return;
@@ -256,12 +401,23 @@ export const TeamTasksPanel: React.FC<TeamTasksPanelProps> = ({
         summary: reportSummary.trim(),
         proofUrl: reportProofUrl.trim() || undefined,
         markStatus: reportMarkComplete ? 'completed' : 'in_progress',
+        requestFeedback: reportRequestFeedback,
       });
       onTaskUpserted(res.task);
       setReportSummary('');
       setReportProofUrl('');
-      setReportMarkComplete(false);
-      onToast({ title: isVi ? 'Đã gửi báo cáo tiến độ' : 'Report submitted', type: 'success' });
+      setReportMarkComplete(true);
+      setReportRequestFeedback(false);
+      onToast({
+        title: reportRequestFeedback
+          ? isVi
+            ? 'Đã gửi báo cáo & yêu cầu Feedback tới Mentor'
+            : 'Sent report & feedback request to Mentors'
+          : isVi
+            ? 'Đã gửi báo cáo tới Mentor'
+            : 'Report sent to Mentors',
+        type: 'success',
+      });
     } catch (err) {
       onToast({
         title: isVi ? 'Không thể gửi báo cáo' : 'Report failed',
@@ -341,8 +497,432 @@ export const TeamTasksPanel: React.FC<TeamTasksPanelProps> = ({
     }
   };
 
+  const sortedRoster = useMemo(() => {
+    return [...roster].sort((a, b) => {
+      const aM = a.department === 'mentor' ? 1 : 0;
+      const bM = b.department === 'mentor' ? 1 : 0;
+      if (aM !== bM) return aM - bM;
+      return a.displayName.localeCompare(b.displayName, 'vi');
+    });
+  }, [roster]);
+
+  const rosterNameByKey = useMemo(
+    () => new Map(roster.map((r) => [r.memberKey, r.displayName])),
+    [roster]
+  );
+
+  const validQuickCount = quickRows.filter((r) => r.title.trim().length > 0).length;
+
   return (
     <div className="space-y-5">
+      {/* Quick Daily Task Assigner (Manager / Mentor) */}
+      {me.canManage && (
+        <form
+          onSubmit={handleQuickAssignAll}
+          className="rounded-2xl border p-4 sm:p-5 space-y-3"
+          style={{ background: 'var(--bg-glass)', borderColor: 'var(--line-strong)' }}
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 className="text-sm font-bold" style={{ color: 'var(--fg)' }}>
+                {isVi ? 'Giao nhanh nhiệm vụ theo ngày' : 'Quick Daily Task Assignment'}
+              </h3>
+              <p className="text-[11px]" style={{ color: 'var(--fg-muted)' }}>
+                {isVi
+                  ? 'Chọn ngày → thêm nhiệm vụ nhỏ → gắn tên thành viên → Giao (tự báo vào giao diện thành viên).'
+                  : 'Pick date → add sub-tasks → pick members → Assign (notifies members in-app).'}
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <label className="inline-flex items-center gap-1.5 text-xs font-semibold" style={{ color: 'var(--fg-muted)' }}>
+                <span>{isVi ? 'Ngày:' : 'Date:'}</span>
+                <input
+                  type="date"
+                  value={quickDate}
+                  onChange={(e) => setQuickDate(e.target.value)}
+                  className="px-2.5 py-1.5 rounded-xl border text-xs font-mono"
+                  style={{ background: 'var(--bg-raised)', borderColor: 'var(--line-strong)', color: 'var(--fg)' }}
+                />
+              </label>
+              <button
+                type="button"
+                onClick={() => setWeeklyOpen((prev) => !prev)}
+                className="px-3 py-1.5 rounded-xl text-xs font-bold border cursor-pointer"
+                style={{
+                  background: weeklyOpen ? 'var(--accent-fill)' : 'var(--bg-raised)',
+                  borderColor: weeklyOpen ? 'var(--accent)' : 'var(--line-strong)',
+                  color: weeklyOpen ? 'var(--on-accent)' : 'var(--fg)',
+                }}
+              >
+                {isVi ? 'Tổng hợp tuần Mentor' : 'Weekly Mentor Digest'}
+              </button>
+            </div>
+          </div>
+
+          <div className="space-y-2">
+            {quickRows.map((row, idx) => {
+              const pickerOpen = openPickerRowId === row.id;
+              return (
+                <div
+                  key={row.id}
+                  className="rounded-xl border p-2.5 space-y-2"
+                  style={{ background: 'var(--bg-sunken)', borderColor: 'var(--line)' }}
+                >
+                  <div className="flex flex-col sm:flex-row sm:items-center gap-2">
+                    <span className="font-mono text-[11px] font-bold shrink-0 px-1.5" style={{ color: 'var(--fg-faint)' }}>
+                      #{idx + 1}
+                    </span>
+                    <input
+                      type="text"
+                      value={row.title}
+                      onChange={(e) =>
+                        setQuickRows((prev) =>
+                          prev.map((r) => (r.id === row.id ? { ...r, title: e.target.value } : r))
+                        )
+                      }
+                      placeholder={isVi ? 'Gõ tên nhiệm vụ nhỏ...' : 'Type task title...'}
+                      className="flex-1 min-w-0 px-3 py-1.5 rounded-lg border text-xs"
+                      style={{ background: 'var(--bg-raised)', borderColor: 'var(--line-strong)', color: 'var(--fg)' }}
+                    />
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => setOpenPickerRowId(pickerOpen ? null : row.id)}
+                        className="px-2.5 py-1.5 rounded-lg text-xs font-bold border cursor-pointer"
+                        style={{
+                          background: pickerOpen || row.assigneeKeys.length > 0 ? 'var(--accent-fill)' : 'var(--bg-raised)',
+                          borderColor: pickerOpen || row.assigneeKeys.length > 0 ? 'var(--accent)' : 'var(--line-strong)',
+                          color: pickerOpen || row.assigneeKeys.length > 0 ? 'var(--on-accent)' : 'var(--fg)',
+                        }}
+                      >
+                        {row.assigneeKeys.length > 0
+                          ? `+ Tên (${row.assigneeKeys.length})`
+                          : isVi
+                            ? '+ Tên'
+                            : '+ Member'}
+                      </button>
+                      {quickRows.length > 1 && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setQuickRows((prev) => prev.filter((r) => r.id !== row.id));
+                            if (pickerOpen) setOpenPickerRowId(null);
+                          }}
+                          aria-label={isVi ? 'Xóa dòng' : 'Remove row'}
+                          className="w-7 h-7 rounded-lg border text-xs font-bold cursor-pointer"
+                          style={{ background: 'var(--bg-raised)', borderColor: 'var(--line)', color: 'var(--danger)' }}
+                        >
+                          ×
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  {row.assigneeKeys.length > 0 && (
+                    <div className="flex flex-wrap gap-1.5 pl-6">
+                      {row.assigneeKeys.map((k) => (
+                        <span
+                          key={k}
+                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold border"
+                          style={{ background: 'var(--bg-raised)', borderColor: 'var(--accent)', color: 'var(--fg)' }}
+                        >
+                          <span>{rosterNameByKey.get(k) || k}</span>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setQuickRows((prev) =>
+                                prev.map((r) =>
+                                  r.id === row.id
+                                    ? { ...r, assigneeKeys: r.assigneeKeys.filter((x) => x !== k) }
+                                    : r
+                                )
+                              )
+                            }
+                            className="border-0 bg-transparent p-0 text-[11px] cursor-pointer"
+                            style={{ color: 'var(--fg-faint)' }}
+                          >
+                            ×
+                          </button>
+                        </span>
+                      ))}
+                    </div>
+                  )}
+
+                  {pickerOpen && (
+                    <div
+                      data-lenis-prevent
+                      data-lenis-prevent-wheel
+                      data-lenis-prevent-touch
+                      onWheel={(e) => e.stopPropagation()}
+                      className="rounded-xl border p-2 flex flex-wrap gap-1.5 max-h-40 overflow-y-auto"
+                      style={{ background: 'var(--bg-raised)', borderColor: 'var(--line-strong)' }}
+                    >
+                      {sortedRoster.map((member) => {
+                        const checked = row.assigneeKeys.includes(member.memberKey);
+                        return (
+                          <button
+                            key={member.memberKey}
+                            type="button"
+                            onClick={() =>
+                              setQuickRows((prev) =>
+                                prev.map((r) =>
+                                  r.id === row.id
+                                    ? {
+                                        ...r,
+                                        assigneeKeys: checked
+                                          ? r.assigneeKeys.filter((x) => x !== member.memberKey)
+                                          : [...r.assigneeKeys, member.memberKey],
+                                      }
+                                    : r
+                                )
+                              )
+                            }
+                            className="px-2.5 py-1 rounded-full text-[11px] font-semibold border cursor-pointer transition"
+                            style={{
+                              background: checked ? 'var(--accent-fill)' : 'var(--bg-sunken)',
+                              borderColor: checked ? 'var(--accent)' : 'var(--line)',
+                              color: checked ? 'var(--on-accent)' : 'var(--fg)',
+                            }}
+                          >
+                            {checked ? '✓ ' : ''}
+                            {member.displayName}
+                            {member.className ? ` (${member.className})` : ''}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+            <button
+              type="button"
+              onClick={() => setQuickRows((prev) => [...prev, makeQuickRow()])}
+              className="px-3 py-1.5 rounded-xl text-xs font-bold border cursor-pointer"
+              style={{ background: 'var(--bg-raised)', borderColor: 'var(--line-strong)', color: 'var(--fg)' }}
+            >
+              {isVi ? '+ Nhiệm vụ nhỏ' : '+ Add sub-task'}
+            </button>
+            <button
+              type="submit"
+              disabled={quickBusy || validQuickCount === 0}
+              className="px-4 py-2 rounded-xl text-xs font-bold border-0 cursor-pointer transition hover:brightness-110 disabled:opacity-50"
+              style={{ background: 'var(--accent-fill)', color: 'var(--on-accent)' }}
+            >
+              {quickBusy
+                ? isVi
+                  ? 'Đang giao...'
+                  : 'Assigning...'
+                : isVi
+                  ? `Giao${validQuickCount > 0 ? ` (${validQuickCount})` : ''}`
+                  : `Assign${validQuickCount > 0 ? ` (${validQuickCount})` : ''}`}
+            </button>
+          </div>
+        </form>
+      )}
+
+      {/* Weekly Mentor Summary (1x/week per member) */}
+      {me.canManage && weeklyOpen && (
+        <div
+          className="rounded-2xl border p-4 sm:p-5 space-y-4"
+          style={{ background: 'var(--bg-glass)', borderColor: 'var(--accent)' }}
+        >
+          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+            <div>
+              <div className="flex flex-wrap items-center gap-2">
+                <h3 className="text-sm font-bold" style={{ color: 'var(--fg)' }}>
+                  {isVi ? 'Tổng hợp Task theo tuần gửi Mentor' : 'Weekly Mentor Task Summary'}
+                </h3>
+                <span
+                  className="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold"
+                  style={{ background: 'var(--bg-raised)', color: 'var(--fg-muted)', border: '1px solid var(--line)' }}
+                >
+                  {isVi ? 'Tự động gửi 1 lần/tuần (CN 19:00)' : 'Auto 1x/week (Sun 19:00)'}
+                </span>
+                {weeklySummary?.lastSentWeek === weeklySummary?.weekStart && weeklySummary && (
+                  <span
+                    className="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold"
+                    style={{ background: 'var(--green)', color: 'var(--fg-inverse)' }}
+                  >
+                    {isVi ? 'Đã gửi tuần này' : 'Sent this week'}
+                  </span>
+                )}
+              </div>
+              {weeklySummary && (
+                <p className="text-xs mt-0.5" style={{ color: 'var(--fg-muted)' }}>
+                  {formatIsoDm(weeklySummary.weekStart)} – {formatIsoDm(weeklySummary.weekEnd)}/{weeklySummary.weekEnd.slice(0, 4)} ·{' '}
+                  {isVi
+                    ? `Tổng ${weeklySummary.totalTasks} task · Đã xong ${weeklySummary.totalCompleted} · Chưa xong ${weeklySummary.totalIncomplete}`
+                    : `${weeklySummary.totalTasks} total · ${weeklySummary.totalCompleted} done · ${weeklySummary.totalIncomplete} open`}
+                </p>
+              )}
+            </div>
+
+            <div className="flex flex-wrap items-center gap-1.5">
+              <button
+                type="button"
+                disabled={weeklyLoading || !weeklySummary}
+                onClick={() => weeklySummary && void loadWeeklySummary(shiftIsoDate(weeklySummary.weekStart, -7))}
+                className="px-2.5 py-1.5 rounded-lg text-xs font-semibold border cursor-pointer disabled:opacity-50"
+                style={{ background: 'var(--bg-raised)', borderColor: 'var(--line)', color: 'var(--fg)' }}
+              >
+                ←
+              </button>
+              <button
+                type="button"
+                disabled={weeklyLoading}
+                onClick={() => void loadWeeklySummary()}
+                className="px-2.5 py-1.5 rounded-lg text-xs font-semibold border cursor-pointer disabled:opacity-50"
+                style={{ background: 'var(--bg-raised)', borderColor: 'var(--line)', color: 'var(--fg)' }}
+              >
+                {isVi ? 'Tuần này' : 'This week'}
+              </button>
+              <button
+                type="button"
+                disabled={weeklyLoading || !weeklySummary}
+                onClick={() => weeklySummary && void loadWeeklySummary(shiftIsoDate(weeklySummary.weekStart, 7))}
+                className="px-2.5 py-1.5 rounded-lg text-xs font-semibold border cursor-pointer disabled:opacity-50"
+                style={{ background: 'var(--bg-raised)', borderColor: 'var(--line)', color: 'var(--fg)' }}
+              >
+                →
+              </button>
+              <button
+                type="button"
+                disabled={!weeklySummary}
+                onClick={() => {
+                  if (!weeklySummary) return;
+                  void navigator.clipboard.writeText(weeklySummary.summaryText);
+                  onToast({ title: isVi ? 'Đã copy tổng hợp tuần' : 'Copied weekly summary', type: 'success' });
+                }}
+                className="px-3 py-1.5 rounded-lg text-xs font-bold border cursor-pointer disabled:opacity-50"
+                style={{ background: 'var(--bg-raised)', borderColor: 'var(--line-strong)', color: 'var(--fg)' }}
+              >
+                {isVi ? 'Copy text' : 'Copy'}
+              </button>
+              <button
+                type="button"
+                disabled={weeklySending || !weeklySummary}
+                onClick={handleSendWeeklyToMentors}
+                className="px-3.5 py-1.5 rounded-lg text-xs font-bold border-0 cursor-pointer disabled:opacity-50"
+                style={{ background: 'var(--accent-fill)', color: 'var(--on-accent)' }}
+              >
+                {weeklySending
+                  ? isVi
+                    ? 'Đang gửi...'
+                    : 'Sending...'
+                  : isVi
+                    ? `Gửi Mentor${weeklyEmailConfigured ? ' (Web + Gmail)' : ''}`
+                    : 'Send to Mentors'}
+              </button>
+            </div>
+          </div>
+
+          {weeklyLoading && !weeklySummary ? (
+            <div className="text-xs py-4 text-center" style={{ color: 'var(--fg-muted)' }}>
+              {isVi ? 'Đang tổng hợp dữ liệu tuần...' : 'Loading weekly summary...'}
+            </div>
+          ) : weeklySummary ? (
+            <div className="space-y-2.5">
+              {weeklySummary.members
+                .filter((m) => weeklyShowEmpty || m.totalTasks > 0)
+                .map((m) => (
+                  <div
+                    key={m.memberKey}
+                    className="rounded-xl border p-3 space-y-1.5"
+                    style={{ background: 'var(--bg-sunken)', borderColor: 'var(--line)' }}
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                      <strong style={{ color: 'var(--fg)' }}>
+                        {m.displayName}
+                        {m.className ? ` · ${m.className}` : ''}
+                      </strong>
+                      <div className="flex items-center gap-2 font-mono text-[11px]">
+                        <span style={{ color: 'var(--fg-muted)' }}>
+                          {isVi ? `Tổng số task: ${m.totalTasks}` : `Total: ${m.totalTasks}`}
+                        </span>
+                        <span
+                          className="px-2 py-0.5 rounded-full font-bold"
+                          style={{
+                            background: m.incompleteCount > 0 ? 'var(--amber)' : 'var(--green)',
+                            color: 'var(--fg-inverse)',
+                          }}
+                        >
+                          {isVi ? `Chưa hoàn thành: ${m.incompleteCount}` : `Open: ${m.incompleteCount}`}
+                        </span>
+                      </div>
+                    </div>
+                    {m.tasks.length > 0 ? (
+                      <ul className="space-y-1 pl-3 text-xs">
+                        {m.tasks.map((t) => (
+                          <li key={t.id} className="flex items-center justify-between gap-2">
+                            <button
+                              type="button"
+                              onClick={() => setSelectedTaskId(t.id)}
+                              className="text-left border-0 bg-transparent p-0 cursor-pointer hover:underline"
+                              style={{ color: 'var(--fg-muted)' }}
+                            >
+                              <span className="font-mono font-bold" style={{ color: 'var(--fg)' }}>
+                                {isVi ? `Ngày ${t.dateDisplay}` : t.dateDisplay}
+                              </span>{' '}
+                              — {t.title}
+                            </button>
+                            <span
+                              className="shrink-0 font-mono text-[10px] font-bold"
+                              style={{ color: t.completed ? 'var(--green)' : t.feedbackRequested ? 'var(--amber)' : 'var(--fg-faint)' }}
+                            >
+                              {t.completed
+                                ? isVi
+                                  ? 'Đã xong'
+                                  : 'Done'
+                                : t.feedbackRequested
+                                  ? isVi
+                                    ? 'Chờ Feedback'
+                                    : 'Feedback'
+                                  : isVi
+                                    ? 'Chưa xong'
+                                    : 'Open'}
+                            </span>
+                          </li>
+                        ))}
+                      </ul>
+                    ) : (
+                      <div className="text-[11px]" style={{ color: 'var(--fg-faint)' }}>
+                        {isVi ? 'Không có task trong tuần này.' : 'No tasks this week.'}
+                      </div>
+                    )}
+                  </div>
+                ))}
+
+              {weeklySummary.members.every((m) => m.totalTasks === 0) && (
+                <div className="text-xs text-center py-3" style={{ color: 'var(--fg-muted)' }}>
+                  {isVi ? 'Chưa có task nào được giao trong tuần này.' : 'No tasks in this week.'}
+                </div>
+              )}
+
+              {weeklySummary.members.some((m) => m.totalTasks === 0) && (
+                <button
+                  type="button"
+                  onClick={() => setWeeklyShowEmpty((v) => !v)}
+                  className="text-[11px] font-semibold underline border-0 bg-transparent p-0 cursor-pointer"
+                  style={{ color: 'var(--fg-muted)' }}
+                >
+                  {weeklyShowEmpty
+                    ? isVi
+                      ? 'Ẩn thành viên chưa có task'
+                      : 'Hide members with 0 tasks'
+                    : isVi
+                      ? 'Hiện cả thành viên chưa có task trong tuần'
+                      : 'Show members with 0 tasks'}
+                </button>
+              )}
+            </div>
+          ) : null}
+        </div>
+      )}
+
       {/* Toolbar */}
       <div
         className="rounded-2xl border p-4 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3"
@@ -744,13 +1324,21 @@ export const TeamTasksPanel: React.FC<TeamTasksPanelProps> = ({
                     className="flex-1 min-w-0 px-3 py-2 rounded-xl border text-xs"
                     style={{ background: 'var(--bg-sunken)', borderColor: 'var(--line-strong)', color: 'var(--fg)' }}
                   />
-                  <label className="inline-flex items-center gap-1.5 text-xs cursor-pointer shrink-0" style={{ color: 'var(--fg-muted)' }}>
+                  <label className="inline-flex items-center gap-1.5 text-xs cursor-pointer shrink-0 font-semibold" style={{ color: 'var(--fg)' }}>
                     <input
                       type="checkbox"
                       checked={reportMarkComplete}
                       onChange={(e) => setReportMarkComplete(e.target.checked)}
                     />
-                    <span>{isVi ? 'Check hoàn thành' : 'Mark completed'}</span>
+                    <span>{isVi ? 'Check done' : 'Check done'}</span>
+                  </label>
+                  <label className="inline-flex items-center gap-1.5 text-xs cursor-pointer shrink-0" style={{ color: 'var(--fg-muted)' }}>
+                    <input
+                      type="checkbox"
+                      checked={reportRequestFeedback}
+                      onChange={(e) => setReportRequestFeedback(e.target.checked)}
+                    />
+                    <span>{isVi ? 'Yêu cầu Feedback' : 'Request Feedback'}</span>
                   </label>
                   <button
                     type="submit"
@@ -758,7 +1346,17 @@ export const TeamTasksPanel: React.FC<TeamTasksPanelProps> = ({
                     className="px-4 py-2 rounded-xl text-xs font-bold border-0 cursor-pointer shrink-0 disabled:opacity-50"
                     style={{ background: 'var(--accent-fill)', color: 'var(--on-accent)' }}
                   >
-                    {reportBusy ? (isVi ? 'Đang gửi...' : 'Submitting...') : isVi ? 'Nộp báo cáo' : 'Submit Report'}
+                    {reportBusy
+                      ? isVi
+                        ? 'Đang gửi...'
+                        : 'Sending...'
+                      : reportRequestFeedback
+                        ? isVi
+                          ? 'Gửi Mentor (có Feedback)'
+                          : 'Send to Mentor (+Feedback)'
+                        : isVi
+                          ? 'Gửi Mentor'
+                          : 'Send to Mentor'}
                   </button>
                 </div>
               </form>

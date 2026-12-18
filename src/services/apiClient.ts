@@ -49,6 +49,7 @@ import type {
   TeamTaskPriority,
   TeamTaskStatus,
   TeamWeeklyStats,
+  WeeklyMentorTaskSummary,
   ZaloDirectoryResponse,
   ZaloDirectSendResponse,
 } from '../types/team';
@@ -1015,7 +1016,12 @@ export const apiClient = {
     }),
   submitTeamTaskReport: (
     taskId: string,
-    payload: { summary: string; proofUrl?: string; markStatus?: 'in_progress' | 'completed' }
+    payload: {
+      summary: string;
+      proofUrl?: string;
+      markStatus?: 'in_progress' | 'completed';
+      requestFeedback?: boolean;
+    }
   ) =>
     requestJson<{ ok: boolean; task: TeamTask }>(
       `/api/team/tasks/${encodeURIComponent(taskId)}/report`,
@@ -1024,6 +1030,26 @@ export const apiClient = {
         body: JSON.stringify(payload),
       }
     ),
+  getWeeklyMentorTaskSummary: (weekStart?: string) => {
+    const qs = weekStart ? `?weekStart=${encodeURIComponent(weekStart)}` : '';
+    return requestJson<{
+      ok: boolean;
+      summary: WeeklyMentorTaskSummary;
+      emailConfigured: boolean;
+    }>(`/api/team/tasks/weekly-summary${qs}`);
+  },
+  sendWeeklyMentorTaskSummary: (payload?: { weekStart?: string; sendEmail?: boolean }) =>
+    requestJson<{
+      ok: boolean;
+      summary: WeeklyMentorTaskSummary;
+      notifiedCount: number;
+      emailSent: number;
+      emailFailed: number;
+      emailConfigured: boolean;
+    }>('/api/team/tasks/weekly-summary/send', {
+      method: 'POST',
+      body: JSON.stringify(payload || {}),
+    }),
   updateTeamTaskStatus: (taskId: string, status: 'todo' | 'in_progress' | 'completed') =>
     requestJson<{ ok: boolean; task: TeamTask }>(
       `/api/team/tasks/${encodeURIComponent(taskId)}/status`,

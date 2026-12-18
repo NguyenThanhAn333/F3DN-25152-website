@@ -465,7 +465,8 @@ export type TeamNotificationType =
   | 'feedback_replied'
   | 'task_approved'
   | 'task_changes_requested'
-  | 'task_completed';
+  | 'task_completed'
+  | 'weekly_mentor_digest';
 
 export interface TeamMentor {
   id: string;
@@ -625,6 +626,7 @@ export interface TeamManagementState {
   notifications: TeamNotification[];
   reminderBot?: ReminderBotConfig;
   reminderLogs?: ReminderDeliveryLog[];
+  lastWeeklyMentorDigestWeek?: string;
 }
 
 export interface DatabaseState {

@@ -2245,13 +2245,35 @@ export async function checkAndRunScheduledReminders(): Promise<void> {
   try {
     const db = await readDb();
     const cfg = normalizeReminderBotConfig(db.teamManagement?.reminderBot);
+    const vn = getNowVnParts();
+    const currentMinutes = vn.hour * 60 + vn.minute;
+
+    // Auto-send Weekly Mentor Task Summary once per week on Sunday >= 19:00 VN
+    try {
+      const vnDate = new Date(Date.now() + 7 * 60 * 60 * 1000);
+      const isSundayVn = vnDate.getUTCDay() === 0;
+      if (isSundayVn && currentMinutes >= 19 * 60) {
+        const { getMondayOfWeek, sendWeeklyMentorTaskSummary } = await import('./team.js');
+        const thisWeekStart = getMondayOfWeek(vn.dateKey);
+        if (db.teamManagement?.lastWeeklyMentorDigestWeek !== thisWeekStart) {
+          const wRes = await sendWeeklyMentorTaskSummary({
+            weekStart: thisWeekStart,
+            triggeredBy: 'scheduler',
+            sendEmail: true,
+          });
+          console.log(
+            `[F3DN Weekly Mentor Digest] Auto-sent (${thisWeekStart}): tasks=${wRes.summary.totalTasks}, notified=${wRes.notifiedCount}, emailSent=${wRes.emailSent}`
+          );
+        }
+      }
+    } catch (weeklyErr) {
+      console.error('[F3DN Weekly Mentor Digest] Scheduler error:', weeklyErr);
+    }
+
     if (!cfg.enabled) return;
     if (!cfg.gmailEnabled && !cfg.zaloEnabled) return;
-
-    const vn = getNowVnParts();
     if (cfg.lastAutoRunDateVn === vn.dateKey) return;
 
-    const currentMinutes = vn.hour * 60 + vn.minute;
     const targetMinutes = cfg.sendHourVn * 60 + cfg.sendMinuteVn;
     if (currentMinutes < targetMinutes) return;
 

@@ -2,7 +2,7 @@ import crypto from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { getSessionFromRequest } from './auth.js';
 import { readJsonBody, sanitizeString, sendJson } from './http.js';
-import { isMailConfigured } from './mailer.js';
+import { isMailConfigured, sendCustomEmail } from './mailer.js';
 import {
   buildMemberReminderDigests,
   type DirectZaloMentionInput,
@@ -315,6 +315,301 @@ function buildTeamRoster(db: DatabaseState, helpers: TeamHandlerHelpers): Roster
   }
 
   return roster;
+}
+
+export interface WeeklyMentorMemberTaskItem {
+  id: string;
+  date: string;
+  dateDisplay: string;
+  title: string;
+  status: TeamTaskStatus;
+  completed: boolean;
+  feedbackRequested: boolean;
+}
+
+export interface WeeklyMentorMemberSummary {
+  memberKey: string;
+  displayName: string;
+  department: TeamParticipantDepartment;
+  className?: string;
+  totalTasks: number;
+  incompleteCount: number;
+  completedCount: number;
+  tasks: WeeklyMentorMemberTaskItem[];
+}
+
+export interface WeeklyMentorTaskSummary {
+  weekStart: string;
+  weekEnd: string;
+  totalTasks: number;
+  totalIncomplete: number;
+  totalCompleted: number;
+  members: WeeklyMentorMemberSummary[];
+  summaryText: string;
+  lastSentWeek?: string;
+}
+
+function formatIsoToDm(iso: string): string {
+  const m = iso.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  return m ? `${m[3]}/${m[2]}` : iso;
+}
+
+function escapeHtmlBasic(str: string): string {
+  return str
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+export function buildWeeklyMentorTaskSummary(
+  db: DatabaseState,
+  weekStartInput?: string | null,
+  helpers?: TeamHandlerHelpers
+): WeeklyMentorTaskSummary {
+  const team = ensureTeamState(db);
+  const weekStart = getMondayOfWeek(weekStartInput || undefined);
+  const weekEnd = addDaysIso(weekStart, 6);
+
+  const memberMap = new Map<string, WeeklyMentorMemberSummary>();
+  if (helpers) {
+    for (const r of buildTeamRoster(db, helpers)) {
+      if (r.department === 'mentor') continue;
+      memberMap.set(r.memberKey, {
+        memberKey: r.memberKey,
+        displayName: r.displayName,
+        department: r.department,
+        className: r.className,
+        totalTasks: 0,
+        incompleteCount: 0,
+        completedCount: 0,
+        tasks: [],
+      });
+    }
+  } else {
+    for (const m of getAllowedMembers(db).filter((x) => x.enabled)) {
+      memberMap.set(m.id, {
+        memberKey: m.id,
+        displayName: m.displayName,
+        department: m.department,
+        className: m.className,
+        totalTasks: 0,
+        incompleteCount: 0,
+        completedCount: 0,
+        tasks: [],
+      });
+    }
+  }
+
+  let totalTasks = 0;
+  let totalIncomplete = 0;
+  let totalCompleted = 0;
+
+  for (const task of team.tasks) {
+    const rawDate =
+      task.dueDate && parseIsoUtc(task.dueDate)
+        ? task.dueDate
+        : (task.createdAt || '').slice(0, 10);
+    if (!rawDate || rawDate < weekStart || rawDate > weekEnd) continue;
+
+    const isDone = task.status === 'completed';
+    totalTasks += 1;
+    if (isDone) totalCompleted += 1;
+    else totalIncomplete += 1;
+
+    const assignees =
+      task.assignees.length > 0
+        ? task.assignees
+        : [
+            {
+              memberKey: '__unassigned__',
+              displayName: 'Chưa phân công',
+              department: 'tech' as TeamParticipantDepartment,
+            },
+          ];
+
+    for (const a of assignees) {
+      let bucket = memberMap.get(a.memberKey);
+      if (!bucket) {
+        bucket = {
+          memberKey: a.memberKey,
+          displayName: a.displayName,
+          department: a.department,
+          totalTasks: 0,
+          incompleteCount: 0,
+          completedCount: 0,
+          tasks: [],
+        };
+        memberMap.set(a.memberKey, bucket);
+      }
+      bucket.totalTasks += 1;
+      if (isDone) bucket.completedCount += 1;
+      else bucket.incompleteCount += 1;
+      bucket.tasks.push({
+        id: task.id,
+        date: rawDate,
+        dateDisplay: formatIsoToDm(rawDate),
+        title: task.title,
+        status: task.status,
+        completed: isDone,
+        feedbackRequested: Boolean(task.feedbackRequested),
+      });
+    }
+  }
+
+  const members = Array.from(memberMap.values())
+    .map((m) => ({
+      ...m,
+      tasks: m.tasks.sort((a, b) => a.date.localeCompare(b.date) || a.title.localeCompare(b.title, 'vi')),
+    }))
+    .sort((a, b) => {
+      if (b.incompleteCount !== a.incompleteCount) return b.incompleteCount - a.incompleteCount;
+      if (b.totalTasks !== a.totalTasks) return b.totalTasks - a.totalTasks;
+      return a.displayName.localeCompare(b.displayName, 'vi');
+    });
+
+  const activeMembers = members.filter((m) => m.totalTasks > 0);
+  const headerRange = `${formatIsoToDm(weekStart)} – ${formatIsoToDm(weekEnd)}/${weekEnd.slice(0, 4)}`;
+  const lines: string[] = [
+    `TỔNG HỢP TASK TUẦN (${headerRange}) · F3DN #25152`,
+    `Tổng: ${totalTasks} task · Hoàn thành: ${totalCompleted} · Chưa hoàn thành: ${totalIncomplete}`,
+    '',
+  ];
+
+  if (activeMembers.length === 0) {
+    lines.push('Chưa có task nào được giao trong tuần này.');
+  } else {
+    for (const m of activeMembers) {
+      lines.push(
+        `${m.displayName}  |  Tổng số task: ${m.totalTasks}  |  Số chưa hoàn thành: ${m.incompleteCount}`
+      );
+      for (const t of m.tasks) {
+        const tag = t.completed ? 'Đã xong' : t.feedbackRequested ? 'Chờ Feedback' : 'Chưa xong';
+        lines.push(`  • Ngày ${t.dateDisplay} — ${t.title} [${tag}]`);
+      }
+      lines.push('');
+    }
+  }
+
+  return {
+    weekStart,
+    weekEnd,
+    totalTasks,
+    totalIncomplete,
+    totalCompleted,
+    members,
+    summaryText: lines.join('\n').trim(),
+    lastSentWeek: team.lastWeeklyMentorDigestWeek,
+  };
+}
+
+export async function sendWeeklyMentorTaskSummary(opts: {
+  weekStart?: string;
+  triggeredBy: 'manual' | 'scheduler';
+  actorName?: string;
+  sendEmail?: boolean;
+  helpers?: TeamHandlerHelpers;
+}): Promise<{
+  ok: boolean;
+  summary: WeeklyMentorTaskSummary;
+  notifiedCount: number;
+  emailSent: number;
+  emailFailed: number;
+  emailConfigured: boolean;
+}> {
+  let summary!: WeeklyMentorTaskSummary;
+  let notifiedCount = 0;
+  let mentorEmails: string[] = [];
+
+  await mutateDb((db) => {
+    const team = ensureTeamState(db);
+    summary = buildWeeklyMentorTaskSummary(db, opts.weekStart, opts.helpers);
+
+    const managerKeys = opts.helpers
+      ? getManagerKeys(db, opts.helpers)
+      : Array.from(
+          new Set([
+            ...team.mentors.filter((m) => m.enabled).map((m) => m.id),
+            ...(db.users || []).filter((u) => u.role === 'admin').map((u) => `user_${u.id}`),
+          ])
+        );
+
+    const rangeLabel = `${formatIsoToDm(summary.weekStart)}–${formatIsoToDm(summary.weekEnd)}`;
+    const activeCount = summary.members.filter((m) => m.totalTasks > 0).length;
+    pushTeamNotifications(team, managerKeys, {
+      type: 'weekly_mentor_digest',
+      title: `Tổng hợp Task tuần ${rangeLabel}`,
+      message: `${summary.totalTasks} task (${summary.totalIncomplete} chưa xong) · ${activeCount} thành viên. Xem chi tiết trong tab Task & Báo cáo.`,
+      actorName: opts.actorName || 'F3DN Weekly Bot',
+    });
+    notifiedCount = managerKeys.length;
+    team.lastWeeklyMentorDigestWeek = summary.weekStart;
+    summary.lastSentWeek = summary.weekStart;
+
+    mentorEmails = Array.from(
+      new Set(
+        team.mentors
+          .filter((m) => m.enabled && EMAIL_RE.test((m.email || '').trim()))
+          .map((m) => m.email.trim().toLowerCase())
+      )
+    );
+  });
+
+  const emailConfigured = isMailConfigured();
+  let emailSent = 0;
+  let emailFailed = 0;
+
+  if (opts.sendEmail !== false && emailConfigured && mentorEmails.length > 0) {
+    const rangeLabel = `${formatIsoToDm(summary.weekStart)} – ${formatIsoToDm(summary.weekEnd)}/${summary.weekEnd.slice(0, 4)}`;
+    const subject = `[F3DN #25152] Tổng hợp Task tuần ${rangeLabel} (${summary.totalIncomplete} chưa xong)`;
+    const activeMembers = summary.members.filter((m) => m.totalTasks > 0);
+    const htmlBlocks =
+      activeMembers.length === 0
+        ? '<p style="color:#475569;">Chưa có task nào trong tuần này.</p>'
+        : activeMembers
+            .map(
+              (m) => `
+          <div style="margin-bottom:14px;padding:12px 14px;border:1px solid #cbd5e1;border-radius:10px;background:#ffffff;">
+            <div style="font-size:14px;font-weight:700;color:#0f172a;">
+              ${escapeHtmlBasic(m.displayName)}
+              <span style="font-weight:500;color:#475569;font-size:12px;"> — Tổng: ${m.totalTasks} · Chưa xong: <strong style="color:${m.incompleteCount > 0 ? '#dc2626' : '#16a34a'};">${m.incompleteCount}</strong></span>
+            </div>
+            <ul style="margin:6px 0 0;padding-left:18px;font-size:13px;color:#334155;">
+              ${m.tasks
+                .map(
+                  (t) =>
+                    `<li><strong>Ngày ${escapeHtmlBasic(t.dateDisplay)}</strong> — ${escapeHtmlBasic(t.title)} <span style="color:${t.completed ? '#16a34a' : '#d97706'};">[${t.completed ? 'Đã xong' : t.feedbackRequested ? 'Chờ Feedback' : 'Chưa xong'}]</span></li>`
+                )
+                .join('')}
+            </ul>
+          </div>`
+            )
+            .join('');
+
+    const html = `<!doctype html><html><body style="font-family:Segoe UI,Arial,sans-serif;background:#f1f5f9;padding:20px;color:#0f172a;">
+      <div style="max-width:640px;margin:0 auto;background:#f8fafc;border-radius:14px;padding:20px;border:1px solid #e2e8f0;">
+        <h2 style="margin:0 0 6px;font-size:18px;">Tổng hợp Task tuần ${escapeHtmlBasic(rangeLabel)}</h2>
+        <p style="margin:0 0 16px;font-size:13px;color:#475569;">Tổng: <strong>${summary.totalTasks}</strong> · Đã xong: <strong>${summary.totalCompleted}</strong> · Chưa hoàn thành: <strong style="color:#dc2626;">${summary.totalIncomplete}</strong></p>
+        ${htmlBlocks}
+        <p style="margin:16px 0 0;font-size:12px;color:#64748b;">Xem chi tiết tại <a href="https://25152.vn/#/team">25152.vn/#/team</a> · F3DN #25152</p>
+      </div>
+    </body></html>`;
+
+    for (const to of mentorEmails) {
+      const mailRes = await sendCustomEmail({ to, subject, html, text: summary.summaryText });
+      if (mailRes.sent) emailSent += 1;
+      else emailFailed += 1;
+    }
+  }
+
+  return {
+    ok: true,
+    summary,
+    notifiedCount,
+    emailSent,
+    emailFailed,
+    emailConfigured,
+  };
 }
 
 function getManagerKeys(db: DatabaseState, helpers: TeamHandlerHelpers): string[] {
@@ -1382,6 +1677,49 @@ export async function handleTeamRoutes(
   }
 
   // ---------------------------------------------------------------------------
+  // 6b. GET /api/team/tasks/weekly-summary & POST /api/team/tasks/weekly-summary/send
+  // ---------------------------------------------------------------------------
+  if (path === '/api/team/tasks/weekly-summary' && method === 'GET') {
+    if (!identity.canManage) {
+      sendJson(res, 403, { error: MANAGER_ONLY_ERROR, code: 'MANAGER_ONLY' });
+      return true;
+    }
+    const weekStartParam = url.searchParams.get('weekStart');
+    const db = await readDb();
+    const summary = buildWeeklyMentorTaskSummary(db, weekStartParam, helpers);
+    sendJson(res, 200, { ok: true, summary, emailConfigured: isMailConfigured() });
+    return true;
+  }
+
+  if (path === '/api/team/tasks/weekly-summary/send' && method === 'POST') {
+    if (!identity.canManage) {
+      sendJson(res, 403, { error: MANAGER_ONLY_ERROR, code: 'MANAGER_ONLY' });
+      return true;
+    }
+    const body = await parseJsonOrError(req, res);
+    if (!body) return true;
+    const weekStart = sanitizeString(body.weekStart, 16) || undefined;
+    const sendEmail = body.sendEmail !== false;
+    const result = await sendWeeklyMentorTaskSummary({
+      weekStart,
+      triggeredBy: 'manual',
+      actorName: identity.displayName,
+      sendEmail,
+      helpers,
+    });
+    await mutateDb((db) => {
+      helpers.pushActivity(
+        db,
+        identity.user.id,
+        'team',
+        `Gửi tổng hợp Task tuần ${result.summary.weekStart} tới Mentor (${result.notifiedCount} thông báo, ${result.emailSent} email)`
+      );
+    });
+    sendJson(res, 200, result);
+    return true;
+  }
+
+  // ---------------------------------------------------------------------------
   // 7. PATCH /api/team/tasks/:id & DELETE /api/team/tasks/:id (Manager only)
   // ---------------------------------------------------------------------------
   const taskSingleMatch = path.match(/^\/api\/team\/tasks\/([^/]+)$/);
@@ -1538,6 +1876,7 @@ export async function handleTeamRoutes(
     const markStatusRaw = sanitizeString(body.markStatus, 32);
     const markStatus =
       markStatusRaw === 'in_progress' || markStatusRaw === 'completed' ? markStatusRaw : undefined;
+    const requestFeedback = Boolean(body.requestFeedback);
 
     let updatedTask: TeamTask | null = null;
 
@@ -1559,9 +1898,12 @@ export async function handleTeamRoutes(
 
       if (markStatus === 'completed') {
         task.status = 'completed';
-        task.feedbackRequested = false;
+        task.feedbackRequested = requestFeedback;
         task.completedAt = now;
         task.completedBy = identity.displayName;
+      } else if (requestFeedback) {
+        task.status = 'review_requested';
+        task.feedbackRequested = true;
       } else if (markStatus === 'in_progress' || task.status === 'todo' || task.status === 'changes_requested') {
         task.status = 'in_progress';
         task.feedbackRequested = false;
@@ -1570,6 +1912,19 @@ export async function handleTeamRoutes(
         task.approvedAt = undefined;
         task.approvedBy = undefined;
       }
+
+      if (requestFeedback) {
+        task.feedbackThread.push({
+          id: `fb_${Date.now()}_${crypto.randomBytes(2).toString('hex')}`,
+          kind: 'request',
+          authorKey: identity.memberKey,
+          authorName: identity.displayName,
+          authorRole: identity.teamRole as TeamMemberRole,
+          message: summary,
+          createdAt: now,
+        });
+      }
+
       task.updatedAt = now;
       updatedTask = task;
 
@@ -1578,10 +1933,15 @@ export async function handleTeamRoutes(
         team,
         managerKeys,
         {
-          type: markStatus === 'completed' ? 'task_completed' : 'task_report',
+          type: requestFeedback
+            ? 'feedback_requested'
+            : markStatus === 'completed'
+              ? 'task_completed'
+              : 'task_report',
           taskId: task.id,
-          title:
-            markStatus === 'completed'
+          title: requestFeedback
+            ? `Cần Feedback (${markStatus === 'completed' ? 'Đã xong' : 'Báo cáo'}): ${task.title}`
+            : markStatus === 'completed'
               ? `Hoàn thành Task: ${task.title}`
               : `Báo cáo mới: ${task.title}`,
           message: `${identity.displayName}: ${summary.slice(0, 180)}`,

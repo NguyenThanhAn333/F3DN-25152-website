@@ -2,6 +2,29 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import './community-micro-interactions.css';
 import './activity-swipe-u071.css';
 
+const STORAGE_ACTIVITY_READ = 'f3dn_activity_read_v1';
+const STORAGE_ACTIVITY_DELETED = 'f3dn_activity_deleted_v1';
+const ALL_ACTIVITY_IDS = ['act-1', 'act-2', 'act-3', 'act-4'] as const;
+
+export function getStoredUnreadActivityCount(): number {
+  if (typeof window === 'undefined') return 3;
+  try {
+    const rawRead = window.localStorage.getItem(STORAGE_ACTIVITY_READ);
+    const readMap: Record<string, boolean> = rawRead ? JSON.parse(rawRead) : { 'act-4': true };
+    const rawDel = window.localStorage.getItem(STORAGE_ACTIVITY_DELETED);
+    const delList: string[] = rawDel ? JSON.parse(rawDel) : [];
+    return ALL_ACTIVITY_IDS.filter((id) => !delList.includes(id) && !readMap[id]).length;
+  } catch {
+    return 3;
+  }
+}
+
+export interface ActivityNavTarget {
+  kind: 'post' | 'profile';
+  handle?: string;
+  postId?: string;
+}
+
 interface ActivityItem {
   id: string;
   handle: string;
@@ -12,22 +35,35 @@ interface ActivityItem {
   isMention: boolean;
   read: boolean;
   followBack?: boolean;
+  target: ActivityNavTarget;
 }
 
 interface ActivityNotificationPanelProps {
   isVi: boolean;
   followed: string[];
   onToggleFollow: (handle: string) => void;
+  onUnreadCountChange?: (count: number) => void;
+  onNavigateTarget?: (target: ActivityNavTarget) => void;
 }
 
 export const ActivityNotificationPanel: React.FC<ActivityNotificationPanelProps> = ({
   isVi,
   followed,
   onToggleFollow,
+  onUnreadCountChange,
+  onNavigateTarget,
 }) => {
   const [filter, setFilter] = useState<'all' | 'mentions'>('all');
   const [ringing, setRinging] = useState(false);
-  const [readIds, setReadIds] = useState<Record<string, boolean>>({ 'act-4': true });
+  const [readIds, setReadIds] = useState<Record<string, boolean>>(() => {
+    try {
+      const saved = window.localStorage.getItem(STORAGE_ACTIVITY_READ);
+      if (saved) return JSON.parse(saved) as Record<string, boolean>;
+    } catch {
+      // ignore
+    }
+    return { 'act-4': true };
+  });
   const [optInState, setOptInState] = useState<'prompt' | 'on' | 'later'>(() => {
     try {
       const saved = window.localStorage.getItem('f3dn_notify_optin_v1');
@@ -38,7 +74,31 @@ export const ActivityNotificationPanel: React.FC<ActivityNotificationPanelProps>
     return 'prompt';
   });
   const [previewToast, setPreviewToast] = useState(false);
-  const [deletedIds, setDeletedIds] = useState<string[]>([]);
+  const [deletedIds, setDeletedIds] = useState<string[]>(() => {
+    try {
+      const saved = window.localStorage.getItem(STORAGE_ACTIVITY_DELETED);
+      if (saved) return JSON.parse(saved) as string[];
+    } catch {
+      // ignore
+    }
+    return [];
+  });
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(STORAGE_ACTIVITY_READ, JSON.stringify(readIds));
+    } catch {
+      // ignore
+    }
+  }, [readIds]);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(STORAGE_ACTIVITY_DELETED, JSON.stringify(deletedIds));
+    } catch {
+      // ignore
+    }
+  }, [deletedIds]);
   const [pendingUndoIds, setPendingUndoIds] = useState<string[]>([]);
   const [undoEpoch, setUndoEpoch] = useState(0);
   const [undoPaused, setUndoPaused] = useState(false);
@@ -131,6 +191,7 @@ export const ActivityNotificationPanel: React.FC<ActivityNotificationPanelProps>
         kind: 'mention',
         isMention: true,
         read: !!readIds['act-1'],
+        target: { kind: 'post', postId: 'seed-4', handle: 'f3dn.25152' },
       },
       {
         id: 'act-2',
@@ -142,6 +203,7 @@ export const ActivityNotificationPanel: React.FC<ActivityNotificationPanelProps>
         isMention: false,
         read: !!readIds['act-2'],
         followBack: true,
+        target: { kind: 'profile', handle: 'f3dn.25152' },
       },
       {
         id: 'act-3',
@@ -154,6 +216,7 @@ export const ActivityNotificationPanel: React.FC<ActivityNotificationPanelProps>
         kind: 'code',
         isMention: true,
         read: !!readIds['act-3'],
+        target: { kind: 'post', postId: 'seed-4', handle: 'f3dn.25152' },
       },
       {
         id: 'act-4',
@@ -166,6 +229,7 @@ export const ActivityNotificationPanel: React.FC<ActivityNotificationPanelProps>
         kind: 'system',
         isMention: false,
         read: !!readIds['act-4'],
+        target: { kind: 'post', postId: 'seed-1', handle: 'f3dn.25152' },
       },
     ],
     [isVi, readIds]
@@ -173,6 +237,10 @@ export const ActivityNotificationPanel: React.FC<ActivityNotificationPanelProps>
 
   const activeItems = items.filter((i) => !deletedIds.includes(i.id));
   const unreadCount = activeItems.filter((i) => !i.read).length;
+
+  useEffect(() => {
+    onUnreadCountChange?.(unreadCount);
+  }, [unreadCount, onUnreadCountChange]);
   const visible = filter === 'mentions' ? items.filter((i) => i.isMention) : items;
   const activeVisibleCount = visible.filter((i) => !deletedIds.includes(i.id)).length;
 
@@ -181,13 +249,38 @@ export const ActivityNotificationPanel: React.FC<ActivityNotificationPanelProps>
     window.requestAnimationFrame(() => setRinging(true));
   };
 
+  useEffect(() => {
+    return () => {
+      timersRef.current.forEach((t) => window.clearTimeout(t));
+      timersRef.current = [];
+    };
+  }, []);
+
+  const persistReadMap = (nextMap: Record<string, boolean>, nextDeleted = deletedIds) => {
+    try {
+      window.localStorage.setItem(STORAGE_ACTIVITY_READ, JSON.stringify(nextMap));
+    } catch {
+      // ignore
+    }
+    const nextUnread = ALL_ACTIVITY_IDS.filter((id) => !nextDeleted.includes(id) && !nextMap[id]).length;
+    onUnreadCountChange?.(nextUnread);
+  };
+
   const markRead = (id: string) => {
-    setReadIds((prev) => ({ ...prev, [id]: true }));
+    const nextMap = { ...readIds, [id]: true };
+    persistReadMap(nextMap);
+    setReadIds(nextMap);
   };
 
   const markAllRead = () => {
     const unread = items.filter((i) => !i.read);
     if (unread.length === 0) return;
+    const allReadMap: Record<string, boolean> = { ...readIds };
+    ALL_ACTIVITY_IDS.forEach((id) => {
+      allReadMap[id] = true;
+    });
+    // Persist immediately so leaving the tab mid-animation never reverts read state
+    persistReadMap(allReadMap);
     timersRef.current.forEach((t) => window.clearTimeout(t));
     timersRef.current = [];
     unread.forEach((item, idx) => {
@@ -472,11 +565,13 @@ export const ActivityNotificationPanel: React.FC<ActivityNotificationPanelProps>
                     onClick={() => {
                       if (dragRef.current?.moved) return;
                       markRead(act.id);
+                      onNavigateTarget?.(act.target);
                     }}
                     onKeyDown={(e) => {
                       if (e.key === 'Enter' || e.key === ' ') {
                         e.preventDefault();
                         markRead(act.id);
+                        onNavigateTarget?.(act.target);
                       } else if (e.key === 'Delete' || e.key === 'Backspace') {
                         e.preventDefault();
                         removeNotification(act.id);

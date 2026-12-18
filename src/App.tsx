@@ -14,11 +14,13 @@ import { ErrorBoundary } from './components/ErrorBoundary';
 import { FloatingSidebar } from './components/FloatingSidebar';
 import { GlobalRouteLoader } from './components/GlobalRouteLoader';
 import { ToastStack } from './components/ToastStack';
+import { BrandIntroOverlay } from './components/BrandIntroOverlay';
 import { TurtleCursorFollower } from './ui/TurtleCursorFollower';
 import { HomePage } from './pages/HomePage';
 import { FaqPage } from './pages/FaqPage';
 import { CommunityPage } from './pages/CommunityPage';
 import { GamesPage } from './pages/GamesPage';
+import { LearningHubPage } from './pages/LearningHubPage';
 import { LegalPage } from './pages/LegalPage';
 import { OwnerDashboardPage } from './pages/OwnerDashboardPage';
 import { NotFoundPage } from './pages/NotFoundPage';
@@ -40,7 +42,7 @@ const TeamManagementPage = lazy(() =>
 );
 
 const AppShell: React.FC = () => {
-  const { route, content, theme, navigate, pushToast, lang } = useAppStore();
+  const { route, content, theme, navigate, pushToast, lang, mascotsVisible, toggleMascots } = useAppStore();
   const [transitioning, setTransitioning] = useState(false);
   const [copyOtpBanner, setCopyOtpBanner] = useState<string | null>(null);
   const firstRender = useRef(true);
@@ -83,9 +85,10 @@ const AppShell: React.FC = () => {
       home: 'FPT 3 Da Nang · FTC #25152',
       honor: '3D Honor Gallery — FPT 3 Da Nang',
       faq: `${content.nav.faq} — FPT 3 Da Nang`,
-      community: `${content.nav.community} — FPT 3 Da Nang`,
-      games: `${content.nav.games} — FPT 3 Da Nang`,
-      attendance: `${content.nav.attendance} — FPT 3 Da Nang`,
+      community: `${content.nav.community} — FPT 3 Đà Nẵng`,
+      games: `${content.nav.games} — FPT 3 Đà Nẵng`,
+      learn: `${lang === 'Vietnamese' ? 'Góc học tập STEM' : 'STEM Learning Hub'} — FPT 3 Đà Nẵng`,
+      attendance: `${content.nav.attendance} — FPT 3 Đà Nẵng`,
       team: `${content.nav.team} — FPT 3 Da Nang`,
       terms: `Điều khoản sử dụng — FPT 3 Da Nang`,
       privacy: `Chính sách bảo mật — FPT 3 Da Nang`,
@@ -112,6 +115,7 @@ const AppShell: React.FC = () => {
         </a>
 
         <GlobalRouteLoader visible={transitioning} label={content.ui.loading} />
+        <BrandIntroOverlay isVi={lang === 'Vietnamese'} />
         {copyOtpBanner && (
           <div className="fixed top-20 left-1/2 -translate-x-1/2 z-[120] px-4 py-2.5 rounded-full border shadow-xl flex items-center gap-3"
             style={{ background: 'var(--bg-raised)', borderColor: 'var(--accent)', color: 'var(--fg)' }}
@@ -154,6 +158,7 @@ const AppShell: React.FC = () => {
               {route === 'faq' && <FaqPage />}
               {route === 'community' && <CommunityPage />}
               {route === 'games' && <GamesPage />}
+              {route === 'learn' && <LearningHubPage />}
               {route === 'attendance' && <AttendancePage />}
               {route === 'team' && <TeamManagementPage />}
               {route === 'terms' && <LegalPage doc="terms" />}
@@ -168,9 +173,44 @@ const AppShell: React.FC = () => {
         {route !== 'honor' && <BackToTopButton />}
         {route !== 'honor' && (
           <Suspense fallback={null}>
-            <div className="fixed left-4 bottom-4 z-40 hidden md:block">
-              <MiniNekoBot theme={theme} />
-            </div>
+            {mascotsVisible && (
+              <div className="fixed left-4 bottom-14 z-40 hidden md:block">
+                <MiniNekoBot theme={theme} />
+              </div>
+            )}
+            <button
+              type="button"
+              onClick={toggleMascots}
+              title={
+                lang === 'Vietnamese'
+                  ? mascotsVisible
+                    ? 'Ẩn mèo & rùa linh vật'
+                    : 'Hiện mèo & rùa linh vật'
+                  : mascotsVisible
+                    ? 'Hide cat & turtle mascots'
+                    : 'Show cat & turtle mascots'
+              }
+              className="fixed left-4 bottom-4 z-40 hidden md:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[11px] font-mono font-semibold border cursor-pointer transition hover:scale-105"
+              style={{
+                background: 'var(--bg-glass)',
+                backdropFilter: 'blur(14px)',
+                WebkitBackdropFilter: 'blur(14px)',
+                borderColor: 'var(--line-strong)',
+                color: 'var(--fg-muted)',
+                boxShadow: 'var(--shadow-1)',
+              }}
+            >
+              <span aria-hidden="true">{mascotsVisible ? '🐱' : '👁️'}</span>
+              <span>
+                {lang === 'Vietnamese'
+                  ? mascotsVisible
+                    ? 'Ẩn linh vật'
+                    : 'Hiện linh vật'
+                  : mascotsVisible
+                    ? 'Hide mascots'
+                    : 'Show mascots'}
+              </span>
+            </button>
             <FtcAiAssistant />
           </Suspense>
         )}
@@ -178,7 +218,7 @@ const AppShell: React.FC = () => {
         <AuthModal />
         <CommandPalette />
         <ToastStack />
-        <TurtleCursorFollower />
+        {mascotsVisible && <TurtleCursorFollower />}
       </div>
     </MotionConfig>
   );

@@ -17,6 +17,7 @@ const STORAGE_LANG = 'f3dn_lang';
 const STORAGE_THEME = 'f3dn_theme';
 const STORAGE_USER = 'f3dn_user_v1';
 const STORAGE_SITE_CONFIG = 'f3dn_site_config_v1';
+const STORAGE_MASCOTS = 'f3dn_mascots_visible_v1';
 
 const DEFAULT_SITE_CONFIG: SiteConfig = {
   simEnabled: true,
@@ -24,19 +25,21 @@ const DEFAULT_SITE_CONFIG: SiteConfig = {
   overrides: { Vietnamese: {}, English: {} },
   customImages: [],
   hiddenImageFiles: [],
+  teamMembers: [],
 };
 
 function parseRouteFromHash(): { route: AppRoute; section: HomeSectionId | null } {
   if (typeof window === 'undefined') return { route: 'home', section: null };
   const raw = window.location.hash.replace(/^#/, '').split('?')[0].trim();
   if (!raw || raw === '/' || raw === 'home') return { route: 'home', section: 'home' };
-  if (raw === 'about' || raw === 'achievements' || raw === 'contact') {
+  if (raw === 'about' || raw === 'seasons' || raw === 'achievements' || raw === 'sponsors' || raw === 'contact') {
     return { route: 'home', section: raw };
   }
   const clean = raw.replace(/^\/+/, '').toLowerCase();
   if (clean === 'honor') return { route: 'honor', section: null };
   if (clean === 'faq') return { route: 'home', section: 'faq' };
   if (clean === 'community') return { route: 'community', section: null };
+  if (clean === 'learn') return { route: 'learn', section: null };
   if (clean === 'games') return { route: 'home', section: 'games' };
   if (clean === 'attendance') return { route: 'attendance', section: null };
   if (clean === 'team') return { route: 'team', section: null };
@@ -99,6 +102,8 @@ interface AppContextValue {
   siteConfig: SiteConfig;
   setSiteConfig: (next: SiteConfig) => void;
   refreshSiteConfig: () => Promise<void>;
+  mascotsVisible: boolean;
+  toggleMascots: () => void;
 }
 
 const AppContext = createContext<AppContextValue | null>(null);
@@ -178,11 +183,27 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         },
         customImages: Array.isArray(parsed.customImages) ? parsed.customImages : [],
         hiddenImageFiles: Array.isArray(parsed.hiddenImageFiles) ? parsed.hiddenImageFiles : [],
+        teamMembers: Array.isArray(parsed.teamMembers) ? parsed.teamMembers : [],
       };
     } catch {
       return DEFAULT_SITE_CONFIG;
     }
   });
+  const [mascotsVisible, setMascotsVisible] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return true;
+    return window.localStorage.getItem(STORAGE_MASCOTS) !== '0';
+  });
+  const toggleMascots = useCallback(() => {
+    setMascotsVisible((prev) => {
+      const next = !prev;
+      try {
+        window.localStorage.setItem(STORAGE_MASCOTS, next ? '1' : '0');
+      } catch {
+        // ignore
+      }
+      return next;
+    });
+  }, []);
 
   const setSiteConfig = useCallback((next: SiteConfig) => {
     setSiteConfigState(next);
@@ -696,6 +717,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       siteConfig,
       setSiteConfig,
       refreshSiteConfig,
+      mascotsVisible,
+      toggleMascots,
     }),
     [
       lang,
@@ -727,6 +750,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       siteConfig,
       setSiteConfig,
       refreshSiteConfig,
+      mascotsVisible,
+      toggleMascots,
     ]
   );
 

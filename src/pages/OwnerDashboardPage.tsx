@@ -13,7 +13,7 @@ export function isWebsiteOwner(user?: { email?: string; isOwner?: boolean } | nu
   return OWNER_EMAILS.includes(email);
 }
 
-type OwnerTab = 'site' | 'gallery' | 'users' | 'posts' | 'contacts' | 'chat' | 'activity';
+type OwnerTab = 'site' | 'members' | 'gallery' | 'users' | 'posts' | 'contacts' | 'chat' | 'activity';
 
 function compressGalleryImage(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -90,6 +90,13 @@ export const OwnerDashboardPage: React.FC = () => {
   const allowed = isWebsiteOwner(user);
 
   const [tab, setTab] = useState<OwnerTab>('site');
+  const [tmEditId, setTmEditId] = useState<string | null>(null);
+  const [tmName, setTmName] = useState('');
+  const [tmRole, setTmRole] = useState('');
+  const [tmAvatar, setTmAvatar] = useState('');
+  const [tmBio, setTmBio] = useState('');
+  const [tmGroup, setTmGroup] = useState<'leader' | 'member'>('member');
+  const [tmSaving, setTmSaving] = useState(false);
   const [data, setData] = useState<OwnerOverviewResponse | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -496,6 +503,7 @@ export const OwnerDashboardPage: React.FC = () => {
             {(
               [
                 ['site', isVi ? 'Nội dung & Sim' : 'Site & Sim'],
+                ['members', isVi ? `Thành viên (${siteConfig.teamMembers?.length ?? 0})` : `Members (${siteConfig.teamMembers?.length ?? 0})`],
                 ['gallery', isVi ? `Hình ảnh (${siteConfig.customImages.length})` : `Gallery (${siteConfig.customImages.length})`],
                 ['users', isVi ? `Người dùng (${data?.users.length ?? 0})` : `Users (${data?.users.length ?? 0})`],
                 ['posts', isVi ? `Bài viết (${data?.posts.length ?? 0})` : `Posts (${data?.posts.length ?? 0})`],
@@ -537,6 +545,261 @@ export const OwnerDashboardPage: React.FC = () => {
           className="rounded-3xl border overflow-hidden divide-y"
           style={{ background: 'var(--bg-raised)', borderColor: 'var(--line-strong)' }}
         >
+          {tab === 'members' && (
+            <div className="p-5 sm:p-7 space-y-6">
+              <div className="space-y-1">
+                <h3 className="text-lg font-bold" style={{ color: 'var(--fg)' }}>
+                  {isVi ? 'Quản lý thành viên hiển thị trên Trang chủ' : 'Homepage Team Members Roster'}
+                </h3>
+                <p className="text-xs" style={{ color: 'var(--fg-muted)' }}>
+                  {isVi
+                    ? 'Thêm, chỉnh sửa hoặc xóa thành viên thật (tên, vai trò, ảnh đại diện). Khi có thành viên, Trang chủ sẽ tự động hiển thị danh sách này.'
+                    : 'Add, edit, or remove real team members (name, role, photo). Once added, they render automatically on the Homepage.'}
+                </p>
+              </div>
+
+              {/* Add / Edit Member Form */}
+              <form
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  const name = tmName.trim();
+                  const role = tmRole.trim();
+                  if (!name || !role) {
+                    pushToast({
+                      title: isVi ? 'Vui lòng nhập đủ Họ tên và Vai trò' : 'Please enter both Name and Role',
+                      type: 'warning',
+                    });
+                    return;
+                  }
+                  setTmSaving(true);
+                  try {
+                    const current = siteConfig.teamMembers || [];
+                    const entry = {
+                      id: tmEditId || `tm-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+                      name,
+                      role,
+                      avatarUrl: tmAvatar.trim() || undefined,
+                      bio: tmBio.trim() || undefined,
+                      group: tmGroup,
+                    };
+                    const nextList = tmEditId
+                      ? current.map((m) => (m.id === tmEditId ? entry : m))
+                      : [...current, entry];
+                    const res = await apiClient.ownerUpdateSiteConfig({ teamMembers: nextList });
+                    if (res?.config) {
+                      setSiteConfig(res.config);
+                    }
+                    setTmEditId(null);
+                    setTmName('');
+                    setTmRole('');
+                    setTmAvatar('');
+                    setTmBio('');
+                    setTmGroup('member');
+                    pushToast({
+                      title: isVi
+                        ? tmEditId
+                          ? 'Đã cập nhật thành viên!'
+                          : 'Đã thêm thành viên lên Trang chủ!'
+                        : tmEditId
+                          ? 'Member updated!'
+                          : 'Member added to Homepage!',
+                      type: 'success',
+                    });
+                  } catch (err) {
+                    pushToast({
+                      title: err instanceof Error ? err.message : 'Error',
+                      type: 'error',
+                    });
+                  } finally {
+                    setTmSaving(false);
+                  }
+                }}
+                className="rounded-2xl p-4 sm:p-5 border space-y-3"
+                style={{ background: 'var(--bg-high)', borderColor: 'var(--line)' }}
+              >
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <input
+                    type="text"
+                    value={tmName}
+                    onChange={(e) => setTmName(e.target.value)}
+                    placeholder={isVi ? 'Họ và tên (VD: Lê Bá Thiện Nhân)' : 'Full name'}
+                    className="px-3.5 py-2 rounded-xl border text-sm"
+                    style={{ background: 'var(--bg-raised)', borderColor: 'var(--line-strong)', color: 'var(--fg)' }}
+                    required
+                  />
+                  <input
+                    type="text"
+                    value={tmRole}
+                    onChange={(e) => setTmRole(e.target.value)}
+                    placeholder={isVi ? 'Vai trò (VD: Tech Lead · Lập trình)' : 'Role (e.g. Tech Lead · Software)'}
+                    className="px-3.5 py-2 rounded-xl border text-sm"
+                    style={{ background: 'var(--bg-raised)', borderColor: 'var(--line-strong)', color: 'var(--fg)' }}
+                    required
+                  />
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <input
+                    type="text"
+                    value={tmAvatar}
+                    onChange={(e) => setTmAvatar(e.target.value)}
+                    placeholder={isVi ? 'Link ảnh đại diện (URL hoặc tải file bên cạnh)' : 'Avatar URL (or upload file)'}
+                    className="sm:col-span-2 px-3.5 py-2 rounded-xl border text-sm"
+                    style={{ background: 'var(--bg-raised)', borderColor: 'var(--line-strong)', color: 'var(--fg)' }}
+                  />
+                  <label
+                    className="px-3.5 py-2 rounded-xl border text-xs font-semibold flex items-center justify-center cursor-pointer"
+                    style={{ background: 'var(--bg-raised)', borderColor: 'var(--line-strong)', color: 'var(--fg)' }}
+                  >
+                    📷 {isVi ? 'Tải ảnh từ máy' : 'Upload photo'}
+                    <input
+                      type="file"
+                      accept="image/*"
+                      className="hidden"
+                      onChange={(e) => {
+                        const file = e.target.files?.[0];
+                        if (!file) return;
+                        const reader = new FileReader();
+                        reader.onload = () => {
+                          if (typeof reader.result === 'string') setTmAvatar(reader.result);
+                        };
+                        reader.readAsDataURL(file);
+                      }}
+                    />
+                  </label>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <input
+                    type="text"
+                    value={tmBio}
+                    onChange={(e) => setTmBio(e.target.value)}
+                    placeholder={isVi ? 'Mô tả ngắn (tùy chọn)' : 'Short bio (optional)'}
+                    className="sm:col-span-2 px-3.5 py-2 rounded-xl border text-sm"
+                    style={{ background: 'var(--bg-raised)', borderColor: 'var(--line-strong)', color: 'var(--fg)' }}
+                  />
+                  <select
+                    value={tmGroup}
+                    onChange={(e) => setTmGroup(e.target.value === 'leader' ? 'leader' : 'member')}
+                    className="px-3.5 py-2 rounded-xl border text-sm"
+                    style={{ background: 'var(--bg-raised)', borderColor: 'var(--line-strong)', color: 'var(--fg)' }}
+                  >
+                    <option value="member">{isVi ? 'Thành viên' : 'Member'}</option>
+                    <option value="leader">{isVi ? 'Ban điều hành' : 'Leadership'}</option>
+                  </select>
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="submit"
+                    disabled={tmSaving}
+                    className="f3-btn f3-btn-primary text-xs py-2 px-4"
+                  >
+                    {tmSaving
+                      ? '...'
+                      : tmEditId
+                        ? isVi
+                          ? 'Lưu thay đổi'
+                          : 'Save Changes'
+                        : isVi
+                          ? '+ Thêm thành viên'
+                          : '+ Add Member'}
+                  </button>
+                  {tmEditId && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setTmEditId(null);
+                        setTmName('');
+                        setTmRole('');
+                        setTmAvatar('');
+                        setTmBio('');
+                        setTmGroup('member');
+                      }}
+                      className="f3-btn f3-btn-line text-xs py-2 px-4"
+                    >
+                      {isVi ? 'Hủy sửa' : 'Cancel'}
+                    </button>
+                  )}
+                </div>
+              </form>
+
+              {/* Current Team Members List */}
+              {(siteConfig.teamMembers || []).length === 0 ? (
+                <p className="text-xs italic" style={{ color: 'var(--fg-muted)' }}>
+                  {isVi
+                    ? 'Chưa có thành viên nào được thêm. Trang chủ hiện đang hiển thị thẻ tổng quan đội tuyển (không hiện 15 thẻ trống).'
+                    : 'No members added yet. Homepage currently shows the clean team overview card.'}
+                </p>
+              ) : (
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                  {(siteConfig.teamMembers || []).map((m) => (
+                    <div
+                      key={m.id}
+                      className="rounded-2xl p-3.5 border flex items-center justify-between gap-3"
+                      style={{ background: 'var(--bg-high)', borderColor: 'var(--line)' }}
+                    >
+                      <div className="flex items-center gap-3 min-w-0">
+                        <div
+                          className="w-11 h-11 rounded-xl overflow-hidden shrink-0 flex items-center justify-center font-mono font-bold text-sm"
+                          style={{ background: 'var(--accent-soft)', color: 'var(--accent)' }}
+                        >
+                          {m.avatarUrl ? (
+                            <img src={m.avatarUrl} alt={m.name} className="w-full h-full object-cover" />
+                          ) : (
+                            m.name.charAt(0).toUpperCase()
+                          )}
+                        </div>
+                        <div className="min-w-0">
+                          <p className="text-sm font-bold truncate" style={{ color: 'var(--fg)' }}>
+                            {m.name}
+                          </p>
+                          <p className="text-xs truncate" style={{ color: 'var(--fg-muted)' }}>
+                            {m.role}
+                          </p>
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setTmEditId(m.id);
+                            setTmName(m.name);
+                            setTmRole(m.role);
+                            setTmAvatar(m.avatarUrl || '');
+                            setTmBio(m.bio || '');
+                            setTmGroup(m.group === 'leader' ? 'leader' : 'member');
+                          }}
+                          className="px-2.5 py-1 rounded-lg text-[11px] font-semibold border cursor-pointer"
+                          style={{ background: 'var(--bg-raised)', borderColor: 'var(--line-strong)', color: 'var(--fg)' }}
+                        >
+                          {isVi ? 'Sửa' : 'Edit'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            const nextList = (siteConfig.teamMembers || []).filter((x) => x.id !== m.id);
+                            try {
+                              const res = await apiClient.ownerUpdateSiteConfig({ teamMembers: nextList });
+                              if (res?.config) setSiteConfig(res.config);
+                              pushToast({ title: isVi ? 'Đã xóa thành viên' : 'Member removed', type: 'info' });
+                            } catch (err) {
+                              pushToast({
+                                title: err instanceof Error ? err.message : 'Error',
+                                type: 'error',
+                              });
+                            }
+                          }}
+                          className="px-2.5 py-1 rounded-lg text-[11px] font-semibold border cursor-pointer text-rose-400"
+                          style={{ background: 'var(--bg-raised)', borderColor: 'rgba(244,63,94,0.35)' }}
+                        >
+                          {isVi ? 'Xóa' : 'Del'}
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+
           {tab === 'site' && (
             <div className="p-5 sm:p-6 space-y-6">
               {/* F3Sim 1.0 On/Off Toggle Card */}

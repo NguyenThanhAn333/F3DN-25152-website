@@ -1,15 +1,29 @@
 import React, { useEffect, useRef } from 'react';
 import { HeroSection } from '../sections/HeroSection';
 import { AboutSection } from '../sections/AboutSection';
+import { SeasonsSection } from '../sections/SeasonsSection';
 import { AchievementsSection } from '../sections/AchievementsSection';
+import { SponsorsSection } from '../sections/SponsorsSection';
 import { ContactSection } from '../sections/ContactSection';
 import { CommunitySection } from '../sections/CommunitySection';
 import { GamesSection } from '../sections/GamesSection';
+import { LearningHubPreviewSection } from './LearningHubPage';
 import { FaqPage } from './FaqPage';
 import { useAppStore } from '../store/appStore';
 import type { HomeSectionId } from '../types';
 
-const SECTION_IDS: HomeSectionId[] = ['home', 'about', 'achievements', 'faq', 'community', 'games', 'contact'];
+const SECTION_IDS: HomeSectionId[] = [
+  'home',
+  'about',
+  'seasons',
+  'achievements',
+  'sponsors',
+  'learn',
+  'faq',
+  'community',
+  'games',
+  'contact',
+];
 
 export const HomePage: React.FC = () => {
   const { setActiveSection, siteConfig } = useAppStore();
@@ -71,7 +85,10 @@ export const HomePage: React.FC = () => {
     <>
       <HeroSection />
       <AboutSection />
+      <SeasonsSection />
       <AchievementsSection />
+      <SponsorsSection />
+      <LearningHubPreviewSection />
       <FaqPage />
       <CommunitySection />
       {siteConfig.simEnabled && <GamesSection />}

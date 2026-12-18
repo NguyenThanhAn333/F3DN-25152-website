@@ -3,6 +3,7 @@ import { AnimatePresence, motion } from 'motion/react';
 import { achievementImage } from '../data/content';
 import { useAppStore } from '../store/appStore';
 import { Reveal } from '../ui/Reveal';
+import { ImageLightboxModal, type LightboxImage } from '../components/ImageLightboxModal';
 
 type AchievementViewMode = 'picker' | 'picked' | 'list' | 'workspace';
 type GalleryLayoutMode = 'bento' | 'grid';
@@ -24,6 +25,7 @@ export const AchievementsSection: React.FC = () => {
   const [activeCategoryId, setActiveCategoryId] = useState<string>(data.categories[0]?.id ?? '');
   const [detailIndex, setDetailIndex] = useState<number | null>(null);
   const [layoutMode, setLayoutMode] = useState<GalleryLayoutMode>('bento');
+  const [lightboxImage, setLightboxImage] = useState<LightboxImage | null>(null);
 
   const flatEntries = useMemo(() => {
     const items: Array<{ categoryId: string; imageIndex: number; file: string; description: string }> = [];
@@ -101,7 +103,7 @@ export const AchievementsSection: React.FC = () => {
       className="py-20 sm:py-28 border-t overflow-hidden"
       style={{ borderColor: 'var(--line)' }}
     >
-      <div className="f3-container mb-10">
+      <div className="f3-container mb-10 space-y-8">
         <Reveal className="f3-stage-pill text-center space-y-3 max-w-2xl mx-auto">
           <p className="f3-eyebrow">{content.nav.achievements}</p>
           <h2 className="f3-display" style={{ fontSize: 'var(--text-3xl)' }}>
@@ -118,6 +120,64 @@ export const AchievementsSection: React.FC = () => {
               {data.subheadingLink}
             </button>
           </p>
+        </Reveal>
+
+        {/* Real Team Awards & Stats Summary Strip */}
+        <Reveal delay={0.05} className="grid grid-cols-2 lg:grid-cols-4 gap-3.5 max-w-5xl mx-auto">
+          {[
+            {
+              badge: '🏆 DECODE 2025–2026',
+              value: '2nd Place – Inspire Award',
+              sub: isEn ? 'FTC Vietnam Championship' : 'Giải thưởng danh giá FTC Việt Nam',
+            },
+            {
+              badge: '🌏 INTERNATIONAL',
+              value: 'ENJOY AI 2025 Final',
+              sub: isEn ? 'Global Robotics Stage' : 'Đấu trường Robotics Quốc tế',
+            },
+            {
+              badge: '🤝 OUTREACH',
+              value: '35+ FTC Teams · 18+ Events',
+              sub: isEn ? 'FANROC, SEA+, Hope School CAD' : 'FANROC, SEA+, CAD Hope School',
+            },
+            {
+              badge: '📸 ARCHIVE VAULT',
+              value: `${totalPhotos} ${isEn ? 'Photos' : 'Bức ảnh'}`,
+              sub: isEn ? `${data.categories.length} curated collections` : `${data.categories.length} danh mục lưu trữ`,
+              onClick: () => setView('list'),
+            },
+          ].map((stat) => (
+            <div
+              key={stat.badge}
+              onClick={stat.onClick}
+              role={stat.onClick ? 'button' : undefined}
+              tabIndex={stat.onClick ? 0 : undefined}
+              onKeyDown={(e) => {
+                if (stat.onClick && (e.key === 'Enter' || e.key === ' ')) {
+                  e.preventDefault();
+                  stat.onClick();
+                }
+              }}
+              className={`rounded-2xl p-4 border space-y-1 transition ${
+                stat.onClick ? 'cursor-pointer hover:-translate-y-0.5' : ''
+              }`}
+              style={{
+                background: 'var(--bg-raised)',
+                borderColor: 'var(--line-strong)',
+                boxShadow: 'var(--shadow-1)',
+              }}
+            >
+              <p className="font-mono text-[10px] font-bold uppercase tracking-wider" style={{ color: 'var(--accent)' }}>
+                {stat.badge}
+              </p>
+              <p className="text-sm sm:text-base font-bold leading-snug" style={{ color: 'var(--fg)' }}>
+                {stat.value}
+              </p>
+              <p className="text-[11px]" style={{ color: 'var(--fg-muted)' }}>
+                {stat.sub}
+              </p>
+            </div>
+          ))}
         </Reveal>
       </div>
 
@@ -160,6 +220,7 @@ export const AchievementsSection: React.FC = () => {
                           src={achievementImage(entry.file)}
                           alt={entry.description}
                           loading="lazy"
+                          decoding="async"
                           className="w-full h-full object-cover"
                         />
                       </button>
@@ -199,20 +260,40 @@ export const AchievementsSection: React.FC = () => {
                 onClick={() => setView('picker')}
                 className="f3-btn f3-btn-line text-xs py-1.5 px-3.5"
               >
-                ← {data.randomSelectionLabel}
+                ← {isEn ? 'Back' : 'Quay về'}
               </button>
             </div>
 
-            <div
-              className="group relative aspect-[16/10] w-full rounded-2xl overflow-hidden border"
+            <button
+              type="button"
+              onClick={() =>
+                setLightboxImage({
+                  src: achievementImage(pickedImage.file),
+                  alt: pickedImage.description,
+                  caption: pickedImage.description,
+                  subtitle: pickedCategory.name,
+                })
+              }
+              className="group relative block aspect-[16/10] w-full rounded-2xl overflow-hidden border p-0 bg-transparent cursor-zoom-in"
               style={{ borderColor: 'var(--line-strong)', background: 'var(--bg-high)', boxShadow: 'var(--shadow-2)' }}
             >
               <img
                 src={achievementImage(pickedImage.file)}
                 alt={pickedImage.description}
+                decoding="async"
                 className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-[1.03]"
               />
-            </div>
+              <span
+                className="absolute bottom-3 right-3 px-3 py-1 rounded-full text-xs font-semibold border"
+                style={{
+                  background: 'rgba(2, 18, 47, 0.78)',
+                  borderColor: 'rgba(255,255,255,0.22)',
+                  color: '#f0ecdd',
+                }}
+              >
+                🔍 {isEn ? 'Zoom' : 'Xem ảnh lớn'}
+              </span>
+            </button>
 
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pt-1">
               <div className="space-y-1 text-left">
@@ -306,7 +387,7 @@ export const AchievementsSection: React.FC = () => {
                       </span>
                       <div className="min-w-0">
                         <span
-                          className="f3-display block text-3xl sm:text-5xl truncate transition-transform duration-300 group-hover:translate-x-1.5"
+                          className="f3-display block text-xl sm:text-2xl lg:text-3xl leading-snug transition-transform duration-300 group-hover:translate-x-1.5"
                           style={{ color: 'var(--fg)' }}
                         >
                           {cat.name}
@@ -361,7 +442,7 @@ export const AchievementsSection: React.FC = () => {
                   onClick={() => setView('picker')}
                   className="f3-btn f3-btn-primary"
                 >
-                  ← {data.randomSelectionLabel}
+                  ← {isEn ? 'Back' : 'Quay về'}
                 </button>
               </div>
             </div>
@@ -500,7 +581,7 @@ export const AchievementsSection: React.FC = () => {
                     boxShadow: 'var(--shadow-1)',
                   }}
                 >
-                  <span>← {data.randomSelectionLabel}</span>
+                  <span>← {isEn ? 'Back' : 'Quay về'}</span>
                 </button>
                 <p className="font-mono text-[11px] px-1 flex items-center justify-between" style={{ color: 'var(--fg-faint)' }}>
                   <span>{isEn ? 'Shortcuts' : 'Phím tắt'}</span>
@@ -919,6 +1000,8 @@ export const AchievementsSection: React.FC = () => {
                               <img
                                 src={achievementImage(thumb.file)}
                                 alt={thumb.description}
+                                loading="lazy"
+                                decoding="async"
                                 className="w-full h-full object-cover"
                               />
                             </button>
@@ -933,6 +1016,8 @@ export const AchievementsSection: React.FC = () => {
           </motion.div>
         )}
       </AnimatePresence>
+
+      <ImageLightboxModal image={lightboxImage} onClose={() => setLightboxImage(null)} isVi={!isEn} />
     </section>
   );
 };

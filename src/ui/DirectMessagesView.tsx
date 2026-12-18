@@ -53,6 +53,7 @@ interface DirectMessagesViewProps {
   user: CommunityUser | null;
   onOpenAuth: () => void;
   onNotify?: (msg: string) => void;
+  onOpenUserProfile?: (username: string) => void;
 }
 
 function formatDmTime(iso: string, isVi: boolean): string {
@@ -70,6 +71,7 @@ export const DirectMessagesView: React.FC<DirectMessagesViewProps> = ({
   user,
   onOpenAuth,
   onNotify,
+  onOpenUserProfile,
 }) => {
   const [threads, setThreads] = useState<DmThread[]>([]);
   const [directory, setDirectory] = useState<DmPeer[]>([]);
@@ -482,14 +484,16 @@ export const DirectMessagesView: React.FC<DirectMessagesViewProps> = ({
             <button
               type="button"
               className="f3-dm-new-btn"
-              title={isVi ? 'Tin nhắn mới' : 'New message'}
-              aria-label={isVi ? 'Tin nhắn mới' : 'New message'}
+              style={{ width: 'auto', padding: '0 12px', gap: 6, fontSize: 11.5, fontWeight: 700, borderRadius: 999 }}
+              title={isVi ? 'Nhắn với thành viên' : 'Message member'}
+              aria-label={isVi ? 'Nhắn với thành viên' : 'Message member'}
               onClick={() => setPickingNew((p) => !p)}
             >
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                 <path d="M12 20h9" />
                 <path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z" />
               </svg>
+              <span>{pickingNew ? (isVi ? 'Hộp thư' : 'Inbox') : isVi ? 'Nhắn với thành viên' : 'Message member'}</span>
             </button>
           </div>
 
@@ -664,35 +668,56 @@ export const DirectMessagesView: React.FC<DirectMessagesViewProps> = ({
                 <button
                   type="button"
                   className="f3-dm-back"
-                  aria-label={isVi ? 'Quay lại hộp thư' : 'Back to inbox'}
-                  onClick={() => setActivePeer(null)}
+                  aria-label={isVi ? 'Quay lại danh sách hội thoại' : 'Back to conversations'}
+                  onClick={() => {
+                    setActivePeer(null);
+                    setPickingNew(false);
+                  }}
                 >
                   ‹
                 </button>
-                <span className="f3-dm-av" style={{ width: 38, height: 38, fontSize: 12.5 }}>
-                  {activePeer.avatarUrl ? (
-                    <img src={activePeer.avatarUrl} alt={activePeer.displayName} />
-                  ) : (
-                    activePeer.displayName.slice(0, 2).toUpperCase()
-                  )}
-                </span>
-                <div className="min-w-0 flex-1">
-                  <div className="text-sm font-bold truncate flex items-center gap-1.5" style={{ color: 'var(--fg)' }}>
-                    <span>{activePeer.displayName}</span>
-                    {activePeer.role === 'admin' && (
-                      <span
-                        className="font-mono text-[10px] px-1.5 py-0.5 rounded-full"
-                        style={{ background: 'var(--accent-soft)', color: 'var(--accent)' }}
-                      >
-                        {activePeer.uid === 'F3DN43#25152' ? 'Admin CĐ' : 'Admin'}
-                      </span>
+                <button
+                  type="button"
+                  onClick={() => onOpenUserProfile?.(activePeer.username)}
+                  title={isVi ? `Xem trang cá nhân @${activePeer.username}` : `View @${activePeer.username}'s profile`}
+                  className="flex items-center gap-2.5 min-w-0 flex-1 border-0 bg-transparent p-0 text-left cursor-pointer group"
+                >
+                  <span className="f3-dm-av" style={{ width: 38, height: 38, fontSize: 12.5 }}>
+                    {activePeer.avatarUrl ? (
+                      <img src={activePeer.avatarUrl} alt={activePeer.displayName} />
+                    ) : (
+                      activePeer.displayName.slice(0, 2).toUpperCase()
                     )}
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <div className="text-sm font-bold truncate flex items-center gap-1.5 group-hover:underline" style={{ color: 'var(--fg)' }}>
+                      <span>{activePeer.displayName}</span>
+                      {activePeer.role === 'admin' && (
+                        <span
+                          className="font-mono text-[10px] px-1.5 py-0.5 rounded-full"
+                          style={{ background: 'var(--accent-soft)', color: 'var(--accent)' }}
+                        >
+                          {activePeer.uid === 'F3DN43#25152' ? 'Admin CĐ' : 'Admin'}
+                        </span>
+                      )}
+                    </div>
+                    <div className="text-[11px] font-mono truncate" style={{ color: 'var(--fg-faint)' }}>
+                      @{activePeer.username}
+                      {activePeer.uid ? ` · ${activePeer.uid}` : ''}
+                    </div>
                   </div>
-                  <div className="text-[11px] font-mono truncate" style={{ color: 'var(--fg-faint)' }}>
-                    @{activePeer.username}
-                    {activePeer.uid ? ` · ${activePeer.uid}` : ''}
-                  </div>
-                </div>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setActivePeer(null);
+                    setPickingNew(true);
+                  }}
+                  className="px-2.5 py-1 rounded-full text-[11px] font-semibold border cursor-pointer shrink-0"
+                  style={{ background: 'var(--bg-raised)', borderColor: 'var(--line-strong)', color: 'var(--fg-muted)' }}
+                >
+                  ← {isVi ? 'Đổi người nhắn' : 'Switch chat'}
+                </button>
               </div>
 
               <div className="f3-dm-stream" data-lenis-prevent>

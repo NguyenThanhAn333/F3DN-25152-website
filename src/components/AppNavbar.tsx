@@ -226,6 +226,20 @@ export const AppNavbar: React.FC = () => {
             </svg>
             <span>{content.nav.attendance}</span>
           </button>
+          <button
+            type="button"
+            onClick={() => navigate('learn')}
+            className="hidden md:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold border cursor-pointer transition hover:opacity-90"
+            style={{
+              background: route === 'learn' ? 'var(--accent-fill)' : 'var(--bg-glass)',
+              borderColor: route === 'learn' ? 'var(--accent)' : 'var(--line-strong)',
+              color: route === 'learn' ? 'var(--on-accent)' : 'var(--fg)',
+            }}
+            aria-current={route === 'learn' ? 'page' : undefined}
+          >
+            <span aria-hidden="true">📚</span>
+            <span>{isVi ? 'Học tập STEM' : 'STEM Hub'}</span>
+          </button>
           {/* Theme toggle — Lucian #219 circular ripple + spring icon */}
           <button
             type="button"

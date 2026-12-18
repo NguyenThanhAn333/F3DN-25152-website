@@ -1800,6 +1800,25 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
             .filter(Boolean)
             .slice(0, 200);
         }
+        if (Array.isArray(body.teamMembers)) {
+          cur.teamMembers = body.teamMembers
+            .filter((m): m is Record<string, unknown> => !!m && typeof m === 'object')
+            .map((m, idx) => {
+              const name = sanitizeString(m.name, 80);
+              const role = sanitizeString(m.role, 80);
+              const avatarRaw = typeof m.avatarUrl === 'string' ? m.avatarUrl.trim() : '';
+              const avatarUrl =
+                avatarRaw && (/^https?:\/\/[^\s]+$/i.test(avatarRaw) || /^data:image\/(png|jpeg|jpg|webp|gif);base64,/i.test(avatarRaw) || avatarRaw.startsWith('./') || avatarRaw.startsWith('/'))
+                  ? avatarRaw.slice(0, 2_000_000)
+                  : undefined;
+              const bio = sanitizeString(m.bio, 240) || undefined;
+              const group: 'leader' | 'member' = m.group === 'leader' ? 'leader' : 'member';
+              const id = sanitizeString(m.id, 60) || `tm-${Date.now()}-${idx}`;
+              return { id, name, role, avatarUrl, bio, group };
+            })
+            .filter((m) => m.name && m.role)
+            .slice(0, 40);
+        }
         cur.updatedAt = new Date().toISOString();
         db.siteConfig = cur;
         pushActivity(
@@ -2329,6 +2348,196 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
     });
 
     return sendJson(res, 201, { message });
+  }
+
+  // ---------------------------------------------------------------------------
+  // 5b. Community Group Chat Rooms & Video Call Rooms
+  // ---------------------------------------------------------------------------
+  if (path === '/api/community/rooms' && method === 'GET') {
+    const db = await readDb();
+    return sendJson(res, 200, { rooms: db.groupRooms || [] });
+  }
+
+  if (path === '/api/community/rooms' && method === 'POST') {
+    if (!session) {
+      return sendJson(res, 401, { error: 'Vui lòng đăng nhập để tạo phòng chat nhóm.' });
+    }
+    const body = await parseBodyOrError(req, res);
+    if (!body) return;
+    const name = sanitizeString(body.name, 80);
+    const description = sanitizeString(body.description, 240);
+    if (!name) {
+      return sendJson(res, 400, { error: 'Vui lòng nhập tên phòng chat.' });
+    }
+    const mod = moderateTextServer(`${name} ${description}`);
+    if (!mod.ok) {
+      return sendJson(res, 422, { error: mod.message, reasons: mod.reasons });
+    }
+    const slugBase = name.replace(/[^a-zA-Z0-9]+/g, '').slice(0, 24) || 'Room';
+    const room = await mutateDb((db) => {
+      if (!Array.isArray(db.groupRooms)) db.groupRooms = [];
+      const dbUser = db.users.find((u) => u.id === session.id);
+      const created = {
+        id: `room-${Date.now()}-${crypto.randomBytes(2).toString('hex')}`,
+        name,
+        description: description || 'Phòng thảo luận nhóm cộng đồng F3DN #25152.',
+        createdBy: session.username,
+        memberHandles: [session.username],
+        videoRoomSlug: `F3DN25152-${slugBase}-${crypto.randomBytes(2).toString('hex')}`,
+        messages: [
+          {
+            id: `gmsg-${Date.now()}`,
+            roomId: '',
+            author: session.displayName,
+            authorHandle: session.username,
+            authorAvatar: dbUser?.avatarUrl,
+            body: `Đã tạo phòng "${name}". Chào mừng mọi người tham gia!`,
+            createdAt: new Date().toISOString(),
+          },
+        ],
+        createdAt: new Date().toISOString(),
+      };
+      created.messages[0].roomId = created.id;
+      db.groupRooms.unshift(created);
+      if (db.groupRooms.length > 50) db.groupRooms = db.groupRooms.slice(0, 50);
+      return created;
+    });
+    return sendJson(res, 201, { room });
+  }
+
+  const roomJoinMatch = path.match(/^\/api\/community\/rooms\/([^/]+)\/join$/);
+  if (roomJoinMatch && method === 'POST') {
+    if (!session) {
+      return sendJson(res, 401, { error: 'Vui lòng đăng nhập để tham gia phòng.' });
+    }
+    const roomId = decodeURIComponent(roomJoinMatch[1]);
+    const result = await mutateDb((db) => {
+      const room = (db.groupRooms || []).find((r) => r.id === roomId);
+      if (!room) return null;
+      const idx = room.memberHandles.indexOf(session.username);
+      let joined = true;
+      if (idx >= 0) {
+        room.memberHandles.splice(idx, 1);
+        joined = false;
+      } else {
+        room.memberHandles.push(session.username);
+        joined = true;
+      }
+      return { room, joined };
+    });
+    if (!result) return sendJson(res, 404, { error: 'Không tìm thấy phòng chat.' });
+    return sendJson(res, 200, result);
+  }
+
+  const roomMsgMatch = path.match(/^\/api\/community\/rooms\/([^/]+)\/messages$/);
+  if (roomMsgMatch && method === 'POST') {
+    if (!session) {
+      return sendJson(res, 401, { error: 'Vui lòng đăng nhập để gửi tin nhắn nhóm.' });
+    }
+    const roomId = decodeURIComponent(roomMsgMatch[1]);
+    const body = await parseBodyOrError(req, res);
+    if (!body) return;
+    const text = sanitizeString(body.body, 1500);
+    if (!text) return sendJson(res, 400, { error: 'Tin nhắn không được để trống.' });
+    const mod = moderateTextServer(text);
+    if (!mod.ok) return sendJson(res, 422, { error: mod.message, reasons: mod.reasons });
+
+    const result = await mutateDb((db) => {
+      const room = (db.groupRooms || []).find((r) => r.id === roomId);
+      if (!room) return null;
+      if (!room.memberHandles.includes(session.username)) {
+        room.memberHandles.push(session.username);
+      }
+      const dbUser = db.users.find((u) => u.id === session.id);
+      const msg = {
+        id: `gmsg-${Date.now()}-${crypto.randomBytes(2).toString('hex')}`,
+        roomId: room.id,
+        author: session.displayName,
+        authorHandle: session.username,
+        authorAvatar: dbUser?.avatarUrl,
+        body: text,
+        createdAt: new Date().toISOString(),
+      };
+      room.messages.push(msg);
+      if (room.messages.length > 200) room.messages = room.messages.slice(-200);
+      return { room, message: msg };
+    });
+    if (!result) return sendJson(res, 404, { error: 'Không tìm thấy phòng chat.' });
+    return sendJson(res, 201, result);
+  }
+
+  // ---------------------------------------------------------------------------
+  // 5c. Community Scrimmage & Outreach Schedule
+  // ---------------------------------------------------------------------------
+  if (path === '/api/community/scrimmages' && method === 'GET') {
+    const db = await readDb();
+    return sendJson(res, 200, { events: db.scrimmageEvents || [] });
+  }
+
+  if (path === '/api/community/scrimmages' && method === 'POST') {
+    if (!session) {
+      return sendJson(res, 403, { error: 'Chỉ Admin hoặc Owner mới có quyền tạo lịch giao lưu.' });
+    }
+    const checkDb = await readDb();
+    const sessionDbUser = checkDb.users.find((u) => u.id === session.id);
+    if (session.role !== 'admin' && !isOwnerIdentity(sessionDbUser?.email)) {
+      return sendJson(res, 403, { error: 'Chỉ Admin hoặc Owner mới có quyền tạo lịch giao lưu.' });
+    }
+    const body = await parseBodyOrError(req, res);
+    if (!body) return;
+    const title = sanitizeString(body.title, 120);
+    const date = sanitizeString(body.date, 40);
+    const time = sanitizeString(body.time, 60);
+    const location = sanitizeString(body.location, 160);
+    const description = sanitizeString(body.description, 400);
+    const type: 'scrimmage' | 'outreach' | 'workshop' =
+      body.type === 'outreach' || body.type === 'workshop' ? body.type : 'scrimmage';
+    if (!title || !date) {
+      return sendJson(res, 400, { error: 'Vui lòng nhập tiêu đề và ngày diễn ra.' });
+    }
+    const slugBase = title.replace(/[^a-zA-Z0-9]+/g, '').slice(0, 20) || 'Event';
+    const event = await mutateDb((db) => {
+      if (!Array.isArray(db.scrimmageEvents)) db.scrimmageEvents = [];
+      const created = {
+        id: `scrim-${Date.now()}-${crypto.randomBytes(2).toString('hex')}`,
+        title,
+        date,
+        time: time || '14:00 – 17:00 (GMT+7)',
+        location: location || 'FPT University Đà Nẵng / Online',
+        type,
+        description: description || 'Sự kiện giao lưu robotics định kỳ của F3DN #25152.',
+        rsvpHandles: [session.username],
+        videoRoomSlug: `F3DN25152-${slugBase}`,
+        createdAt: new Date().toISOString(),
+      };
+      db.scrimmageEvents.unshift(created);
+      return created;
+    });
+    return sendJson(res, 201, { event });
+  }
+
+  const scrimRsvpMatch = path.match(/^\/api\/community\/scrimmages\/([^/]+)\/rsvp$/);
+  if (scrimRsvpMatch && method === 'POST') {
+    if (!session) {
+      return sendJson(res, 401, { error: 'Vui lòng đăng nhập để đăng ký tham gia.' });
+    }
+    const eventId = decodeURIComponent(scrimRsvpMatch[1]);
+    const result = await mutateDb((db) => {
+      const ev = (db.scrimmageEvents || []).find((e) => e.id === eventId);
+      if (!ev) return null;
+      const idx = ev.rsvpHandles.indexOf(session.username);
+      let joined = true;
+      if (idx >= 0) {
+        ev.rsvpHandles.splice(idx, 1);
+        joined = false;
+      } else {
+        ev.rsvpHandles.push(session.username);
+        joined = true;
+      }
+      return { event: ev, joined };
+    });
+    if (!result) return sendJson(res, 404, { error: 'Không tìm thấy lịch giao lưu.' });
+    return sendJson(res, 200, result);
   }
 
   // ---------------------------------------------------------------------------

@@ -1,7 +1,7 @@
 export type Language = 'Vietnamese' | 'English';
 export type ThemeMode = 'dark' | 'light';
-export type AppRoute = 'home' | 'honor' | 'faq' | 'community' | 'games' | 'attendance' | 'team' | 'terms' | 'privacy' | 'owner' | 'not-found';
-export type HomeSectionId = 'home' | 'about' | 'achievements' | 'faq' | 'community' | 'games' | 'contact';
+export type AppRoute = 'home' | 'honor' | 'faq' | 'community' | 'games' | 'learn' | 'attendance' | 'team' | 'terms' | 'privacy' | 'owner' | 'not-found';
+export type HomeSectionId = 'home' | 'about' | 'seasons' | 'achievements' | 'sponsors' | 'learn' | 'faq' | 'community' | 'games' | 'contact';
 
 export interface CommunityUser {
   id: string;
@@ -87,6 +87,50 @@ export interface TeamMember {
   id: number;
   name: string;
   role: string;
+  avatarUrl?: string;
+}
+
+export interface CustomTeamMember {
+  id: string;
+  name: string;
+  role: string;
+  avatarUrl?: string;
+  bio?: string;
+  group?: 'leader' | 'member';
+}
+
+export interface GroupChatMessage {
+  id: string;
+  roomId: string;
+  author: string;
+  authorHandle: string;
+  authorAvatar?: string;
+  body: string;
+  createdAt: string;
+}
+
+export interface GroupChatRoom {
+  id: string;
+  name: string;
+  description: string;
+  createdBy: string;
+  memberHandles: string[];
+  videoRoomSlug: string;
+  messages: GroupChatMessage[];
+  createdAt: string;
+}
+
+export interface ScrimmageEvent {
+  id: string;
+  title: string;
+  date: string;
+  time: string;
+  location: string;
+  type: 'scrimmage' | 'outreach' | 'workshop';
+  description: string;
+  rsvpHandles: string[];
+  videoRoomSlug?: string;
+  createdAt: string;
 }
 
 export interface CustomGalleryImage {
@@ -120,6 +164,7 @@ export interface SiteConfig {
   };
   customImages: CustomGalleryImage[];
   hiddenImageFiles: string[];
+  teamMembers?: CustomTeamMember[];
   updatedAt?: string;
 }
 

@@ -79,27 +79,27 @@ export const HeroSection: React.FC = () => {
   return (
     <section
       id="home"
-      className="relative min-h-screen flex items-center justify-center overflow-hidden"
+      className="relative min-h-screen flex items-end justify-center overflow-hidden"
       style={{ paddingTop: 'var(--nav-h)' }}
     >
-      {/* Background image */}
+      {/* Background image positioned to keep team members' faces unobstructed */}
       <img
         src={`${ASSET_BASE}/Home%20background.jpg`}
-        alt="FPT 3 Da Nang Team Background"
-        className="absolute inset-0 w-full h-full object-cover object-center"
+        alt="FPT 3 Đà Nẵng Team Background"
+        className="absolute inset-0 w-full h-full object-cover object-[center_22%]"
       />
 
-      {/* Atmospheric Oxford / Storm veil so text is always crisp in both themes */}
+      {/* Lighter top veil so team faces remain clear; stronger bottom gradient for crisp typography */}
       <div
         aria-hidden="true"
         className="absolute inset-0"
         style={{
           background:
-            'linear-gradient(180deg, rgba(2, 18, 47, 0.72) 0%, rgba(35, 53, 77, 0.56) 45%, rgba(2, 18, 47, 0.88) 100%)',
+            'linear-gradient(180deg, rgba(2, 18, 47, 0.34) 0%, rgba(16, 30, 54, 0.38) 42%, rgba(2, 18, 47, 0.88) 78%, rgba(2, 18, 47, 0.96) 100%)',
         }}
       />
 
-      <div className="f3-container relative z-10 py-16 text-center flex flex-col items-center gap-5">
+      <div className="f3-container relative z-10 pt-44 sm:pt-56 pb-16 sm:pb-24 text-center flex flex-col items-center gap-4">
         <motion.button
           type="button"
           onClick={() => navigate('home', 'about')}
@@ -203,12 +203,12 @@ export const HeroSection: React.FC = () => {
 
           <span className="f3-hero-serif" aria-hidden="true">
             <span className="f3-hero-d-wrap">
-              D
+              {lang === 'Vietnamese' ? 'Đ' : 'D'}
               <svg className="f3-hero-sparkle" viewBox="0 0 32 32" fill="currentColor">
                 <path d="M16 1 C16.6 10.6 21.4 15.4 31 16 C21.4 16.6 16.6 21.4 16 31 C15.4 21.4 10.6 16.6 1 16 C10.6 15.4 15.4 10.6 16 1 Z" />
               </svg>
             </span>
-            a Nang
+            {lang === 'Vietnamese' ? 'à Nẵng' : 'a Nang'}
           </span>
         </motion.h1>
 
@@ -280,6 +280,20 @@ export const HeroSection: React.FC = () => {
               </span>
             </button>
           </div>
+          <button
+            type="button"
+            onClick={() => navigate('community')}
+            className="inline-flex items-center gap-2 px-5 py-3 rounded-full text-sm font-bold border cursor-pointer transition-all duration-300 hover:scale-[1.03]"
+            style={{
+              background: 'linear-gradient(135deg, rgba(59, 130, 246, 0.92), rgba(37, 99, 235, 0.92))',
+              borderColor: 'rgba(191, 219, 254, 0.45)',
+              color: '#ffffff',
+              boxShadow: '0 10px 26px -8px rgba(37, 99, 235, 0.65)',
+            }}
+          >
+            <span>💬 {lang === 'Vietnamese' ? 'Mở Cộng đồng F3DN' : 'Open F3DN Community'}</span>
+            <span aria-hidden="true">↗</span>
+          </button>
         </motion.div>
 
         <motion.button

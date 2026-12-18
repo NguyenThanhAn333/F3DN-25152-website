@@ -56,7 +56,7 @@ export const FloatingSidebar: React.FC = () => {
         shortLabel: isVi ? 'Cúp' : 'Awards',
         targetRoute: 'home',
         section: 'achievements',
-        active: route === 'home' && activeSection === 'achievements',
+        active: route === 'home' && (activeSection === 'achievements' || activeSection === 'seasons' || activeSection === 'sponsors'),
         icon: (
           <svg viewBox="0 0 24 24">
             <path d="M7 4h10v5.5a5 5 0 0 1-10 0zM7 6H4v2a3 3 0 0 0 3 3M17 6h3v2a3 3 0 0 1-3 3M12 14.5V19M8.5 19h7" />
@@ -64,25 +64,24 @@ export const FloatingSidebar: React.FC = () => {
         ),
       },
       {
-        key: 'faq',
-        label: content.nav.faq,
-        shortLabel: 'FAQ',
-        targetRoute: 'home',
-        section: 'faq',
-        active: route === 'home' && activeSection === 'faq',
+        key: 'learn',
+        label: isVi ? 'Góc học tập STEM' : 'STEM Learning Hub',
+        shortLabel: isVi ? 'Học tập' : 'Learn',
+        targetRoute: 'learn',
+        active: route === 'learn' || (route === 'home' && activeSection === 'learn'),
         icon: (
           <svg viewBox="0 0 24 24">
-            <circle cx="12" cy="12" r="8.5" />
-            <path d="M9.6 9.4a2.5 2.5 0 0 1 4.6 1.2c0 1.6-2.2 1.9-2.2 3.3M12 17h.01" />
+            <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20" />
+            <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z" />
           </svg>
         ),
       },
       {
         key: 'community',
-        label: isVi ? 'Cộng đồng' : 'Community',
+        label: isVi ? 'Mở Cộng đồng F3DN' : 'Open F3DN Community',
         shortLabel: isVi ? 'Cộng đồng' : 'Community',
-        targetRoute: 'home',
-        section: 'community',
+        targetRoute: 'community',
+        badge: 'LIVE',
         active: route === 'home' && activeSection === 'community',
         icon: (
           <svg viewBox="0 0 24 24">

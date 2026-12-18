@@ -9,6 +9,7 @@ interface F3dnProfileCardProps {
   onToggleFollow: () => void;
   onOpenMessages: () => void;
   onOpenSection: (section: 'qa' | 'admin-share') => void;
+  onOpenProfile?: () => void;
 }
 
 const DIGITS = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9];
@@ -49,6 +50,7 @@ export const F3dnProfileCard: React.FC<F3dnProfileCardProps> = ({
   onToggleFollow,
   onOpenMessages,
   onOpenSection,
+  onOpenProfile,
 }) => {
   const avRef = useRef<HTMLSpanElement>(null);
   const [justFollowed, setJustFollowed] = useState(false);
@@ -104,7 +106,21 @@ export const F3dnProfileCard: React.FC<F3dnProfileCardProps> = ({
         </span>
       </div>
 
-      <span ref={avRef} className="f3-u054-av" aria-hidden="true">
+      <span
+        ref={avRef}
+        className="f3-u054-av"
+        role={onOpenProfile ? 'button' : undefined}
+        tabIndex={onOpenProfile ? 0 : undefined}
+        title={isVi ? 'Xem trang cá nhân Admin Cộng đồng' : 'View Community Admin profile'}
+        onClick={onOpenProfile}
+        onKeyDown={(e) => {
+          if (onOpenProfile && (e.key === 'Enter' || e.key === ' ')) {
+            e.preventDefault();
+            onOpenProfile();
+          }
+        }}
+        style={onOpenProfile ? { cursor: 'pointer' } : undefined}
+      >
         <img src={`${ASSET_BASE}/F3DN%20logo.jpg`} alt="F3DN #25152" />
         <em />
       </span>

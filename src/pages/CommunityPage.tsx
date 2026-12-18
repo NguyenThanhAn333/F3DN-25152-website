@@ -8,9 +8,14 @@ import { EmojiPickerPopover } from '../ui/EmojiPickerPopover';
 import { ComposerFormattingToolbar } from '../ui/ComposerFormattingToolbar';
 import { HeartBurstButton } from '../ui/HeartBurstButton';
 import { BookmarkBurstButton } from '../ui/BookmarkBurstButton';
-import { ActivityNotificationPanel } from '../ui/ActivityNotificationPanel';
+import {
+  ActivityNotificationPanel,
+  getStoredUnreadActivityCount,
+  type ActivityNavTarget,
+} from '../ui/ActivityNotificationPanel';
 import { CommunityNavRail } from '../ui/CommunityNavRail';
 import { DirectMessagesView } from '../ui/DirectMessagesView';
+import { GroupRoomsAndScrimmages } from '../ui/GroupRoomsAndScrimmages';
 import { F3dnProfileCard } from '../ui/F3dnProfileCard';
 import { HoldToDeleteModal } from '../ui/HoldToDeleteModal';
 import { PostContextMenu } from '../ui/PostContextMenu';
@@ -130,7 +135,7 @@ const SEED_CHAT: ChatMessage[] = [
   },
 ];
 
-type NavView = 'for-you' | 'search' | 'messages' | 'following' | 'saved' | 'liked' | 'activity' | 'profile' | 'insights' | 'admin-users';
+type NavView = 'for-you' | 'search' | 'messages' | 'rooms' | 'following' | 'saved' | 'liked' | 'activity' | 'profile' | 'insights' | 'admin-users';
 type ProfileTab = 'threads' | 'replies' | 'saved' | 'reposts';
 type ActivityTab = 'all' | 'chat';
 
@@ -168,7 +173,7 @@ function formatRelativeTime(iso: string, isVi: boolean): string {
 }
 
 export const CommunityPage: React.FC = () => {
-  const { lang, user, setAuthModalOpen, pushToast, updateUserProfile } = useAppStore();
+  const { lang, user, setAuthModalOpen, continueAsGuest, pushToast, updateUserProfile } = useAppStore();
   const isVi = lang === 'Vietnamese';
 
   const [posts, setPosts] = useState<CommunityPost[]>(() => loadFromStorage(POSTS_KEY, SEED_POSTS));
@@ -178,6 +183,19 @@ export const CommunityPage: React.FC = () => {
   );
 
   const [navView, setNavView] = useState<NavView>('for-you');
+  const [unreadActivityCount, setUnreadActivityCount] = useState<number>(() => getStoredUnreadActivityCount());
+  const [viewingProfileHandle, setViewingProfileHandle] = useState<string | null>(null);
+  const [savedCollections, setSavedCollections] = useState<
+    Array<{ id: string; name: string; postIds: string[] }>
+  >(() =>
+    loadFromStorage('f3dn_saved_collections_v1', [
+      { id: 'col-ftc-code', name: 'Code & Autonomous', postIds: [] },
+      { id: 'col-cad', name: 'CAD & Mechanical', postIds: [] },
+    ])
+  );
+  const [activeCollectionId, setActiveCollectionId] = useState<string>('all');
+  const [newCollectionName, setNewCollectionName] = useState('');
+  const [guestBannerDismissed, setGuestBannerDismissed] = useState(false);
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
   const [threadSection, setThreadSection] = useState<ThreadSectionFilter>('all');
   const [searchQuery, setSearchQuery] = useState('');
@@ -425,17 +443,61 @@ export const CommunityPage: React.FC = () => {
         apiClient.getFollows().catch(() => null),
       ]);
       if (Array.isArray(postsRes.posts) && postsRes.posts.length > 0) {
-        const newlyAdded = postsRes.posts
+        let guestLikes: string[] = [];
+        try {
+          const raw = JSON.parse(window.localStorage.getItem('f3dn_guest_likes_v1') || '[]');
+          if (Array.isArray(raw)) guestLikes = Array.from(new Set(raw.filter((x): x is string => typeof x === 'string')));
+        } catch {
+          guestLikes = [];
+        }
+
+        let mergedPosts = postsRes.posts;
+        if (!user || user.role === 'guest') {
+          if (guestLikes.length > 0) {
+            mergedPosts = postsRes.posts.map((p) =>
+              guestLikes.includes(p.id) && !p.voted
+                ? { ...p, voted: true, votes: p.votes + 1 }
+                : p
+            );
+          }
+        } else if (guestLikes.length > 0) {
+          try {
+            window.localStorage.removeItem('f3dn_guest_likes_v1');
+          } catch {
+            // ignore
+          }
+          const toVoteOnServer = guestLikes.filter((id) => {
+            const found = postsRes.posts.find((p) => p.id === id);
+            return found && !found.voted;
+          });
+          if (toVoteOnServer.length > 0) {
+            mergedPosts = postsRes.posts.map((p) =>
+              toVoteOnServer.includes(p.id) ? { ...p, voted: true, votes: p.votes + 1 } : p
+            );
+            toVoteOnServer.forEach((postId) => {
+              void apiClient
+                .toggleVote(postId)
+                .then((res) => {
+                  if (res?.post) {
+                    setPosts((prev) => prev.map((p) => (p.id === postId ? res.post : p)));
+                  }
+                })
+                .catch(() => {});
+            });
+          }
+        }
+
+        const newlyAdded = mergedPosts
           .filter((p) => !knownPostIdsRef.current.has(p.id))
           .map((p) => p.id);
-        setPosts(postsRes.posts);
+        setPosts(mergedPosts);
         setPendingNewPosts([]);
         if (newlyAdded.length > 0 && newlyAdded.length <= 6) {
           markPostsFresh(newlyAdded);
         }
         const rxMap: Record<string, Record<string, number>> = {};
         const rpMap: Record<string, boolean> = {};
-        for (const p of postsRes.posts) {
+        for (const p of mergedPosts) {
           if (p.reactions && Object.keys(p.reactions).length > 0) rxMap[p.id] = p.reactions;
           if (p.reposted) rpMap[p.id] = true;
         }
@@ -482,7 +544,7 @@ export const CommunityPage: React.FC = () => {
         .catch(() => {});
     }, 12000);
     return () => window.clearInterval(poll);
-  }, [user?.id]);
+  }, [user?.id, user?.role]);
 
   useEffect(() => {
     try {
@@ -671,19 +733,46 @@ export const CommunityPage: React.FC = () => {
 
   const visiblePosts = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
+    const allowSearchFilter = navView === 'for-you' || navView === 'search';
+    const activeCol =
+      activeCollectionId !== 'all'
+        ? savedCollections.find((c) => c.id === activeCollectionId) ?? null
+        : null;
+
     const filtered = posts.filter((p) => {
       if (hiddenPostIds[p.id]) return false;
       if (navView === 'for-you' && threadSection !== 'all' && getPostSection(p) !== threadSection) {
         return false;
       }
-      if (navView === 'saved' && !p.bookmarked) return false;
+      if (navView === 'saved') {
+        if (!p.bookmarked) return false;
+        if (activeCol && !activeCol.postIds.includes(p.id)) return false;
+      }
       if (navView === 'liked' && !p.voted) return false;
       if (navView === 'following' && !followed.includes(p.authorHandle)) return false;
-      if (navView === 'profile' && user && p.authorHandle !== user.username) return false;
-      if (activeTag !== 'ALL' && !p.tags.some((t) => t.toLowerCase() === activeTag.toLowerCase())) {
+      if (navView === 'profile') {
+        if (viewingProfileHandle) {
+          if (p.authorHandle.toLowerCase() !== viewingProfileHandle.toLowerCase()) return false;
+        } else if (profileTab === 'saved') {
+          if (!p.bookmarked) return false;
+          if (activeCol && !activeCol.postIds.includes(p.id)) return false;
+        } else if (profileTab === 'reposts') {
+          if (!repostedIds[p.id] && !p.reposted) return false;
+        } else if (profileTab === 'replies') {
+          if (
+            !user ||
+            !p.comments.some((c) => c.author === user.displayName || c.author === user.username)
+          ) {
+            return false;
+          }
+        } else if (user && p.authorHandle !== user.username) {
+          return false;
+        }
+      }
+      if (allowSearchFilter && activeTag !== 'ALL' && !p.tags.some((t) => t.toLowerCase() === activeTag.toLowerCase())) {
         return false;
       }
-      if (q) {
+      if (allowSearchFilter && q) {
         const hay = `${p.title} ${p.body} ${p.author} ${p.authorHandle} ${p.tags.join(' ')} ${p.codeSnippet?.code || ''}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
@@ -720,7 +809,22 @@ export const CommunityPage: React.FC = () => {
       );
       return scoreB - scoreA;
     });
-  }, [posts, hiddenPostIds, navView, threadSection, activeTag, searchQuery, sortMode, followed, user]);
+  }, [
+    posts,
+    hiddenPostIds,
+    navView,
+    threadSection,
+    activeTag,
+    searchQuery,
+    sortMode,
+    followed,
+    user,
+    activeCollectionId,
+    savedCollections,
+    viewingProfileHandle,
+    profileTab,
+    repostedIds,
+  ]);
 
   const handleCreatePost = (e: React.FormEvent) => {
     e.preventDefault();
@@ -850,12 +954,104 @@ export const CommunityPage: React.FC = () => {
       });
   };
 
+  // Persist Saved Collections
+  useEffect(() => {
+    try {
+      window.localStorage.setItem('f3dn_saved_collections_v1', JSON.stringify(savedCollections));
+    } catch {
+      // ignore
+    }
+  }, [savedCollections]);
+
+  // Guest likes are preserved in localStorage and synced deterministically in syncFromBackend on login.
+
+  const switchNavView = (nextView: NavView, keepFilters = false) => {
+    if (!keepFilters && nextView !== 'search') {
+      setActiveTag('ALL');
+      setSearchQuery('');
+    }
+    if (nextView !== 'profile') {
+      setViewingProfileHandle(null);
+    }
+    setNavView(nextView);
+  };
+
+  const openUserProfile = (handle: string) => {
+    const clean = handle.replace(/^@/, '').trim();
+    if (!clean) return;
+    if (user && clean.toLowerCase() === user.username.toLowerCase()) {
+      setViewingProfileHandle(null);
+    } else {
+      setViewingProfileHandle(clean);
+    }
+    setActiveTag('ALL');
+    setSearchQuery('');
+    setNavView('profile');
+  };
+
+  const handleActivityNavigate = (target: ActivityNavTarget) => {
+    if (target.kind === 'profile' && target.handle) {
+      openUserProfile(target.handle);
+      return;
+    }
+    if (target.kind === 'post') {
+      switchNavView('for-you');
+      setThreadSection('all');
+      if (target.postId) {
+        window.setTimeout(() => {
+          const el = document.getElementById(`post-${target.postId}`);
+          el?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        }, 120);
+      }
+    }
+  };
+
+  const togglePostInCollection = (colId: string, postId: string) => {
+    setSavedCollections((prev) =>
+      prev.map((c) => {
+        if (c.id !== colId) return c;
+        const exists = c.postIds.includes(postId);
+        return {
+          ...c,
+          postIds: exists ? c.postIds.filter((id) => id !== postId) : [...c.postIds, postId],
+        };
+      })
+    );
+  };
+
+  const createSavedCollection = (e: React.FormEvent) => {
+    e.preventDefault();
+    const name = newCollectionName.trim();
+    if (!name) return;
+    const created = { id: `col-${Date.now()}`, name, postIds: [] };
+    setSavedCollections((prev) => [...prev, created]);
+    setNewCollectionName('');
+    setActiveCollectionId(created.id);
+    pushToast({
+      title: isVi ? `Đã tạo bộ sưu tập "${name}"` : `Created collection "${name}"`,
+      type: 'success',
+    });
+  };
+
   const toggleVote = (id: string) => {
+    const target = posts.find((p) => p.id === id);
+    const willBeVoted = target ? !target.voted : true;
     const next = posts.map((p) =>
       p.id === id ? { ...p, voted: !p.voted, votes: p.voted ? Math.max(0, p.votes - 1) : p.votes + 1 } : p
     );
     setPosts(next);
     broadcast('posts', next);
+    if (!user || user.role === 'guest') {
+      try {
+        const cur = JSON.parse(window.localStorage.getItem('f3dn_guest_likes_v1') || '[]') as string[];
+        const updated = willBeVoted
+          ? Array.from(new Set([...cur, id]))
+          : cur.filter((x) => x !== id);
+        window.localStorage.setItem('f3dn_guest_likes_v1', JSON.stringify(updated));
+      } catch {
+        // ignore
+      }
+    }
     void apiClient
       .toggleVote(id)
       .then((res) => setPosts((prev) => prev.map((p) => (p.id === id ? res.post : p))))
@@ -1102,11 +1298,18 @@ export const CommunityPage: React.FC = () => {
     'for-you': isVi ? 'Dành cho bạn' : 'For you',
     search: isVi ? 'Tìm kiếm' : 'Search',
     messages: isVi ? 'Tin nhắn' : 'Messages',
+    rooms: isVi ? 'Nhóm & Lịch giao lưu' : 'Groups & Scrimmages',
     following: isVi ? 'Đang theo dõi' : 'Following',
-    saved: isVi ? 'Đã lưu' : 'Saved',
+    saved: isVi ? 'Đã lưu & Bộ sưu tập' : 'Saved & Collections',
     liked: isVi ? 'Đã thích' : 'Liked',
     activity: isVi ? 'Hoạt động' : 'Activity',
-    profile: user ? user.username : isVi ? 'Trang cá nhân' : 'Profile',
+    profile: viewingProfileHandle
+      ? `@${viewingProfileHandle}`
+      : user
+        ? user.username
+        : isVi
+          ? 'Trang cá nhân'
+          : 'Profile',
     insights: isVi ? 'Thông tin chi tiết' : 'Insights',
     'admin-users': isVi ? 'Quản lý UID & Quyền' : 'UID & Roles',
   };
@@ -1205,6 +1408,7 @@ export const CommunityPage: React.FC = () => {
             navView={navView}
             isAdminUser={isAdminUser}
             user={user}
+            unreadActivityCount={unreadActivityCount}
             customWidth={threadsLeftW}
             isResizing={draggingHandle === 'left'}
             onWidthChange={(w) => {
@@ -1220,7 +1424,7 @@ export const CommunityPage: React.FC = () => {
                 setAuthModalOpen(true);
                 return;
               }
-              setNavView(nextView);
+              switchNavView(nextView);
             }}
             onOpenComposer={handleOpenComposer}
             onOpenAuth={() => setAuthModalOpen(true)}
@@ -1330,8 +1534,9 @@ export const CommunityPage: React.FC = () => {
                       type="button"
                       onClick={triggerFeedRefresh}
                       className="f3-u439-re"
+                      title={isVi ? 'Làm mới bảng tin' : 'Refresh feed'}
                       aria-label={isVi ? 'Làm mới bảng tin' : 'Refresh feed'}
-                      style={{ height: 28, width: 28, padding: 0, justifyContent: 'center' }}
+                      style={{ height: 28, padding: '0 10px', gap: 5, fontSize: 11.5 }}
                     >
                       <svg
                         key={spinTick}
@@ -1341,17 +1546,77 @@ export const CommunityPage: React.FC = () => {
                       >
                         <path d="M13 8a5 5 0 1 1-1.3-3.4M13 2.5v2.7h-2.7" />
                       </svg>
+                      <span>{isVi ? 'Làm mới' : 'Refresh'}</span>
                     </button>
                   </>
                 )}
               </div>
             </div>
 
+            {/* Logged-out Welcome Banner encouraging Sign In / Register / Continue as Guest */}
+            {!user && !guestBannerDismissed && (
+              <div
+                className="rounded-2xl p-4 sm:p-5 border flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                style={{
+                  background: 'var(--accent-soft)',
+                  borderColor: 'var(--line-strong)',
+                }}
+              >
+                <div className="space-y-0.5">
+                  <p className="text-sm font-bold" style={{ color: 'var(--fg)' }}>
+                    {isVi
+                      ? 'Tham gia Cộng đồng F3DN Threads #25152'
+                      : 'Join the F3DN Threads #25152 Community'}
+                  </p>
+                  <p className="text-xs" style={{ color: 'var(--fg-muted)' }}>
+                    {isVi
+                      ? 'Đăng nhập hoặc đăng ký để đăng bài, nhắn tin riêng, tham gia phòng nhóm & đồng bộ lượt thích.'
+                      : 'Sign in or register to post threads, send DMs, join group rooms & sync your likes.'}
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => setAuthModalOpen(true)}
+                    className="f3-btn f3-btn-primary text-xs py-1.5 px-3.5"
+                  >
+                    {isVi ? 'Đăng nhập' : 'Sign in'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setAuthModalOpen(true)}
+                    className="f3-btn f3-btn-line text-xs py-1.5 px-3.5"
+                  >
+                    {isVi ? 'Đăng ký' : 'Sign up'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      continueAsGuest();
+                      setGuestBannerDismissed(true);
+                    }}
+                    className="px-3 py-1.5 rounded-full text-xs font-semibold border-0 bg-transparent cursor-pointer underline underline-offset-4"
+                    style={{ color: 'var(--fg-muted)' }}
+                  >
+                    {isVi ? 'Tiếp tục làm Khách' : 'Continue as Guest'}
+                  </button>
+                </div>
+              </div>
+            )}
+
             {/* Threads Rounded Column Container */}
             <div className="f3-stage-panel f3-comm-stream-box !p-0 overflow-hidden">
               {navView === 'messages' ? (
                 /* INSTAGRAM-STYLE PRIVATE 1-ON-1 DIRECT MESSAGES */
                 <DirectMessagesView
+                  isVi={isVi}
+                  user={user}
+                  onOpenAuth={() => setAuthModalOpen(true)}
+                  onNotify={(msg) => pushToast({ title: msg, type: 'info' })}
+                  onOpenUserProfile={openUserProfile}
+                />
+              ) : navView === 'rooms' ? (
+                <GroupRoomsAndScrimmages
                   isVi={isVi}
                   user={user}
                   onOpenAuth={() => setAuthModalOpen(true)}
@@ -1499,6 +1764,8 @@ export const CommunityPage: React.FC = () => {
                       isVi={isVi}
                       followed={followed}
                       onToggleFollow={toggleFollow}
+                      onUnreadCountChange={setUnreadActivityCount}
+                      onNavigateTarget={handleActivityNavigate}
                     />
                   ) : (
                     /* LIVE CHAT ROOM (Lucian #005 Paper Plane Messenger) */
@@ -2262,6 +2529,119 @@ export const CommunityPage: React.FC = () => {
                     </div>
                   )}
 
+                  {/* Viewing another member's profile banner */}
+                  {navView === 'profile' && viewingProfileHandle && (
+                    <div
+                      className="p-5 border-b flex flex-wrap items-center justify-between gap-3"
+                      style={{ borderColor: 'var(--line)', background: 'var(--accent-soft)' }}
+                    >
+                      <div className="flex items-center gap-3">
+                        <div
+                          className="w-12 h-12 rounded-2xl flex items-center justify-center font-mono font-bold text-base border"
+                          style={{ background: 'var(--bg-raised)', borderColor: 'var(--line-strong)', color: 'var(--accent)' }}
+                        >
+                          {viewingProfileHandle.slice(0, 2).toUpperCase()}
+                        </div>
+                        <div>
+                          <div className="flex items-center gap-2">
+                            <h2 className="text-base font-bold" style={{ color: 'var(--fg)' }}>
+                              {viewingProfileHandle === 'f3dn.25152' ? 'FTC_F3DN.43 (Admin Cộng đồng)' : `@${viewingProfileHandle}`}
+                            </h2>
+                          </div>
+                          <p className="text-xs font-mono" style={{ color: 'var(--fg-muted)' }}>
+                            @{viewingProfileHandle} · {visiblePosts.length} {isVi ? 'bài viết' : 'threads'}
+                          </p>
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => toggleFollow(viewingProfileHandle)}
+                          className="f3-btn f3-btn-primary text-xs py-1.5 px-3.5"
+                        >
+                          {followed.includes(viewingProfileHandle)
+                            ? isVi
+                              ? '✓ Đang theo dõi'
+                              : '✓ Following'
+                            : isVi
+                              ? '+ Theo dõi'
+                              : '+ Follow'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => switchNavView('messages')}
+                          className="f3-btn f3-btn-line text-xs py-1.5 px-3"
+                        >
+                          {isVi ? 'Nhắn tin' : 'Message'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => switchNavView('for-you')}
+                          className="f3-btn f3-btn-line text-xs py-1.5 px-3"
+                        >
+                          ← {isVi ? 'Quay về' : 'Back'}
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Saved Collections ("Bộ sưu tập") Toolbar inside Saved tab & Profile Saved sub-tab */}
+                  {(navView === 'saved' || (navView === 'profile' && profileTab === 'saved' && !viewingProfileHandle)) && (
+                    <div className="p-4 border-b space-y-3" style={{ borderColor: 'var(--line)', background: 'var(--bg-high)' }}>
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <p className="font-mono text-xs font-bold uppercase tracking-wider" style={{ color: 'var(--accent)' }}>
+                          📁 {isVi ? 'Bộ sưu tập đã lưu' : 'Saved Collections'}
+                        </p>
+                        <form onSubmit={createSavedCollection} className="flex items-center gap-1.5">
+                          <input
+                            type="text"
+                            value={newCollectionName}
+                            onChange={(e) => setNewCollectionName(e.target.value)}
+                            placeholder={isVi ? 'Tên bộ sưu tập mới...' : 'New collection name...'}
+                            className="px-3 py-1 rounded-full border text-xs outline-none w-40 sm:w-48"
+                            style={{ background: 'var(--bg-raised)', borderColor: 'var(--line-strong)', color: 'var(--fg)' }}
+                          />
+                          <button type="submit" className="f3-btn f3-btn-primary text-[11px] py-1 px-3">
+                            + {isVi ? 'Tạo' : 'Add'}
+                          </button>
+                        </form>
+                      </div>
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <button
+                          type="button"
+                          onClick={() => setActiveCollectionId('all')}
+                          className="px-3 py-1 rounded-full text-xs font-semibold border cursor-pointer transition"
+                          style={{
+                            background: activeCollectionId === 'all' ? 'var(--fg)' : 'transparent',
+                            color: activeCollectionId === 'all' ? 'var(--bg)' : 'var(--fg-muted)',
+                            borderColor: activeCollectionId === 'all' ? 'var(--fg)' : 'var(--line-strong)',
+                          }}
+                        >
+                          {isVi ? 'Tất cả đã lưu' : 'All Saved'} ({posts.filter((p) => p.bookmarked).length})
+                        </button>
+                        {savedCollections.map((col) => {
+                          const active = activeCollectionId === col.id;
+                          const count = posts.filter((p) => p.bookmarked && col.postIds.includes(p.id)).length;
+                          return (
+                            <button
+                              key={col.id}
+                              type="button"
+                              onClick={() => setActiveCollectionId(col.id)}
+                              className="px-3 py-1 rounded-full text-xs font-semibold border cursor-pointer transition"
+                              style={{
+                                background: active ? 'var(--fg)' : 'transparent',
+                                color: active ? 'var(--bg)' : 'var(--fg-muted)',
+                                borderColor: active ? 'var(--fg)' : 'var(--line-strong)',
+                              }}
+                            >
+                              {col.name} ({count})
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+
                   {/* 3-Section Threads Switcher Bar (Hỏi đáp · Trò chuyện · Admin F3DN) */}
                   {navView === 'for-you' && (
                     <div className="border-b" style={{ borderColor: 'var(--line)' }}>
@@ -2476,6 +2856,7 @@ export const CommunityPage: React.FC = () => {
                               e.preventDefault();
                               setCtxMenu({ post, x: e.clientX, y: e.clientY });
                             }}
+                            id={`post-${post.id}`}
                             className={`px-5 py-4 border-b last:border-b-0 transition-colors f3-u384-in${
                               isFresh ? ' f3-u384-fresh' : ''
                             }`}
@@ -2484,6 +2865,33 @@ export const CommunityPage: React.FC = () => {
                               '--i': Math.min(postIdx, 6),
                             } as React.CSSProperties}
                           >
+                            {(navView === 'saved' || (navView === 'profile' && profileTab === 'saved')) &&
+                              savedCollections.length > 0 && (
+                                <div className="mb-2.5 flex items-center gap-1.5 flex-wrap">
+                                  <span className="font-mono text-[10px]" style={{ color: 'var(--fg-faint)' }}>
+                                    {isVi ? 'Lưu vào bộ sưu tập:' : 'Collections:'}
+                                  </span>
+                                  {savedCollections.map((col) => {
+                                    const inCol = col.postIds.includes(post.id);
+                                    return (
+                                      <button
+                                        key={col.id}
+                                        type="button"
+                                        onClick={() => togglePostInCollection(col.id, post.id)}
+                                        className="px-2 py-0.5 rounded-full text-[10px] font-semibold border cursor-pointer transition"
+                                        style={{
+                                          background: inCol ? 'var(--accent-fill)' : 'transparent',
+                                          color: inCol ? 'var(--on-accent)' : 'var(--fg-muted)',
+                                          borderColor: inCol ? 'var(--accent)' : 'var(--line-strong)',
+                                        }}
+                                      >
+                                        {inCol ? '✓ ' : '+ '}
+                                        {col.name}
+                                      </button>
+                                    );
+                                  })}
+                                </div>
+                              )}
                             <div className="f3-u439-c">
                               {/* Shimmer skeleton */}
                               <div className="f3-u439-sk space-y-2.5" aria-hidden="true">
@@ -2499,8 +2907,11 @@ export const CommunityPage: React.FC = () => {
                               <div className="f3-u439-real flex gap-3">
                                 {/* Left Avatar + vertical thread line */}
                                 <div className="flex flex-col items-center shrink-0">
-                                  <div
-                                    className="w-9 h-9 rounded-full grid place-items-center text-xs font-bold border relative overflow-hidden"
+                                  <button
+                                    type="button"
+                                    onClick={() => openUserProfile(post.authorHandle)}
+                                    title={isVi ? `Xem trang cá nhân @${post.authorHandle}` : `View @${post.authorHandle}`}
+                                    className="w-9 h-9 rounded-full grid place-items-center text-xs font-bold border relative overflow-hidden p-0 cursor-pointer"
                                     style={{
                                       background: 'var(--accent-soft)',
                                       borderColor: 'var(--line-strong)',
@@ -2524,7 +2935,7 @@ export const CommunityPage: React.FC = () => {
                                         post.author.slice(0, 1).toUpperCase()
                                       );
                                     })()}
-                                  </div>
+                                  </button>
                                   {(post.comments.length > 0 || isReplyOpen) && (
                                     <div
                                       className="w-0.5 flex-1 my-2 rounded-full"
@@ -3008,13 +3419,91 @@ export const CommunityPage: React.FC = () => {
               postCount={posts.length}
               onToggleFollow={() => toggleFollow('f3dn.25152')}
               onOpenMessages={() => {
-                setNavView('messages');
+                switchNavView('messages');
               }}
               onOpenSection={(sec) => {
-                setNavView('for-you');
+                switchNavView('for-you');
                 setThreadSection(sec);
               }}
+              onOpenProfile={() => openUserProfile('f3dn.25152')}
             />
+
+            {/* Friend Suggestions ("Gợi ý kết bạn") Card */}
+            <div className="f3-stage-pill !p-5 space-y-3.5">
+              <div className="flex items-center justify-between">
+                <h2 className="text-sm font-bold" style={{ color: 'var(--fg)' }}>
+                  {isVi ? 'Gợi ý kết bạn FTC' : 'Suggested FTC Members'}
+                </h2>
+                <button
+                  type="button"
+                  onClick={() => switchNavView('rooms')}
+                  className="border-0 bg-transparent text-[11px] font-semibold cursor-pointer"
+                  style={{ color: 'var(--accent)' }}
+                >
+                  {isVi ? 'Phòng nhóm →' : 'Rooms →'}
+                </button>
+              </div>
+              <div className="space-y-2.5">
+                {[
+                  {
+                    handle: 'f3dn.25152',
+                    name: 'FTC_F3DN.43',
+                    role: isVi ? 'Admin Cộng đồng · #25152' : 'Community Admin · #25152',
+                  },
+                  {
+                    handle: 'f3dn.cad.lead',
+                    name: 'Ban Cơ khí CAD F3DN',
+                    role: isVi ? 'Onshape 3D & Cơ cấu Robot' : 'Onshape 3D & Mechanisms',
+                  },
+                  {
+                    handle: 'f3dn.software',
+                    name: 'Ban Lập trình Autonomous',
+                    role: isVi ? 'Java FTC SDK · PIDF · Vision' : 'Java FTC SDK · PIDF · Vision',
+                  },
+                ].map((member) => {
+                  const isFol = followed.includes(member.handle);
+                  return (
+                    <div
+                      key={member.handle}
+                      className="flex items-center justify-between gap-2.5 rounded-xl p-2 transition hover:bg-[var(--accent-soft)]"
+                    >
+                      <button
+                        type="button"
+                        onClick={() => openUserProfile(member.handle)}
+                        className="flex items-center gap-2.5 min-w-0 flex-1 border-0 bg-transparent p-0 text-left cursor-pointer"
+                      >
+                        <span
+                          className="w-8 h-8 rounded-full flex items-center justify-center font-mono text-[11px] font-bold shrink-0 border"
+                          style={{ background: 'var(--bg-high)', borderColor: 'var(--line-strong)', color: 'var(--accent)' }}
+                        >
+                          {member.name.slice(0, 2).toUpperCase()}
+                        </span>
+                        <div className="min-w-0">
+                          <p className="text-xs font-bold truncate" style={{ color: 'var(--fg)' }}>
+                            {member.name}
+                          </p>
+                          <p className="text-[10.5px] truncate" style={{ color: 'var(--fg-faint)' }}>
+                            {member.role}
+                          </p>
+                        </div>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => toggleFollow(member.handle)}
+                        className="px-2.5 py-1 rounded-full text-[11px] font-semibold border cursor-pointer shrink-0 transition"
+                        style={{
+                          background: isFol ? 'transparent' : 'var(--fg)',
+                          color: isFol ? 'var(--fg-muted)' : 'var(--bg)',
+                          borderColor: 'var(--line-strong)',
+                        }}
+                      >
+                        {isFol ? (isVi ? 'Đang theo dõi' : 'Following') : isVi ? 'Kết bạn' : 'Follow'}
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
 
             {/* Context-Aware Right Sidebar Widget:
                 - Search view -> "Chủ đề dành cho bạn" tag cloud (Image 1)
@@ -3997,7 +4486,7 @@ export const CommunityPage: React.FC = () => {
             type="button"
             className={`f3-mth-quick-btn ${navView === 'liked' ? 'is-active' : ''}`}
             onClick={() => {
-              setNavView('liked');
+              switchNavView('liked');
               setMobileDrawerOpen(false);
             }}
           >
@@ -4010,7 +4499,7 @@ export const CommunityPage: React.FC = () => {
             type="button"
             className={`f3-mth-quick-btn ${navView === 'saved' ? 'is-active' : ''}`}
             onClick={() => {
-              setNavView('saved');
+              switchNavView('saved');
               setMobileDrawerOpen(false);
             }}
           >
@@ -4039,7 +4528,7 @@ export const CommunityPage: React.FC = () => {
             type="button"
             className={`f3-mth-item ${navView === 'following' ? 'is-active' : ''}`}
             onClick={() => {
-              setNavView('following');
+              switchNavView('following');
               setMobileDrawerOpen(false);
             }}
           >
@@ -4086,11 +4575,21 @@ export const CommunityPage: React.FC = () => {
             type="button"
             className={`f3-mth-item ${navView === 'messages' ? 'is-active' : ''}`}
             onClick={() => {
-              setNavView('messages');
+              switchNavView('messages');
               setMobileDrawerOpen(false);
             }}
           >
             <span>{isVi ? 'Tin nhắn riêng (DM)' : 'Direct Messages'}</span>
+          </button>
+          <button
+            type="button"
+            className={`f3-mth-item ${navView === 'rooms' ? 'is-active' : ''}`}
+            onClick={() => {
+              switchNavView('rooms');
+              setMobileDrawerOpen(false);
+            }}
+          >
+            <span>{isVi ? 'Nhóm Chat & Lịch giao lưu' : 'Group Chat & Scrimmages'}</span>
           </button>
           <button
             type="button"

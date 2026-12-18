@@ -32,6 +32,7 @@ import {
   AttendanceCalendarU431,
   formatLocalDateIso,
 } from '../features/attendance/AttendanceCalendarU431';
+import { AttendanceSessionPickerU279 } from '../features/attendance/AttendanceSessionPickerU279';
 import {
   AdminShieldIllust,
   BiometricVaultIllust,
@@ -594,6 +595,7 @@ export const AttendancePage: React.FC = () => {
         livenessPassed: verifiedFace?.livenessPassed,
       });
       setGoal('');
+      setSelectedSessionId('');
       setBiometricToken(null);
       setVerifiedFace(null);
       pushToast({
@@ -743,6 +745,7 @@ export const AttendancePage: React.FC = () => {
       });
       setMakeupGoal('');
       setMakeupWorklog('');
+      setSelectedSessionId('');
       setBiometricToken(null);
       setVerifiedFace(null);
       pushToast({
@@ -1834,24 +1837,16 @@ export const AttendancePage: React.FC = () => {
                       ))}
                     </div>
 
-                    {/* Optional Standard Session */}
-                    <label className="block space-y-1.5 text-xs font-semibold">
-                      <span>{isVi ? 'Buổi họp / Buổi Lab chuẩn (hoặc Ca tự do)' : 'Standard Session (or Free Shift)'}</span>
-                      <select
-                        value={selectedSessionId}
-                        onChange={(e) => setSelectedSessionId(e.target.value)}
-                        className="w-full rounded-xl border px-3 py-2.5 text-sm"
-                        style={{ background: 'var(--bg-sunken)', borderColor: 'var(--line-strong)', color: 'var(--fg)' }}
-                      >
-                        <option value="">{isVi ? '— Chấm công ca tự do (linh hoạt) —' : '— Flexible / Free Shift —'}</option>
-                        {availableSessions.map((s) => (
-                          <option key={s.id} value={s.id}>
-                            {s.title} ({new Date(s.startTime).toLocaleDateString('vi-VN')}{' '}
-                            {new Date(s.startTime).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })})
-                          </option>
-                        ))}
-                      </select>
-                    </label>
+                    {/* Lucian #279 Interactive Date & Time-Slot Session Picker (Makeup) */}
+                    <AttendanceSessionPickerU279
+                      key="makeup-session-picker"
+                      sessions={availableSessions}
+                      value={selectedSessionId}
+                      onChange={setSelectedSessionId}
+                      isVi={isVi}
+                      mode="makeup"
+                      focusDate={makeupDate}
+                    />
 
                     {/* Goal & Worklog */}
                     <label className="block space-y-1.5 text-xs font-semibold">
@@ -1985,23 +1980,15 @@ export const AttendancePage: React.FC = () => {
                       ))}
                     </div>
 
-                    <label className="block space-y-1.5 text-xs font-semibold">
-                      <span>{isVi ? 'Buổi họp / Buổi Lab chuẩn (hoặc Ca tự do)' : 'Standard Session (or Free Shift)'}</span>
-                      <select
-                        value={selectedSessionId}
-                        onChange={(e) => setSelectedSessionId(e.target.value)}
-                        className="w-full rounded-xl border px-3 py-2.5 text-sm"
-                        style={{ background: 'var(--bg-sunken)', borderColor: 'var(--line-strong)', color: 'var(--fg)' }}
-                      >
-                        <option value="">{isVi ? '— Chấm công ca tự do (linh hoạt) —' : '— Flexible / Free Shift —'}</option>
-                        {availableSessions.map((s) => (
-                          <option key={s.id} value={s.id}>
-                            {s.title} ({new Date(s.startTime).toLocaleDateString('vi-VN')}{' '}
-                            {new Date(s.startTime).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })})
-                          </option>
-                        ))}
-                      </select>
-                    </label>
+                    {/* Lucian #279 Interactive Date & Time-Slot Session Picker (Live) */}
+                    <AttendanceSessionPickerU279
+                      key="live-session-picker"
+                      sessions={availableSessions}
+                      value={selectedSessionId}
+                      onChange={setSelectedSessionId}
+                      isVi={isVi}
+                      mode="live"
+                    />
 
                     <label className="block space-y-1.5 text-xs font-semibold">
                       <span>{isVi ? 'Mục tiêu công việc trong buổi này' : 'Goal for this shift'}</span>

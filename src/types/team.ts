@@ -167,6 +167,7 @@ export interface WeeklyMentorMemberTaskItem {
   status: TeamTaskStatus;
   completed: boolean;
   feedbackRequested: boolean;
+  latestProofUrl?: string;
 }
 
 export interface WeeklyMentorMemberSummary {

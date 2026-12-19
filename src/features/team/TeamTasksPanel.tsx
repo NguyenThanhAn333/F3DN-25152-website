@@ -331,8 +331,8 @@ export const TeamTasksPanel: React.FC<TeamTasksPanelProps> = ({
       return;
     }
     setQuickBusy(true);
+    const succeededIds = new Set<string>();
     try {
-      let createdCount = 0;
       for (const row of validRows) {
         const res = await apiClient.createTeamTask({
           title: row.title,
@@ -343,17 +343,23 @@ export const TeamTasksPanel: React.FC<TeamTasksPanelProps> = ({
           assigneeKeys: row.assigneeKeys,
         });
         onTaskUpserted(res.task);
-        createdCount += 1;
+        succeededIds.add(row.id);
       }
       setQuickRows([makeQuickRow()]);
       setOpenPickerRowId(null);
       onToast({
         title: isVi
-          ? `Đã giao ${createdCount} nhiệm vụ (${formatIsoDm(quickDate)}) & gửi thông báo tới thành viên`
-          : `Assigned ${createdCount} tasks & notified members`,
+          ? `Đã giao ${succeededIds.size} nhiệm vụ (${formatIsoDm(quickDate)}) & gửi thông báo tới thành viên`
+          : `Assigned ${succeededIds.size} tasks & notified members`,
         type: 'success',
       });
     } catch (err) {
+      if (succeededIds.size > 0) {
+        setQuickRows((prev) => {
+          const remaining = prev.filter((r) => !succeededIds.has(r.id));
+          return remaining.length > 0 ? remaining : [makeQuickRow()];
+        });
+      }
       onToast({
         title: isVi ? 'Giao nhiệm vụ thất bại' : 'Assignment failed',
         message: err instanceof ApiError ? err.message : undefined,
@@ -394,12 +400,23 @@ export const TeamTasksPanel: React.FC<TeamTasksPanelProps> = ({
 
   const handleSubmitReport = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!selectedTask || !reportSummary.trim()) return;
+    if (!selectedTask) return;
+    const trimmedSummary = reportSummary.trim();
+    const trimmedProof = reportProofUrl.trim();
+    if (!trimmedSummary && !trimmedProof) {
+      onToast({
+        title: isVi
+          ? 'Hãy nhập báo cáo hoặc dán link Google kết quả'
+          : 'Enter a report summary or paste a Google result link',
+        type: 'warning',
+      });
+      return;
+    }
     setReportBusy(true);
     try {
       const res = await apiClient.submitTeamTaskReport(selectedTask.id, {
-        summary: reportSummary.trim(),
-        proofUrl: reportProofUrl.trim() || undefined,
+        summary: trimmedSummary,
+        proofUrl: trimmedProof || undefined,
         markStatus: reportMarkComplete ? 'completed' : 'in_progress',
         requestFeedback: reportRequestFeedback,
       });
@@ -869,22 +886,35 @@ export const TeamTasksPanel: React.FC<TeamTasksPanelProps> = ({
                               </span>{' '}
                               — {t.title}
                             </button>
-                            <span
-                              className="shrink-0 font-mono text-[10px] font-bold"
-                              style={{ color: t.completed ? 'var(--green)' : t.feedbackRequested ? 'var(--amber)' : 'var(--fg-faint)' }}
-                            >
-                              {t.completed
-                                ? isVi
-                                  ? 'Đã xong'
-                                  : 'Done'
-                                : t.feedbackRequested
+                            <div className="flex items-center gap-2 shrink-0">
+                              {t.latestProofUrl && (
+                                <a
+                                  href={t.latestProofUrl}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="font-mono text-[10px] font-bold underline"
+                                  style={{ color: 'var(--accent)' }}
+                                >
+                                  {isVi ? 'Link GG' : 'Link'}
+                                </a>
+                              )}
+                              <span
+                                className="font-mono text-[10px] font-bold"
+                                style={{ color: t.completed ? 'var(--green)' : t.feedbackRequested ? 'var(--amber)' : 'var(--fg-faint)' }}
+                              >
+                                {t.completed
                                   ? isVi
-                                    ? 'Chờ Feedback'
-                                    : 'Feedback'
-                                  : isVi
-                                    ? 'Chưa xong'
-                                    : 'Open'}
-                            </span>
+                                    ? 'Đã xong'
+                                    : 'Done'
+                                  : t.feedbackRequested
+                                    ? isVi
+                                      ? 'Chờ Feedback'
+                                      : 'Feedback'
+                                    : isVi
+                                      ? 'Chưa xong'
+                                      : 'Open'}
+                              </span>
+                            </div>
                           </li>
                         ))}
                       </ul>
@@ -1022,6 +1052,7 @@ export const TeamTasksPanel: React.FC<TeamTasksPanelProps> = ({
             const sMeta = getStatusMeta(task.status, isVi);
             const isMine = task.assignees.some((a) => a.memberKey === me.memberKey);
             const isDone = task.status === 'completed';
+            const latestProofUrl = task.reports.find((r) => Boolean(r.proofUrl))?.proofUrl;
 
             return (
               <article
@@ -1135,14 +1166,31 @@ export const TeamTasksPanel: React.FC<TeamTasksPanelProps> = ({
                     </span>
                   </div>
 
-                  <button
-                    type="button"
-                    onClick={() => setSelectedTaskId(task.id)}
-                    className="px-3 py-1 rounded-lg text-xs font-bold border cursor-pointer"
-                    style={{ background: 'var(--bg-raised)', borderColor: 'var(--line-strong)', color: 'var(--fg)' }}
-                  >
-                    {isVi ? 'Chi tiết & Báo cáo →' : 'Open & Report →'}
-                  </button>
+                  <div className="flex flex-wrap items-center gap-2">
+                    {latestProofUrl && (
+                      <a
+                        href={latestProofUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="px-2.5 py-1 rounded-lg text-[11px] font-bold border no-underline"
+                        style={{
+                          background: 'var(--accent-soft)',
+                          borderColor: 'var(--accent)',
+                          color: 'var(--accent)',
+                        }}
+                      >
+                        {isVi ? 'Mở link kết quả ↗' : 'Result link ↗'}
+                      </a>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => setSelectedTaskId(task.id)}
+                      className="px-3 py-1 rounded-lg text-xs font-bold border cursor-pointer"
+                      style={{ background: 'var(--bg-raised)', borderColor: 'var(--line-strong)', color: 'var(--fg)' }}
+                    >
+                      {isVi ? 'Báo cáo & Link GG →' : 'Report & Link →'}
+                    </button>
+                  </div>
                 </div>
               </article>
             );
@@ -1166,6 +1214,7 @@ export const TeamTasksPanel: React.FC<TeamTasksPanelProps> = ({
             data-lenis-prevent
             data-lenis-prevent-wheel
             data-lenis-prevent-touch
+            onWheel={(e) => e.stopPropagation()}
             onClick={(e) => e.stopPropagation()}
           >
             {/* Header */}
@@ -1306,43 +1355,53 @@ export const TeamTasksPanel: React.FC<TeamTasksPanelProps> = ({
               </h4>
 
               <form onSubmit={handleSubmitReport} className="rounded-2xl border p-3.5 space-y-2.5" style={{ borderColor: 'var(--line)', background: 'var(--bg-glass)' }}>
+                <input
+                  type="text"
+                  inputMode="url"
+                  value={reportProofUrl}
+                  onChange={(e) => setReportProofUrl(e.target.value)}
+                  placeholder={
+                    isVi
+                      ? 'Dán link kết quả Google Docs / Drive / Sheets (vd: docs.google.com/...)'
+                      : 'Paste Google Docs / Drive / Sheets result link...'
+                  }
+                  className="w-full px-3 py-2 rounded-xl border text-xs"
+                  style={{ background: 'var(--bg-sunken)', borderColor: 'var(--accent)', color: 'var(--fg)' }}
+                />
                 <textarea
                   rows={2}
-                  required
                   value={reportSummary}
                   onChange={(e) => setReportSummary(e.target.value)}
-                  placeholder={isVi ? 'Nhập báo cáo công việc đã làm / kết quả đạt được...' : 'Write progress report or deliverables...'}
+                  placeholder={
+                    isVi
+                      ? 'Ghi chú báo cáo tiến độ / kết quả (không bắt buộc nếu đã dán link Google ở trên)...'
+                      : 'Progress notes (optional if Google link is provided)...'
+                  }
                   className="w-full px-3 py-2 rounded-xl border text-xs"
                   style={{ background: 'var(--bg-sunken)', borderColor: 'var(--line-strong)', color: 'var(--fg)' }}
                 />
-                <div className="flex flex-col sm:flex-row gap-2 sm:items-center">
-                  <input
-                    type="url"
-                    value={reportProofUrl}
-                    onChange={(e) => setReportProofUrl(e.target.value)}
-                    placeholder={isVi ? 'Link minh chứng (Drive, GitHub, Figma... - tùy chọn)' : 'Proof URL (optional)'}
-                    className="flex-1 min-w-0 px-3 py-2 rounded-xl border text-xs"
-                    style={{ background: 'var(--bg-sunken)', borderColor: 'var(--line-strong)', color: 'var(--fg)' }}
-                  />
-                  <label className="inline-flex items-center gap-1.5 text-xs cursor-pointer shrink-0 font-semibold" style={{ color: 'var(--fg)' }}>
-                    <input
-                      type="checkbox"
-                      checked={reportMarkComplete}
-                      onChange={(e) => setReportMarkComplete(e.target.checked)}
-                    />
-                    <span>{isVi ? 'Check done' : 'Check done'}</span>
-                  </label>
-                  <label className="inline-flex items-center gap-1.5 text-xs cursor-pointer shrink-0" style={{ color: 'var(--fg-muted)' }}>
-                    <input
-                      type="checkbox"
-                      checked={reportRequestFeedback}
-                      onChange={(e) => setReportRequestFeedback(e.target.checked)}
-                    />
-                    <span>{isVi ? 'Yêu cầu Feedback' : 'Request Feedback'}</span>
-                  </label>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-3">
+                    <label className="inline-flex items-center gap-1.5 text-xs cursor-pointer shrink-0 font-semibold" style={{ color: 'var(--fg)' }}>
+                      <input
+                        type="checkbox"
+                        checked={reportMarkComplete}
+                        onChange={(e) => setReportMarkComplete(e.target.checked)}
+                      />
+                      <span>{isVi ? 'Check done' : 'Check done'}</span>
+                    </label>
+                    <label className="inline-flex items-center gap-1.5 text-xs cursor-pointer shrink-0" style={{ color: 'var(--fg-muted)' }}>
+                      <input
+                        type="checkbox"
+                        checked={reportRequestFeedback}
+                        onChange={(e) => setReportRequestFeedback(e.target.checked)}
+                      />
+                      <span>{isVi ? 'Yêu cầu Feedback' : 'Request Feedback'}</span>
+                    </label>
+                  </div>
                   <button
                     type="submit"
-                    disabled={reportBusy}
+                    disabled={reportBusy || (!reportSummary.trim() && !reportProofUrl.trim())}
                     className="px-4 py-2 rounded-xl text-xs font-bold border-0 cursor-pointer shrink-0 disabled:opacity-50"
                     style={{ background: 'var(--accent-fill)', color: 'var(--on-accent)' }}
                   >
@@ -1577,6 +1636,7 @@ export const TeamTasksPanel: React.FC<TeamTasksPanelProps> = ({
             data-lenis-prevent
             data-lenis-prevent-wheel
             data-lenis-prevent-touch
+            onWheel={(e) => e.stopPropagation()}
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between">

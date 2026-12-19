@@ -325,6 +325,7 @@ export interface WeeklyMentorMemberTaskItem {
   status: TeamTaskStatus;
   completed: boolean;
   feedbackRequested: boolean;
+  latestProofUrl?: string;
 }
 
 export interface WeeklyMentorMemberSummary {
@@ -453,6 +454,7 @@ export function buildWeeklyMentorTaskSummary(
         status: task.status,
         completed: isDone,
         feedbackRequested: Boolean(task.feedbackRequested),
+        latestProofUrl: task.reports.find((r) => Boolean(r.proofUrl))?.proofUrl,
       });
     }
   }
@@ -485,7 +487,9 @@ export function buildWeeklyMentorTaskSummary(
       );
       for (const t of m.tasks) {
         const tag = t.completed ? 'Đã xong' : t.feedbackRequested ? 'Chờ Feedback' : 'Chưa xong';
-        lines.push(`  • Ngày ${t.dateDisplay} — ${t.title} [${tag}]`);
+        lines.push(
+          `  • Ngày ${t.dateDisplay} — ${t.title} [${tag}]${t.latestProofUrl ? ` · ${t.latestProofUrl}` : ''}`
+        );
       }
       lines.push('');
     }
@@ -578,7 +582,7 @@ export async function sendWeeklyMentorTaskSummary(opts: {
               ${m.tasks
                 .map(
                   (t) =>
-                    `<li><strong>Ngày ${escapeHtmlBasic(t.dateDisplay)}</strong> — ${escapeHtmlBasic(t.title)} <span style="color:${t.completed ? '#16a34a' : '#d97706'};">[${t.completed ? 'Đã xong' : t.feedbackRequested ? 'Chờ Feedback' : 'Chưa xong'}]</span></li>`
+                    `<li><strong>Ngày ${escapeHtmlBasic(t.dateDisplay)}</strong> — ${escapeHtmlBasic(t.title)} <span style="color:${t.completed ? '#16a34a' : '#d97706'};">[${t.completed ? 'Đã xong' : t.feedbackRequested ? 'Chờ Feedback' : 'Chưa xong'}]</span>${t.latestProofUrl ? ` · <a href="${escapeHtmlBasic(t.latestProofUrl)}" target="_blank" rel="noopener noreferrer" style="color:#2563eb;">Link kết quả</a>` : ''}</li>`
                 )
                 .join('')}
             </ul>
@@ -862,6 +866,10 @@ function sanitizeSafeUrl(raw: unknown): string | undefined {
   const s = sanitizeString(raw, 500);
   if (!s) return undefined;
   if (/^https?:\/\/[^\s]+$/i.test(s)) return s;
+  // Auto-prepend https:// when members paste Google/GitHub links without protocol
+  if (/^(?:www\.|[a-z0-9-]+\.[a-z]{2,})\/[^\s]*$/i.test(s)) {
+    return `https://${s}`;
+  }
   return undefined;
 }
 
@@ -1867,12 +1875,22 @@ export async function handleTeamRoutes(
     const body = await parseJsonOrError(req, res);
     if (!body) return true;
 
-    const summary = sanitizeString(body.summary, 1500);
-    if (!summary) {
-      sendJson(res, 400, { error: 'Vui lòng nhập nội dung báo cáo tiến độ / kết quả.' });
+    const rawProofUrl = sanitizeString(body.proofUrl, 500);
+    const proofUrl = sanitizeSafeUrl(rawProofUrl);
+    if (rawProofUrl && !proofUrl) {
+      sendJson(res, 400, {
+        error: 'Link báo cáo không hợp lệ (hãy dán link Google Docs / Drive / Sheets đầy đủ).',
+      });
       return true;
     }
-    const proofUrl = sanitizeSafeUrl(body.proofUrl);
+    const summaryInput = sanitizeString(body.summary, 1500);
+    if (!summaryInput && !proofUrl) {
+      sendJson(res, 400, {
+        error: 'Vui lòng nhập nội dung báo cáo hoặc dán link Google kết quả.',
+      });
+      return true;
+    }
+    const summary = summaryInput || 'Đã nộp báo cáo kết quả qua link';
     const markStatusRaw = sanitizeString(body.markStatus, 32);
     const markStatus =
       markStatusRaw === 'in_progress' || markStatusRaw === 'completed' ? markStatusRaw : undefined;

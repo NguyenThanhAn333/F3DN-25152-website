@@ -2248,6 +2248,17 @@ export async function checkAndRunScheduledReminders(): Promise<void> {
     const vn = getNowVnParts();
     const currentMinutes = vn.hour * 60 + vn.minute;
 
+    // Auto-close any stale attendance shifts (> 6h / past session end / past midnight VN)
+    try {
+      const { persistAutoClosedStaleShifts } = await import('./attendance.js');
+      const closedShifts = await persistAutoClosedStaleShifts();
+      if (closedShifts > 0) {
+        console.log(`[F3DN Attendance] Auto-closed ${closedShifts} stale active shift(s).`);
+      }
+    } catch (attErr) {
+      console.error('[F3DN Attendance] Auto-close scheduler error:', attErr);
+    }
+
     // Auto-send Weekly Mentor Task Summary once per week on Sunday >= 19:00 VN
     try {
       const vnDate = new Date(Date.now() + 7 * 60 * 60 * 1000);

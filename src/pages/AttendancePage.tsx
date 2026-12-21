@@ -49,10 +49,12 @@ import { distanceToMatchPercent } from '../features/attendance/faceEngine';
 
 type AttendanceTab = 'checkin' | 'deadlines' | 'biometrics' | 'kiosk' | 'admin';
 
+const MAX_SHIFT_SECONDS = 6 * 3600;
+
 function formatElapsed(checkInIso: string, nowMs: number): string {
   const start = Date.parse(checkInIso);
   if (!Number.isFinite(start)) return '00:00:00';
-  const sec = Math.max(0, Math.floor((nowMs - start) / 1000));
+  const sec = Math.min(MAX_SHIFT_SECONDS, Math.max(0, Math.floor((nowMs - start) / 1000)));
   const h = Math.floor(sec / 3600);
   const m = Math.floor((sec % 3600) / 60);
   const s = sec % 60;
@@ -296,11 +298,20 @@ export const AttendancePage: React.FC = () => {
     data?.activeRecord?.goal,
   ]);
 
-  // Live timer while user has an active shift
+  // Live timer while user has an active shift (auto-reloads once shift exceeds 6h cap)
   useEffect(() => {
     if (data?.activeRecord) {
+      const startMs = Date.parse(data.activeRecord.checkInAt);
+      let reloadedForCap = false;
       setNowMs(Date.now());
-      const id = window.setInterval(() => setNowMs(Date.now()), 1000);
+      const id = window.setInterval(() => {
+        const cur = Date.now();
+        setNowMs(cur);
+        if (!reloadedForCap && Number.isFinite(startMs) && cur - startMs >= MAX_SHIFT_SECONDS * 1000) {
+          reloadedForCap = true;
+          void loadBootstrap();
+        }
+      }, 1000);
       return () => window.clearInterval(id);
     }
     if (entryMode === 'makeup') {
@@ -309,7 +320,7 @@ export const AttendancePage: React.FC = () => {
       return () => window.clearInterval(id);
     }
     return undefined;
-  }, [data?.activeRecord, entryMode]);
+  }, [data?.activeRecord, entryMode, loadBootstrap]);
 
   // Keep subteam valid when switching department
   useEffect(() => {

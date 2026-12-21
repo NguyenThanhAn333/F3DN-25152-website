@@ -182,6 +182,101 @@ export function verifyKioskToken(token: string | undefined | null, currentKioskP
   return parsed.pinFp === currentKioskPinHash.slice(0, 16);
 }
 
+const MAX_SHIFT_DURATION_MINUTES = 6 * 60; // 6 hours hard cap to prevent overnight/20h runaway shifts
+const SESSION_OVERTIME_GRACE_MINUTES = 45;
+
+function computeMaxShiftEndMs(
+  record: AttendanceRecord,
+  sessions: AttendanceSession[]
+): number | null {
+  const checkInMs = Date.parse(record.checkInAt);
+  if (!Number.isFinite(checkInMs)) return null;
+
+  let maxEndMs = checkInMs + MAX_SHIFT_DURATION_MINUTES * 60_000;
+
+  // Never let an active shift cross midnight VN time (23:59 of check-in day)
+  const checkInVnDate = new Date(checkInMs + 7 * 3600_000).toISOString().slice(0, 10);
+
+  if (record.sessionId) {
+    const sess = sessions.find((s) => s.id === record.sessionId);
+    if (sess && sess.endTime) {
+      const sessionEndMs = /^\d{2}:\d{2}$/.test(sess.endTime)
+        ? Date.parse(`${checkInVnDate}T${sess.endTime}:00+07:00`)
+        : Date.parse(sess.endTime);
+      if (Number.isFinite(sessionEndMs) && sessionEndMs > checkInMs) {
+        maxEndMs = Math.min(maxEndMs, sessionEndMs + SESSION_OVERTIME_GRACE_MINUTES * 60_000);
+      }
+    }
+  }
+
+  const endOfDayVnMs = Date.parse(`${checkInVnDate}T23:59:00+07:00`);
+  if (Number.isFinite(endOfDayVnMs) && endOfDayVnMs > checkInMs) {
+    maxEndMs = Math.min(maxEndMs, endOfDayVnMs);
+  }
+
+  return maxEndMs;
+}
+
+export function autoCloseStaleAttendanceRecords(
+  db: DatabaseState,
+  nowMs = Date.now()
+): number {
+  const att = getAttendanceState(db);
+  let closedCount = 0;
+
+  for (const r of att.records) {
+    if (r.status !== 'active') continue;
+    const checkInMs = Date.parse(r.checkInAt);
+    const maxEndMs = computeMaxShiftEndMs(r, att.sessions);
+    if (!Number.isFinite(checkInMs) || maxEndMs === null) continue;
+    if (nowMs < maxEndMs) continue;
+
+    const clampedMinutes = Math.max(
+      1,
+      Math.min(MAX_SHIFT_DURATION_MINUTES, Math.round((maxEndMs - checkInMs) / 60_000))
+    );
+    const closedAtIso = new Date(maxEndMs).toISOString();
+    const nowIso = new Date(nowMs).toISOString();
+
+    r.checkOutAt = closedAtIso;
+    r.durationMinutes = clampedMinutes;
+    r.status = 'adjusted';
+    if (!r.worklog || !r.worklog.trim()) {
+      r.worklog = 'Tự động đóng ca (quá giới hạn tối đa 6 giờ / quên Check-out).';
+    }
+    r.editHistory = [
+      ...(r.editHistory || []),
+      {
+        editedBy: 'Hệ thống',
+        editedAt: nowIso,
+        note: `Tự động đóng ca do treo máy quá thời gian cho phép (chốt ${clampedMinutes} phút).`,
+      },
+    ];
+    r.updatedAt = nowIso;
+    closedCount += 1;
+  }
+
+  return closedCount;
+}
+
+export async function persistAutoClosedStaleShifts(): Promise<number> {
+  const snapshot = await readDb();
+  const att = getAttendanceState(snapshot);
+  const nowMs = Date.now();
+  const hasStale = att.records.some((r) => {
+    if (r.status !== 'active') return false;
+    const maxEndMs = computeMaxShiftEndMs(r, att.sessions);
+    return maxEndMs !== null && nowMs >= maxEndMs;
+  });
+  if (!hasStale) return 0;
+
+  let closed = 0;
+  await mutateDb((db) => {
+    closed = autoCloseStaleAttendanceRecords(db, nowMs);
+  });
+  return closed;
+}
+
 function getAttendanceState(db: DatabaseState): AttendanceState {
   if (!db.attendance) {
     db.attendance = createDefaultAttendanceState();
@@ -373,6 +468,7 @@ export async function handleAttendanceRoutes(
   //    Live SaaS CSV feed for Google Sheets =IMPORTDATA("...")
   // ---------------------------------------------------------------------------
   if (path === '/api/attendance/sheets/feed.csv' && method === 'GET') {
+    await persistAutoClosedStaleShifts();
     const db = await readDb();
     const att = getAttendanceState(db);
     const expectedToken = (att.config.sheetsFeedToken || '').trim();
@@ -481,6 +577,7 @@ export async function handleAttendanceRoutes(
   // 1. GET /api/attendance/bootstrap
   // ---------------------------------------------------------------------------
   if (path === '/api/attendance/bootstrap' && method === 'GET') {
+    await persistAutoClosedStaleShifts();
     const db = await readDb();
     const att = getAttendanceState(db);
     const currentUser = resolveCurrentUser(db);
@@ -626,6 +723,7 @@ export async function handleAttendanceRoutes(
       sendJson(res, 401, { error: 'Vui lòng đăng nhập tài khoản F3DN để xem bảng Deadline.' });
       return true;
     }
+    await persistAutoClosedStaleShifts();
     const db = await readDb();
     const att = getAttendanceState(db);
     const currentUser = resolveCurrentUser(db);
@@ -1351,6 +1449,7 @@ export async function handleAttendanceRoutes(
         };
       }
 
+      autoCloseStaleAttendanceRecords(db);
       const existingActive = att.records.find((r) => r.userId === user!.id && r.status === 'active');
       if (existingActive) {
         return {
@@ -1596,15 +1695,28 @@ export async function handleAttendanceRoutes(
 
       const nowMs = Date.now();
       const checkInMs = Date.parse(active.checkInAt);
+      const maxEndMs = computeMaxShiftEndMs(active, att.sessions);
+      const wasClamped = maxEndMs !== null && nowMs > maxEndMs;
+      const effectiveOutMs = wasClamped && maxEndMs !== null ? maxEndMs : nowMs;
       const durationMinutes = Number.isFinite(checkInMs)
-        ? Math.max(1, Math.round((nowMs - checkInMs) / 60000))
+        ? Math.max(1, Math.min(MAX_SHIFT_DURATION_MINUTES, Math.round((effectiveOutMs - checkInMs) / 60000)))
         : 1;
 
-      active.checkOutAt = new Date(nowMs).toISOString();
+      active.checkOutAt = new Date(effectiveOutMs).toISOString();
       active.durationMinutes = durationMinutes;
       active.worklog = worklog;
-      active.status = 'completed';
-      active.updatedAt = active.checkOutAt;
+      active.status = wasClamped ? 'adjusted' : 'completed';
+      if (wasClamped) {
+        active.editHistory = [
+          ...(active.editHistory || []),
+          {
+            editedBy: 'Hệ thống',
+            editedAt: new Date(nowMs).toISOString(),
+            note: `Giới hạn thời lượng ca tối đa (${durationMinutes} phút) do quá giờ Check-out.`,
+          },
+        ];
+      }
+      active.updatedAt = new Date(nowMs).toISOString();
 
       helpers.pushActivity(
         db,
@@ -1917,7 +2029,7 @@ export async function handleAttendanceRoutes(
           return { status: 403, error: 'Đã quá thời gian ghi nhanh Worklog trên Kiosk cho ca này.' };
         }
       }
-      if (nextWorklog && nextWorklog.length >= 3 && rec.status !== 'completed') {
+      if (nextWorklog && nextWorklog.length >= 3 && rec.status !== 'completed' && rec.status !== 'adjusted') {
         return { status: 400, error: 'Chỉ có thể cập nhật Worklog cho ca đã kết thúc.' };
       }
       if (nextGoal && nextGoal.length >= 3) {
@@ -1951,7 +2063,9 @@ export async function handleAttendanceRoutes(
 
     // 8a. GET /api/attendance/admin/overview
     if (path === '/api/attendance/admin/overview' && method === 'GET') {
-      const att = getAttendanceState(dbCheck);
+      await persistAutoClosedStaleShifts();
+      const freshDb = await readDb();
+      const att = getAttendanceState(freshDb);
       const deptFilter = url.searchParams.get('department') || 'all';
       const fromParam = url.searchParams.get('from');
       const toParam = url.searchParams.get('to');

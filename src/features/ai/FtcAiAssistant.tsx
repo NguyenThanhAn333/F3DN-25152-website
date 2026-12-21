@@ -11,7 +11,8 @@ import './ftc-ai-assistant.css';
 
 const CHAT_STORAGE_KEY = 'f3dn_ftc_ai_chat_v2';
 const FAB_POS_STORAGE_KEY = 'f3dn_ftc_ai_fab_pos_v1';
-const FAB_SIZE = 56;
+const FAB_WIDTH = 156;
+const FAB_HEIGHT = 52;
 const FAB_EDGE_PAD = 10;
 const F3DN_LOGO_URL = `${ASSET_BASE}/F3DN%20logo.jpg`;
 
@@ -22,8 +23,8 @@ interface FabPos {
 
 function clampFabPos(pos: FabPos): FabPos {
   if (typeof window === 'undefined') return pos;
-  const maxX = Math.max(FAB_EDGE_PAD, window.innerWidth - FAB_SIZE - FAB_EDGE_PAD);
-  const maxY = Math.max(FAB_EDGE_PAD, window.innerHeight - FAB_SIZE - FAB_EDGE_PAD);
+  const maxX = Math.max(FAB_EDGE_PAD, window.innerWidth - FAB_WIDTH - FAB_EDGE_PAD);
+  const maxY = Math.max(FAB_EDGE_PAD, window.innerHeight - FAB_HEIGHT - FAB_EDGE_PAD);
   return {
     x: Math.min(Math.max(FAB_EDGE_PAD, pos.x), maxX),
     y: Math.min(Math.max(FAB_EDGE_PAD, pos.y), maxY),
@@ -352,8 +353,8 @@ export const FtcAiAssistant: React.FC = () => {
     const startY = e.clientY;
     const origX = rect.left;
     const origY = rect.top;
-    const maxW = allowOpenPanel ? rect.width : FAB_SIZE;
-    const maxH = allowOpenPanel ? rect.height : FAB_SIZE;
+    const maxW = allowOpenPanel ? rect.width : FAB_WIDTH;
+    const maxH = allowOpenPanel ? rect.height : FAB_HEIGHT;
     let moved = false;
     dragMovedRef.current = false;
 
@@ -406,11 +407,11 @@ export const FtcAiAssistant: React.FC = () => {
     const panelW = wide ? Math.min(700, vw - 32) : Math.min(410, vw - 28);
     const panelH = wide ? Math.min(700, vh - 44) : Math.min(580, vh - 44);
     const clampedLeft = Math.min(
-      Math.max(12, fabPos.x - (panelW - FAB_SIZE)),
+      Math.max(12, fabPos.x - (panelW - FAB_WIDTH)),
       Math.max(12, vw - panelW - 12)
     );
     const clampedTop = Math.min(
-      Math.max(12, fabPos.y - (panelH - FAB_SIZE)),
+      Math.max(12, fabPos.y - (panelH - FAB_HEIGHT)),
       Math.max(12, vh - panelH - 12)
     );
     return {

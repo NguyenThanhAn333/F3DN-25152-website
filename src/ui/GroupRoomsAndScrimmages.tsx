@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { apiClient } from '../services/apiClient';
 import type { CommunityUser, GroupChatRoom, ScrimmageEvent } from '../types';
+import { MinimalIllust } from '../components/MinimalIllustrations';
 
 interface GroupRoomsAndScrimmagesProps {
   isVi: boolean;
@@ -184,7 +185,7 @@ export const GroupRoomsAndScrimmages: React.FC<GroupRoomsAndScrimmagesProps> = (
               color: subTab === 'rooms' ? 'var(--on-accent)' : 'var(--fg-muted)',
             }}
           >
-            💬 {isVi ? `Phòng Chat Nhóm & Video (${rooms.length})` : `Group Chat & Video (${rooms.length})`}
+            <MinimalIllust name="chat" size={14} /> {isVi ? `Phòng Chat Nhóm & Video (${rooms.length})` : `Group Chat & Video (${rooms.length})`}
           </button>
           <button
             type="button"
@@ -195,7 +196,7 @@ export const GroupRoomsAndScrimmages: React.FC<GroupRoomsAndScrimmagesProps> = (
               color: subTab === 'scrimmages' ? 'var(--on-accent)' : 'var(--fg-muted)',
             }}
           >
-            📅 {isVi ? `Lịch giao lưu thi đấu (${events.length})` : `Scrimmage Schedule (${events.length})`}
+            <MinimalIllust name="calendar" size={14} /> {isVi ? `Lịch giao lưu thi đấu (${events.length})` : `Scrimmage Schedule (${events.length})`}
           </button>
         </div>
 
@@ -213,7 +214,7 @@ export const GroupRoomsAndScrimmages: React.FC<GroupRoomsAndScrimmagesProps> = (
             color: '#ffffff',
           }}
         >
-          📹 {isVi ? 'Gọi Video ngay (Jitsi)' : 'Instant Video Call'}
+          <MinimalIllust name="video" size={14} /> {isVi ? 'Gọi Video ngay (Jitsi)' : 'Instant Video Call'}
         </button>
       </div>
 
@@ -227,7 +228,7 @@ export const GroupRoomsAndScrimmages: React.FC<GroupRoomsAndScrimmagesProps> = (
             <div className="flex items-center gap-2 min-w-0">
               <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
               <span className="text-xs font-bold truncate" style={{ color: 'var(--fg)' }}>
-                📹 Jitsi Meet · {activeVideoSlug}
+                <MinimalIllust name="video" size={14} /> Jitsi Meet · {activeVideoSlug}
               </span>
             </div>
             <div className="flex items-center gap-2 shrink-0">
@@ -327,7 +328,7 @@ export const GroupRoomsAndScrimmages: React.FC<GroupRoomsAndScrimmagesProps> = (
                         # {room.name}
                       </span>
                       <span className="font-mono text-[10px]" style={{ color: 'var(--fg-faint)' }}>
-                        {room.memberHandles.length} 👥
+                        {room.memberHandles.length} <MinimalIllust name="users" size={12} />
                       </span>
                     </div>
                     <p className="text-[11px] line-clamp-2" style={{ color: 'var(--fg-muted)' }}>
@@ -381,7 +382,7 @@ export const GroupRoomsAndScrimmages: React.FC<GroupRoomsAndScrimmagesProps> = (
                       className="px-2.5 py-1 rounded-xl text-[11px] font-bold border cursor-pointer text-white"
                       style={{ background: '#2563eb', borderColor: '#3b82f6' }}
                     >
-                      📹 {isVi ? 'Video Call' : 'Video Call'}
+                      <MinimalIllust name="video" size={13} /> {isVi ? 'Video Call' : 'Video Call'}
                     </button>
                   </div>
                 </div>
@@ -566,14 +567,14 @@ export const GroupRoomsAndScrimmages: React.FC<GroupRoomsAndScrimmagesProps> = (
                         {ev.type}
                       </span>
                       <span className="font-mono text-xs font-semibold" style={{ color: 'var(--fg)' }}>
-                        📅 {ev.date} · ⏰ {ev.time}
+                        <MinimalIllust name="calendar" size={13} /> {ev.date} · {ev.time}
                       </span>
                     </div>
                     <h5 className="text-sm sm:text-base font-bold" style={{ color: 'var(--fg)' }}>
                       {ev.title}
                     </h5>
                     <p className="text-xs" style={{ color: 'var(--fg-muted)' }}>
-                      📍 {ev.location}
+                      <MinimalIllust name="pin" size={13} /> {ev.location}
                     </p>
                     <p className="text-xs leading-relaxed" style={{ color: 'var(--fg-muted)' }}>
                       {ev.description}
@@ -608,7 +609,7 @@ export const GroupRoomsAndScrimmages: React.FC<GroupRoomsAndScrimmagesProps> = (
                         className="px-3 py-1.5 rounded-xl text-[11px] font-semibold border cursor-pointer"
                         style={{ background: 'var(--bg-raised)', borderColor: 'var(--line-strong)', color: 'var(--fg)' }}
                       >
-                        📹 {isVi ? 'Vào phòng Video' : 'Join Video'}
+                        <MinimalIllust name="video" size={13} /> {isVi ? 'Vào phòng Video' : 'Join Video'}
                       </button>
                     )}
                   </div>

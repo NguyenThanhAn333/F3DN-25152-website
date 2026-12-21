@@ -5,6 +5,7 @@ import { TactileSearchBar } from './TactileSearchBar';
 import { FullScreenMenuSheet } from '../ui/FullScreenMenuSheet';
 import { isWebsiteOwner } from '../pages/OwnerDashboardPage';
 import { SettingsModal, type SettingsTabId } from './SettingsModal';
+import { MinimalIllust } from './MinimalIllustrations';
 
 export const AppNavbar: React.FC = () => {
   const {
@@ -191,7 +192,7 @@ export const AppNavbar: React.FC = () => {
           <button
             type="button"
             onClick={() => navigate('team')}
-            className="hidden lg:inline-flex h-9 items-center gap-1.5 px-3 rounded-full text-xs font-semibold border cursor-pointer transition hover:brightness-110"
+            className="hidden lg:inline-flex h-9 items-center gap-1.5 px-3 rounded-full text-xs font-semibold border cursor-pointer transition hover:brightness-110 whitespace-nowrap shrink-0"
             style={{
               background: route === 'team' ? 'var(--accent-fill)' : 'var(--bg-glass)',
               borderColor: route === 'team' ? 'var(--accent)' : 'var(--line-strong)',
@@ -199,18 +200,13 @@ export const AppNavbar: React.FC = () => {
             }}
             aria-current={route === 'team' ? 'page' : undefined}
           >
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-              <circle cx="9" cy="8" r="3" />
-              <circle cx="16.5" cy="9" r="2.2" />
-              <path d="M3.5 19c.6-3.1 2.8-4.8 5.5-4.8s4.9 1.7 5.5 4.8" />
-              <path d="M15.2 14.6c2.1.2 3.8 1.6 4.3 4.4" />
-            </svg>
+            <MinimalIllust name="users" size={14} />
             <span>{content.nav.team}</span>
           </button>
           <button
             type="button"
             onClick={() => navigate('attendance')}
-            className="hidden sm:inline-flex h-9 items-center gap-1.5 px-3 rounded-full text-xs font-semibold border cursor-pointer transition hover:brightness-110"
+            className="hidden sm:inline-flex h-9 items-center gap-1.5 px-3 rounded-full text-xs font-semibold border cursor-pointer transition hover:brightness-110 whitespace-nowrap shrink-0"
             style={{
               background: route === 'attendance' ? 'var(--accent-fill)' : 'var(--bg-glass)',
               borderColor: route === 'attendance' ? 'var(--accent)' : 'var(--line-strong)',
@@ -218,18 +214,13 @@ export const AppNavbar: React.FC = () => {
             }}
             aria-current={route === 'attendance' ? 'page' : undefined}
           >
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-              <path d="M12 11a4 4 0 0 0-4 4v2" />
-              <path d="M16 17v-2a4 4 0 0 0-1-2.6" />
-              <path d="M8 7.5A6.5 6.5 0 0 1 18.5 12v5" />
-              <path d="M5.5 17v-5A6.5 6.5 0 0 1 12 5.5" />
-            </svg>
+            <MinimalIllust name="fingerprint" size={14} />
             <span>{content.nav.attendance}</span>
           </button>
           <button
             type="button"
             onClick={() => navigate('learn')}
-            className="hidden md:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold border cursor-pointer transition hover:opacity-90"
+            className="hidden md:inline-flex h-9 items-center gap-1.5 px-3 rounded-full text-xs font-semibold border cursor-pointer transition hover:brightness-110 whitespace-nowrap shrink-0"
             style={{
               background: route === 'learn' ? 'var(--accent-fill)' : 'var(--bg-glass)',
               borderColor: route === 'learn' ? 'var(--accent)' : 'var(--line-strong)',
@@ -237,7 +228,7 @@ export const AppNavbar: React.FC = () => {
             }}
             aria-current={route === 'learn' ? 'page' : undefined}
           >
-            <span aria-hidden="true">📚</span>
+            <MinimalIllust name="book" size={14} />
             <span>{isVi ? 'Học tập STEM' : 'STEM Hub'}</span>
           </button>
           {/* Theme toggle — Lucian #219 circular ripple + spring icon */}

@@ -4,6 +4,7 @@ import { achievementImage } from '../data/content';
 import { useAppStore } from '../store/appStore';
 import { Reveal } from '../ui/Reveal';
 import { ImageLightboxModal, type LightboxImage } from '../components/ImageLightboxModal';
+import { MinimalIllust } from '../components/MinimalIllustrations';
 
 type AchievementViewMode = 'picker' | 'picked' | 'list' | 'workspace';
 type GalleryLayoutMode = 'bento' | 'grid';
@@ -126,22 +127,26 @@ export const AchievementsSection: React.FC = () => {
         <Reveal delay={0.05} className="grid grid-cols-2 lg:grid-cols-4 gap-3.5 max-w-5xl mx-auto">
           {[
             {
-              badge: '🏆 DECODE 2025–2026',
+              icon: 'trophy' as const,
+              badge: 'DECODE 2025–2026',
               value: '2nd Place – Inspire Award',
               sub: isEn ? 'FTC Vietnam Championship' : 'Giải thưởng danh giá FTC Việt Nam',
             },
             {
-              badge: '🌏 INTERNATIONAL',
+              icon: 'globe' as const,
+              badge: 'INTERNATIONAL',
               value: 'ENJOY AI 2025 Final',
               sub: isEn ? 'Global Robotics Stage' : 'Đấu trường Robotics Quốc tế',
             },
             {
-              badge: '🤝 OUTREACH',
+              icon: 'handshake' as const,
+              badge: 'OUTREACH',
               value: '35+ FTC Teams · 18+ Events',
               sub: isEn ? 'FANROC, SEA+, Hope School CAD' : 'FANROC, SEA+, CAD Hope School',
             },
             {
-              badge: '📸 ARCHIVE VAULT',
+              icon: 'camera' as const,
+              badge: 'ARCHIVE VAULT',
               value: `${totalPhotos} ${isEn ? 'Photos' : 'Bức ảnh'}`,
               sub: isEn ? `${data.categories.length} curated collections` : `${data.categories.length} danh mục lưu trữ`,
               onClick: () => setView('list'),
@@ -167,8 +172,9 @@ export const AchievementsSection: React.FC = () => {
                 boxShadow: 'var(--shadow-1)',
               }}
             >
-              <p className="font-mono text-[10px] font-bold uppercase tracking-wider" style={{ color: 'var(--accent)' }}>
-                {stat.badge}
+              <p className="font-mono text-[10px] font-bold uppercase tracking-wider inline-flex items-center gap-1.5" style={{ color: 'var(--accent)' }}>
+                <MinimalIllust name={stat.icon} size={13} />
+                <span>{stat.badge}</span>
               </p>
               <p className="text-sm sm:text-base font-bold leading-snug" style={{ color: 'var(--fg)' }}>
                 {stat.value}
@@ -291,7 +297,7 @@ export const AchievementsSection: React.FC = () => {
                   color: '#f0ecdd',
                 }}
               >
-                🔍 {isEn ? 'Zoom' : 'Xem ảnh lớn'}
+                <MinimalIllust name="search" size={13} /> {isEn ? 'Zoom' : 'Xem ảnh lớn'}
               </span>
             </button>
 

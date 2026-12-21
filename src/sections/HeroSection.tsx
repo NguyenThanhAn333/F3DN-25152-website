@@ -3,6 +3,7 @@ import { motion } from 'motion/react';
 import { ASSET_BASE } from '../data/content';
 import { useAppStore } from '../store/appStore';
 import { LangRoll } from '../ui/LangRoll';
+import { MinimalIllust } from '../components/MinimalIllustrations';
 
 export const HeroSection: React.FC = () => {
   const { content, lang, navigate } = useAppStore();
@@ -291,7 +292,7 @@ export const HeroSection: React.FC = () => {
               boxShadow: '0 10px 26px -8px rgba(37, 99, 235, 0.65)',
             }}
           >
-            <span>💬 {lang === 'Vietnamese' ? 'Mở Cộng đồng F3DN' : 'Open F3DN Community'}</span>
+            <span className="inline-flex items-center gap-1.5"><MinimalIllust name="chat" size={14} /> {lang === 'Vietnamese' ? 'Mở Cộng đồng F3DN' : 'Open F3DN Community'}</span>
             <span aria-hidden="true">↗</span>
           </button>
         </motion.div>

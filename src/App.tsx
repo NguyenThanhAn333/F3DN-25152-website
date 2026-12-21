@@ -15,6 +15,7 @@ import { FloatingSidebar } from './components/FloatingSidebar';
 import { GlobalRouteLoader } from './components/GlobalRouteLoader';
 import { ToastStack } from './components/ToastStack';
 import { BrandIntroOverlay } from './components/BrandIntroOverlay';
+import { MinimalIllust } from './components/MinimalIllustrations';
 import { TurtleCursorFollower } from './ui/TurtleCursorFollower';
 import { HomePage } from './pages/HomePage';
 import { FaqPage } from './pages/FaqPage';
@@ -200,7 +201,7 @@ const AppShell: React.FC = () => {
                 boxShadow: 'var(--shadow-1)',
               }}
             >
-              <span aria-hidden="true">{mascotsVisible ? '🐱' : '👁️'}</span>
+              <MinimalIllust name={mascotsVisible ? 'cat' : 'eye'} size={14} />
               <span>
                 {lang === 'Vietnamese'
                   ? mascotsVisible

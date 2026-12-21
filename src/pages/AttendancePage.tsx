@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { MinimalIllust } from '../components/MinimalIllustrations';
 import { useAppStore } from '../store/appStore';
 import { apiClient, ApiError } from '../services/apiClient';
 import {
@@ -1238,8 +1239,8 @@ export const AttendancePage: React.FC = () => {
                         ? 'Đang quét Vân tay...'
                         : 'Scanning Passkey...'
                       : isVi
-                        ? '👆 Quét Vân tay / Passkey 1 chạm ra tên'
-                        : '👆 1-Touch Passkey Identify'}
+                        ? 'Quét Vân tay / Passkey 1 chạm ra tên'
+                        : '1-Touch Passkey Identify'}
                   </button>
                   <button
                     type="button"
@@ -1255,7 +1256,7 @@ export const AttendancePage: React.FC = () => {
                     className="px-5 py-2.5 rounded-full text-xs font-semibold border cursor-pointer"
                     style={{ background: 'var(--bg-sunken)', borderColor: 'var(--line-strong)', color: 'var(--fg)' }}
                   >
-                    {isVi ? '🖥️ Kiosk Phòng Lab (1:N)' : '🖥️ Lab Kiosk (1:N)'}
+                    {isVi ? 'Kiosk Phòng Lab (1:N)' : 'Lab Kiosk (1:N)'}
                   </button>
                 </div>
               </div>
@@ -1303,7 +1304,7 @@ export const AttendancePage: React.FC = () => {
                       >
                         <div>
                           <span className="font-bold" style={{ color: 'var(--green)' }}>
-                            🔒 {isVi ? 'Đã khóa danh tính FTC chính thức theo email:' : 'Locked to official FTC member by email:'}
+                            <MinimalIllust name="lock" size={14} /> {isVi ? 'Đã khóa danh tính FTC chính thức theo email:' : 'Locked to official FTC member by email:'}
                           </span>{' '}
                           <span className="font-semibold">{me.suggestedProfile.displayName}</span> ·{' '}
                           <span className="font-mono">{me.suggestedProfile.className} · {me.suggestedProfile.studentCode}</span> ·{' '}
@@ -1319,7 +1320,7 @@ export const AttendancePage: React.FC = () => {
                     >
                       <div className="flex items-center justify-between gap-2 text-[11px] font-mono">
                         <span style={{ color: 'var(--fg-faint)' }}>
-                          🔒 {isVi ? 'DANH TÍNH NHẬN DIỆN (CHỈ ĐỌC · KHÔNG SỬA TAY)' : 'RECOGNITION IDENTITY (READ-ONLY)'}
+                          <MinimalIllust name="lock" size={14} /> {isVi ? 'DANH TÍNH NHẬN DIỆN (CHỈ ĐỌC · KHÔNG SỬA TAY)' : 'RECOGNITION IDENTITY (READ-ONLY)'}
                         </span>
                       </div>
                       <div className="grid grid-cols-2 gap-2 text-xs">
@@ -1349,11 +1350,11 @@ export const AttendancePage: React.FC = () => {
                             {isOfficialEmailLocked || studentCodeInput.trim() || me.profile
                               ? dept === 'tech'
                                 ? isVi
-                                  ? '⚙️ Ban Tech'
-                                  : '⚙️ Tech'
+                                  ? 'Ban Tech'
+                                  : 'Tech'
                                 : isVi
-                                  ? '🎨 Ban Non-Tech'
-                                  : '🎨 Non-Tech'
+                                  ? 'Ban Non-Tech'
+                                  : 'Non-Tech'
                               : '—'}
                           </span>
                         </div>
@@ -1462,8 +1463,8 @@ export const AttendancePage: React.FC = () => {
                                   ? 'Đã xác thực ✓ (Quét lại)'
                                   : 'Verified ✓ (Rescan)'
                                 : isVi
-                                  ? '👆 Quét Vân tay / Passkey'
-                                  : '👆 Verify Passkey'}
+                                  ? 'Quét Vân tay / Passkey'
+                                  : 'Verify Passkey'}
                           </button>
                         ) : (
                           <button
@@ -1514,8 +1515,8 @@ export const AttendancePage: React.FC = () => {
                                 ? `Đã khớp ${verifiedFace.matchPercent ?? distanceToMatchPercent(verifiedFace.distance ?? 0)}% ✓ (${me.displayName})`
                                 : `Matched ${verifiedFace.matchPercent ?? distanceToMatchPercent(verifiedFace.distance ?? 0)}% ✓`
                               : isVi
-                                ? '📷 Quét khuôn mặt 1:1 ra tên'
-                                : '📷 Scan Face 1:1'}
+                                ? 'Quét khuôn mặt 1:1 ra tên'
+                                : 'Scan Face 1:1'}
                           </button>
                         ) : (
                           <button
@@ -1589,7 +1590,7 @@ export const AttendancePage: React.FC = () => {
                         color: entryMode === 'makeup' ? 'var(--on-accent)' : 'var(--fg-muted)',
                       }}
                     >
-                      <span>📅</span>
+                      <span><MinimalIllust name="calendar" size={14} /></span>
                       <span>{isVi ? 'Chấm bù ngày trước' : 'Makeup Past Shift'}</span>
                     </button>
                   </div>
@@ -1661,8 +1662,8 @@ export const AttendancePage: React.FC = () => {
                           ? 'Đang Check-out...'
                           : 'Checking out...'
                         : isVi
-                          ? '🏁 Check-out & Lưu Nhật ký công việc'
-                          : '🏁 Check-out & Save Worklog'}
+                          ? 'Check-out & Lưu Nhật ký công việc'
+                          : 'Check-out & Save Worklog'}
                     </button>
                   </form>
                 ) : me && mustCompleteSetup ? (
@@ -1772,7 +1773,7 @@ export const AttendancePage: React.FC = () => {
                         color: 'var(--amber)',
                       }}
                     >
-                      <span className="shrink-0">🔒</span>
+                      <span className="shrink-0"></span>
                       <span>
                         {isVi
                           ? 'Chỉ hỗ trợ chấm bù cho hôm nay hoặc ngày đã qua — không thể chấm trước ngày tương lai.'
@@ -1842,19 +1843,19 @@ export const AttendancePage: React.FC = () => {
                       >
                         {!makeupPreview.isValid
                           ? isVi
-                            ? '⚠ Vui lòng nhập đầy đủ giờ bắt đầu và giờ kết thúc.'
-                            : '⚠ Please enter both start time and end time.'
+                            ? 'Vui lòng nhập đầy đủ giờ bắt đầu và giờ kết thúc.'
+                            : 'Please enter both start time and end time.'
                           : makeupPreview.isFuture
                             ? isVi
-                              ? '⛔ Giờ chọn đang nằm ở tương lai — chỉ hỗ trợ chấm bù tới thời điểm hiện tại.'
-                              : '⛔ Selected time is in the future — only past or current times are allowed.'
+                              ? 'Giờ chọn đang nằm ở tương lai — chỉ hỗ trợ chấm bù tới thời điểm hiện tại.'
+                              : 'Selected time is in the future — only past or current times are allowed.'
                             : makeupPreview.isInvalidOrder
                               ? isVi
-                                ? '⚠ Giờ kết thúc phải lớn hơn giờ bắt đầu.'
-                                : '⚠ End time must be later than start time.'
+                                ? 'Giờ kết thúc phải lớn hơn giờ bắt đầu.'
+                                : 'End time must be later than start time.'
                               : isVi
-                                ? '⚠ Thời lượng chấm bù phải từ 5 phút đến 16 giờ.'
-                                : '⚠ Makeup shift duration must be between 5 minutes and 16 hours.'}
+                                ? 'Thời lượng chấm bù phải từ 5 phút đến 16 giờ.'
+                                : 'Makeup shift duration must be between 5 minutes and 16 hours.'}
                       </div>
                     )}
 
@@ -1872,7 +1873,7 @@ export const AttendancePage: React.FC = () => {
                             color: workMode === m ? 'var(--on-accent)' : 'var(--fg)',
                           }}
                         >
-                          {m === 'lab' ? (isVi ? '🏫 Làm việc Tại Lab' : '🏫 At Lab') : isVi ? '💻 Làm việc Online' : '💻 Online'}
+                          {m === 'lab' ? (isVi ? 'Làm việc Tại Lab' : 'At Lab') : isVi ? 'Làm việc Online' : 'Online'}
                         </button>
                       ))}
                     </div>
@@ -1945,8 +1946,8 @@ export const AttendancePage: React.FC = () => {
                               ? '✓ Đã xác thực sinh trắc học (sẵn sàng gửi chấm bù)'
                               : '✓ Biometric verified (ready to submit)'
                             : isVi
-                              ? '⚠ Bắt buộc xác thực sinh trắc học (Passkey hoặc Khuôn mặt 1:1)'
-                              : '⚠ Biometric verification required (Passkey or 1:1 Face)'}
+                              ? 'Bắt buộc xác thực sinh trắc học (Passkey hoặc Khuôn mặt 1:1)'
+                              : 'Biometric verification required (Passkey or 1:1 Face)'}
                         </span>
                       </div>
                       {!hasMakeupBiometric && (
@@ -1958,7 +1959,7 @@ export const AttendancePage: React.FC = () => {
                             className="py-2 px-2.5 rounded-lg text-[11px] font-bold border-0 cursor-pointer"
                             style={{ background: 'var(--accent-fill)', color: 'var(--on-accent)' }}
                           >
-                            {isVi ? '🔐 Xác thực Passkey' : '🔐 Verify Passkey'}
+                            {isVi ? 'Xác thực Passkey' : 'Verify Passkey'}
                           </button>
                           <button
                             type="button"
@@ -1966,7 +1967,7 @@ export const AttendancePage: React.FC = () => {
                             className="py-2 px-2.5 rounded-lg text-[11px] font-bold border cursor-pointer"
                             style={{ background: 'var(--bg-raised)', borderColor: 'var(--accent)', color: 'var(--fg)' }}
                           >
-                            {isVi ? '📷 Quét khuôn mặt 1:1' : '📷 Scan Face 1:1'}
+                            {isVi ? 'Quét khuôn mặt 1:1' : 'Scan Face 1:1'}
                           </button>
                         </div>
                       )}
@@ -2022,7 +2023,7 @@ export const AttendancePage: React.FC = () => {
                             color: workMode === m ? 'var(--on-accent)' : 'var(--fg)',
                           }}
                         >
-                          {m === 'lab' ? (isVi ? '🏫 Làm việc Tại Lab' : '🏫 At Lab') : isVi ? '💻 Làm việc Online' : '💻 Online'}
+                          {m === 'lab' ? (isVi ? 'Làm việc Tại Lab' : 'At Lab') : isVi ? 'Làm việc Online' : 'Online'}
                         </button>
                       ))}
                     </div>
@@ -2324,7 +2325,7 @@ export const AttendancePage: React.FC = () => {
                 className="px-5 py-2.5 rounded-full text-xs font-bold border-0 cursor-pointer disabled:opacity-50"
                 style={{ background: 'var(--green)', color: 'var(--fg-inverse)' }}
               >
-                {passkeyBusy ? '...' : isVi ? '👆 Quét Vân tay / Passkey 1 chạm' : '👆 1-Touch Passkey'}
+                {passkeyBusy ? '...' : isVi ? 'Quét Vân tay / Passkey 1 chạm' : '1-Touch Passkey'}
               </button>
               <button
                 type="button"
@@ -2478,7 +2479,7 @@ export const AttendancePage: React.FC = () => {
             className="w-full py-3 rounded-xl font-bold text-sm border-0 cursor-pointer disabled:opacity-50"
             style={{ background: 'var(--accent-fill)', color: 'var(--on-accent)' }}
           >
-            {kioskBusy ? '...' : isVi ? '🖥️ Mở khóa & Vào Chế độ Kiosk' : '🖥️ Unlock & Enter Kiosk Mode'}
+            {kioskBusy ? '...' : isVi ? 'Mở khóa & Vào Chế độ Kiosk' : 'Unlock & Enter Kiosk Mode'}
           </button>
         </form>
       )}

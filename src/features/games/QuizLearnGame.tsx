@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import type { Language } from '../../types';
 import { FTC_CARDS, pickText, shuffleArray, type FtcCard } from './ftcDeckData';
 import { launchFireworks } from './fireworks';
+import { MinimalIllust } from '../../components/MinimalIllustrations';
 
 interface QuizQuestion {
   card: FtcCard;
@@ -156,7 +157,7 @@ export const QuizLearnGame: React.FC<QuizLearnGameProps> = ({
             className="px-3 py-1.5 rounded-full border"
             style={{ background: 'var(--bg-high)', borderColor: 'var(--line-strong)' }}
           >
-            Streak: <strong style={{ color: streak >= 3 ? 'var(--green)' : 'var(--fg)' }}>{streak}🔥</strong>
+            Streak: <strong className="inline-flex items-center gap-0.5" style={{ color: streak >= 3 ? 'var(--green)' : 'var(--fg)' }}>{streak}<MinimalIllust name="flame" size={13} /></strong>
           </span>
           {bestScore > 0 && (
             <span

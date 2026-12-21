@@ -6,6 +6,7 @@ import {
   type AttendanceDeadlinesResponse,
   type AttendanceDepartment,
 } from '../../types/attendance';
+import { MinimalIllust, type MinimalIllustName } from '../../components/MinimalIllustrations';
 
 interface DeadlinesPanelProps {
   isVi: boolean;
@@ -130,7 +131,7 @@ export const DeadlinesPanel: React.FC<DeadlinesPanelProps> = ({
             {isVi ? 'ĐỒNG BỘ TRỰC TIẾP TỪ GOOGLE SHEET F3DN' : 'LIVE GOOGLE SHEET DEADLINE SYNC'}
           </div>
           <h2 className="text-lg font-bold" style={{ color: 'var(--fg)' }}>
-            📅 {isVi ? 'Lịch Deadline & Phân công công việc' : 'Deadlines & Task Schedule'}
+            <MinimalIllust name="calendar" size={18} /> {isVi ? 'Lịch Deadline & Phân công công việc' : 'Deadlines & Task Schedule'}
           </h2>
           <div className="flex flex-wrap items-center gap-2 text-xs" style={{ color: 'var(--fg-muted)' }}>
             {data?.sourceTabs && data.sourceTabs.length > 0 && (
@@ -178,7 +179,7 @@ export const DeadlinesPanel: React.FC<DeadlinesPanelProps> = ({
             className="px-4 py-2 rounded-full text-xs font-bold border-0 no-underline transition hover:brightness-110"
             style={{ background: 'var(--accent-fill)', color: 'var(--on-accent)' }}
           >
-            📊 {isVi ? 'Mở Google Sheet gốc ↗' : 'Open Google Sheet ↗'}
+            <MinimalIllust name="chart" size={13} /> {isVi ? 'Mở Google Sheet gốc ↗' : 'Open Google Sheet ↗'}
           </a>
         </div>
       </div>
@@ -190,7 +191,7 @@ export const DeadlinesPanel: React.FC<DeadlinesPanelProps> = ({
           style={{ background: 'rgba(240,207,133,0.1)', borderColor: 'var(--amber)', color: 'var(--fg)' }}
         >
           <div className="font-bold flex items-center gap-2" style={{ color: 'var(--amber)' }}>
-            <span>⚠️</span>
+            <MinimalIllust name="warning" size={16} />
             <span>{data.error || (isVi ? 'Không thể đồng bộ Google Sheet.' : 'Could not sync Google Sheet.')}</span>
           </div>
           {data.adminHint && (
@@ -255,33 +256,36 @@ export const DeadlinesPanel: React.FC<DeadlinesPanelProps> = ({
           {/* Category Filter */}
           {(
             [
-              { id: 'all', label: isVi ? `Tất cả (${items.length})` : `All (${items.length})` },
+              { id: 'all', icon: null, label: isVi ? `Tất cả (${items.length})` : `All (${items.length})` },
               {
                 id: 'task',
+                icon: 'clipboard',
                 label: isVi
-                  ? `📋 Công việc (${data?.summary.taskCount ?? 0})`
-                  : `📋 Tasks (${data?.summary.taskCount ?? 0})`,
+                  ? `Công việc (${data?.summary.taskCount ?? 0})`
+                  : `Tasks (${data?.summary.taskCount ?? 0})`,
               },
               {
                 id: 'photo-duty',
+                icon: 'camera',
                 label: isVi
-                  ? `📸 Lịch chụp ảnh (${data?.summary.photoDutyCount ?? 0})`
-                  : `📸 Photo Duty (${data?.summary.photoDutyCount ?? 0})`,
+                  ? `Lịch chụp ảnh (${data?.summary.photoDutyCount ?? 0})`
+                  : `Photo Duty (${data?.summary.photoDutyCount ?? 0})`,
               },
-            ] as const
+            ] as Array<{ id: 'all' | AttendanceDeadlineCategory; icon: MinimalIllustName | null; label: string }>
           ).map((c) => (
             <button
               key={c.id}
               type="button"
               onClick={() => setCategoryFilter(c.id)}
-              className="px-3 py-1.5 rounded-full text-xs font-semibold border cursor-pointer"
+              className="px-3 py-1.5 rounded-full text-xs font-semibold border cursor-pointer inline-flex items-center gap-1.5"
               style={{
                 background: categoryFilter === c.id ? 'var(--accent-fill)' : 'var(--bg-sunken)',
                 borderColor: categoryFilter === c.id ? 'var(--accent)' : 'var(--line)',
                 color: categoryFilter === c.id ? 'var(--on-accent)' : 'var(--fg)',
               }}
             >
-              {c.label}
+              {c.icon && <MinimalIllust name={c.icon} size={13} />}
+              <span>{c.label}</span>
             </button>
           ))}
 
@@ -297,7 +301,7 @@ export const DeadlinesPanel: React.FC<DeadlinesPanelProps> = ({
                 color: onlyMine ? 'var(--green)' : 'var(--fg)',
               }}
             >
-              👤 {isVi ? `Của tôi (${myCount})` : `Assigned to me (${myCount})`}
+              <MinimalIllust name="user" size={13} /> {isVi ? `Của tôi (${myCount})` : `Assigned to me (${myCount})`}
             </button>
           )}
         </div>
@@ -310,9 +314,9 @@ export const DeadlinesPanel: React.FC<DeadlinesPanelProps> = ({
             style={{ background: 'var(--bg-sunken)', borderColor: 'var(--line-strong)', color: 'var(--fg)' }}
           >
             <option value="all-depts">{isVi ? 'Tất cả phân ban' : 'All Departments'}</option>
-            <option value="tech">{isVi ? '⚙️ Ban Tech' : '⚙️ Tech Dept'}</option>
-            <option value="non-tech">{isVi ? '🎨 Ban Non-Tech' : '🎨 Non-Tech Dept'}</option>
-            <option value="team-wide">{isVi ? '🌐 Toàn đội' : '🌐 All Team'}</option>
+            <option value="tech">{isVi ? 'Ban Tech' : 'Tech Dept'}</option>
+            <option value="non-tech">{isVi ? 'Ban Non-Tech' : 'Non-Tech Dept'}</option>
+            <option value="team-wide">{isVi ? 'Toàn đội' : 'All Team'}</option>
           </select>
 
           <select
@@ -324,10 +328,10 @@ export const DeadlinesPanel: React.FC<DeadlinesPanelProps> = ({
             style={{ background: 'var(--bg-sunken)', borderColor: 'var(--line-strong)', color: 'var(--fg)' }}
           >
             <option value="all">{isVi ? 'Mọi trạng thái' : 'All Statuses'}</option>
-            <option value="overdue">{isVi ? '🔴 Quá hạn' : '🔴 Overdue'}</option>
-            <option value="due-soon">{isVi ? '🟠 Hôm nay & Sắp đến hạn (≤7 ngày)' : '🟠 Due Today & Soon (≤7d)'}</option>
-            <option value="open">{isVi ? '⏳ Chưa hoàn thành' : '⏳ Incomplete'}</option>
-            <option value="completed">{isVi ? '✅ Đã hoàn thành' : '✅ Completed'}</option>
+            <option value="overdue">{isVi ? 'Quá hạn' : 'Overdue'}</option>
+            <option value="due-soon">{isVi ? 'Hôm nay & Sắp đến hạn (≤7 ngày)' : 'Due Today & Soon (≤7d)'}</option>
+            <option value="open">{isVi ? 'Chưa hoàn thành' : 'Incomplete'}</option>
+            <option value="completed">{isVi ? 'Đã hoàn thành' : 'Completed'}</option>
           </select>
 
           <input
@@ -438,11 +442,14 @@ export const DeadlinesPanel: React.FC<DeadlinesPanelProps> = ({
                                 : 'var(--fg-muted)',
                         }}
                       >
-                        {item.department === 'all'
-                          ? isVi
-                            ? '🌐 Toàn đội'
-                            : '🌐 All Team'
-                          : getDepartmentLabel(item.department, isVi)}
+                        {item.department === 'all' ? (
+                          <span className="inline-flex items-center gap-1">
+                            <MinimalIllust name="globe" size={11} />
+                            {isVi ? 'Toàn đội' : 'All Team'}
+                          </span>
+                        ) : (
+                          getDepartmentLabel(item.department, isVi)
+                        )}
                       </span>
 
                       {item.priority && (
@@ -475,8 +482,8 @@ export const DeadlinesPanel: React.FC<DeadlinesPanelProps> = ({
                     </div>
 
                     <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs" style={{ color: 'var(--fg-muted)' }}>
-                      <span>
-                        👤 <b>{item.assignee}</b>
+                      <span className="inline-flex items-center gap-1">
+                        <MinimalIllust name="user" size={12} /> <b>{item.assignee}</b>
                       </span>
                       <span style={{ color: 'var(--fg-faint)' }}>·</span>
                       <span>
@@ -499,8 +506,8 @@ export const DeadlinesPanel: React.FC<DeadlinesPanelProps> = ({
                     </div>
 
                     {item.notes && (
-                      <div className="text-[11px]" style={{ color: 'var(--fg-faint)' }}>
-                        📝 {item.notes}
+                      <div className="text-[11px] flex items-center gap-1" style={{ color: 'var(--fg-faint)' }}>
+                        <MinimalIllust name="note" size={12} /> {item.notes}
                       </div>
                     )}
 
@@ -551,7 +558,7 @@ export const DeadlinesPanel: React.FC<DeadlinesPanelProps> = ({
                           className="text-[11px] font-mono underline"
                           style={{ color: 'var(--accent)' }}
                         >
-                          📎 {isVi ? 'Mở tài liệu đính kèm ↗' : 'Open attachment ↗'}
+                          <MinimalIllust name="clip" size={12} /> {isVi ? 'Mở tài liệu đính kèm ↗' : 'Open attachment ↗'}
                         </a>
                       </div>
                     )}
@@ -564,8 +571,8 @@ export const DeadlinesPanel: React.FC<DeadlinesPanelProps> = ({
                     >
                       {mySubmitted ? (isVi ? '✓ Bạn đã nộp' : '✓ Submitted') : formatDaysLeft(item, isVi)}
                     </span>
-                    <span className="text-xs font-mono font-semibold" style={{ color: 'var(--fg-muted)' }}>
-                      📅 {item.dueDateDisplay}
+                    <span className="text-xs font-mono font-semibold inline-flex items-center gap-1" style={{ color: 'var(--fg-muted)' }}>
+                      <MinimalIllust name="calendar" size={12} /> {item.dueDateDisplay}
                     </span>
                     <span className="text-[10px] font-mono" style={{ color: 'var(--fg-faint)' }}>
                       {item.sourceTab}

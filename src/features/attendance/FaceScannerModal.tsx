@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { MinimalIllust } from '../../components/MinimalIllustrations';
 import {
   analyzeVideoFrame,
   createLivenessTracker,
@@ -480,7 +481,7 @@ export const FaceScannerModal: React.FC<FaceScannerModalProps> = ({
                   className="font-mono text-[11px] uppercase tracking-wider shrink-0 flex items-center gap-1.5"
                   style={{ color: 'var(--fg-muted)' }}
                 >
-                  <span>📷</span>
+                  <MinimalIllust name="camera" size={14} />
                   <span>{isVi ? 'Chọn Camera' : 'Camera'}</span>
                 </label>
                 <select
@@ -645,10 +646,11 @@ export const FaceScannerModal: React.FC<FaceScannerModalProps> = ({
             </div>
 
             <div className="flex items-center justify-between pt-1">
-              <span className="text-[11px]" style={{ color: 'var(--fg-faint)' }}>
+              <span className="text-[11px] inline-flex items-center gap-1" style={{ color: 'var(--fg-faint)' }}>
+                <MinimalIllust name="lock" size={12} />
                 {isVi
-                  ? '🔒 Xử lý 100% trên trình duyệt — không gửi ảnh lên máy chủ.'
-                  : '🔒 100% on-device AI — no raw photo leaves your browser.'}
+                  ? 'Xử lý 100% trên trình duyệt — không gửi ảnh lên máy chủ.'
+                  : '100% on-device AI — no raw photo leaves your browser.'}
               </span>
               <button
                 type="button"

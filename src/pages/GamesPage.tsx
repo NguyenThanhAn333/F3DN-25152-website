@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useAppStore } from '../store/appStore';
+import { MinimalIllust } from '../components/MinimalIllustrations';
 import { apiClient } from '../services/apiClient';
 import { Reveal } from '../ui/Reveal';
 import {
@@ -343,7 +344,7 @@ export const GamesPage: React.FC = () => {
             }}
             title={isVi ? 'Bấm để bắn pháo hoa ăn mừng!' : 'Click to launch celebration fireworks!'}
           >
-            <span>🎆</span>
+            <MinimalIllust name="sparkles" size={14} />
             <span>{page.statusBadge}</span>
           </button>
           <p className="f3-eyebrow">{page.eyebrow}</p>

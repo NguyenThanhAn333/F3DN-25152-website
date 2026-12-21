@@ -661,7 +661,7 @@ export const AttendancePasskeySheet: React.FC<AttendancePasskeySheetProps> = ({
               <p className="f3-att-u232-v2-sub">
                 {[
                   welcome.username ? `@${welcome.username}` : null,
-                  welcome.deviceName ? `🔑 ${welcome.deviceName}` : null,
+                  welcome.deviceName ? `${welcome.deviceName}` : null,
                   !welcome.isRegister && welcome.hasActiveShift !== undefined
                     ? welcome.hasActiveShift
                       ? isVi

@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { MinimalIllust } from '../../components/MinimalIllustrations';
 import { apiClient, ApiError } from '../../services/apiClient';
 import {
   getDepartmentLabel,
@@ -1082,7 +1083,7 @@ export const KioskModeView: React.FC<KioskModeViewProps> = ({
                   : 'Scan once to auto Check-in, scan again to auto Check-out & switch to next person'
               }
             >
-              ⚡ {isVi ? 'Auto không chạm' : 'Touchless Auto'}
+              <MinimalIllust name="bolt" size={14} /> {isVi ? 'Auto không chạm' : 'Touchless Auto'}
             </button>
             <button
               type="button"
@@ -1098,7 +1099,7 @@ export const KioskModeView: React.FC<KioskModeViewProps> = ({
                   : 'Open manual Goal / Worklog form after recognition'
               }
             >
-              ✍ {isVi ? 'Thủ công' : 'Manual'}
+              <MinimalIllust name="note" size={14} /> {isVi ? 'Thủ công' : 'Manual'}
             </button>
           </div>
 
@@ -1123,7 +1124,7 @@ export const KioskModeView: React.FC<KioskModeViewProps> = ({
             className="px-3.5 py-2 rounded-full text-xs font-semibold border cursor-pointer"
             style={{ background: 'rgba(242, 139, 130, 0.14)', borderColor: 'var(--danger)', color: 'var(--danger)' }}
           >
-            {isVi ? '🔒 Thoát Kiosk' : '🔒 Exit Kiosk'}
+            {isVi ? 'Thoát Kiosk' : 'Exit Kiosk'}
           </button>
         </div>
       </header>
@@ -1191,7 +1192,7 @@ export const KioskModeView: React.FC<KioskModeViewProps> = ({
                 className="font-mono text-[11px] uppercase tracking-wider shrink-0 flex items-center gap-1.5"
                 style={{ color: 'var(--fg-muted)' }}
               >
-                <span>📷</span>
+                <span><MinimalIllust name="camera" size={14} /></span>
                 <span>{isVi ? 'Chọn Camera' : 'Camera'}</span>
               </label>
               <select
@@ -1240,7 +1241,7 @@ export const KioskModeView: React.FC<KioskModeViewProps> = ({
               >
                 <div className="min-w-0">
                   <div className="text-base font-bold text-[#f0ecdd] truncate">
-                    👤 {liveCandidate.member.displayName}
+                    <MinimalIllust name="user" size={14} /> {liveCandidate.member.displayName}
                     {(liveCandidate.member.className || liveCandidate.member.studentCode) && (
                       <span className="ml-2 text-xs font-mono text-[#7dd3b0]">
                         [{[liveCandidate.member.className, liveCandidate.member.studentCode].filter(Boolean).join(' · ')}]
@@ -1294,8 +1295,8 @@ export const KioskModeView: React.FC<KioskModeViewProps> = ({
                   ? 'Đang quét Vân tay / Passkey...'
                   : 'Scanning Passkey...'
                 : isVi
-                  ? '👆 Quét Vân tay / Passkey 1 chạm ra tên'
-                  : '👆 1-Touch Fingerprint / Passkey Identify'}
+                  ? 'Quét Vân tay / Passkey 1 chạm ra tên'
+                  : '1-Touch Fingerprint / Passkey Identify'}
             </button>
           </div>
         </div>
@@ -1379,11 +1380,11 @@ export const KioskModeView: React.FC<KioskModeViewProps> = ({
                       className="px-2 py-0.5 rounded-full font-mono text-[11px] font-semibold"
                       style={{ background: 'rgba(125, 211, 176, 0.22)', color: 'var(--green)' }}
                     >
-                      🏫 LAB
+                      <MinimalIllust name="school" size={14} /> LAB
                     </span>
                     {autoResult.sessionTitle && (
                       <span className="font-medium" style={{ color: 'var(--fg)' }}>
-                        📌 {autoResult.sessionTitle}
+                        <MinimalIllust name="pin" size={14} /> {autoResult.sessionTitle}
                       </span>
                     )}
                     <span>
@@ -1447,7 +1448,7 @@ export const KioskModeView: React.FC<KioskModeViewProps> = ({
                   style={{ background: 'rgba(240,207,133,0.1)', borderColor: 'var(--amber)' }}
                 >
                   <div className="font-bold text-sm" style={{ color: 'var(--amber)' }}>
-                    🔒 {isVi ? 'Chưa hoàn tất Setup bắt buộc' : 'Mandatory Setup Incomplete'}
+                    <MinimalIllust name="lock" size={14} /> {isVi ? 'Chưa hoàn tất Setup bắt buộc' : 'Mandatory Setup Incomplete'}
                   </div>
                   <p className="leading-relaxed" style={{ color: 'var(--fg-muted)' }}>
                     {isVi
@@ -1613,7 +1614,7 @@ export const KioskModeView: React.FC<KioskModeViewProps> = ({
                             color: 'var(--fg)',
                           }}
                         >
-                          ✍ {isVi ? 'Ghi nhanh Worklog' : 'Quick Worklog'}
+                          <MinimalIllust name="note" size={14} /> {isVi ? 'Ghi nhanh Worklog' : 'Quick Worklog'}
                         </button>
                       )}
                     </div>
@@ -1704,7 +1705,7 @@ export const KioskModeView: React.FC<KioskModeViewProps> = ({
                   style={{ background: 'rgba(240,207,133,0.1)', borderColor: 'var(--amber)' }}
                 >
                   <div className="font-bold text-sm" style={{ color: 'var(--amber)' }}>
-                    🔒 {isVi ? 'Chưa hoàn tất Setup bắt buộc' : 'Mandatory Setup Incomplete'}
+                    <MinimalIllust name="lock" size={14} /> {isVi ? 'Chưa hoàn tất Setup bắt buộc' : 'Mandatory Setup Incomplete'}
                   </div>
                   <p className="leading-relaxed" style={{ color: 'var(--fg-muted)' }}>
                     {isVi
@@ -1759,7 +1760,7 @@ export const KioskModeView: React.FC<KioskModeViewProps> = ({
                           color: workMode === m ? 'var(--on-accent)' : 'var(--fg)',
                         }}
                       >
-                        {m === 'lab' ? (isVi ? '🏫 Tại Lab' : '🏫 At Lab') : '💻 Online'}
+                        {m === 'lab' ? (isVi ? 'Tại Lab' : 'At Lab') : 'Online'}
                       </button>
                     ))}
                   </div>
@@ -1822,8 +1823,8 @@ export const KioskModeView: React.FC<KioskModeViewProps> = ({
               <h2 className="text-lg font-bold">
                 {autoMode
                   ? isVi
-                    ? '⚡ Máy chấm công tự động sẵn sàng'
-                    : '⚡ Touchless Auto Kiosk Ready'
+                    ? 'Máy chấm công tự động sẵn sàng'
+                    : 'Touchless Auto Kiosk Ready'
                   : isVi
                     ? 'Đang chờ nhận diện thành viên...'
                     : 'Waiting for member recognition...'}
@@ -2019,8 +2020,8 @@ export const KioskModeView: React.FC<KioskModeViewProps> = ({
                         ? 'Đang quét Passkey...'
                         : 'Scanning Passkey...'
                       : isVi
-                        ? '👆 Quét Vân tay / Passkey'
-                        : '👆 Verify with Passkey'}
+                        ? 'Quét Vân tay / Passkey'
+                        : 'Verify with Passkey'}
                   </button>
                 )}
 

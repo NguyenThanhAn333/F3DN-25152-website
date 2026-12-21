@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { MinimalIllust } from '../../components/MinimalIllustrations';
 import { apiClient, ApiError } from '../../services/apiClient';
 import {
   getDepartmentLabel,
@@ -715,8 +716,8 @@ export const AdminAttendancePanel: React.FC<AdminAttendancePanelProps> = ({
               {
                 id: 'roster',
                 label: isVi
-                  ? `👥 Danh sách chấm công (${officialStats.enabled}/${officialStats.total})`
-                  : `👥 Allowed Roster (${officialStats.enabled}/${officialStats.total})`,
+                  ? `Danh sách chấm công (${officialStats.enabled}/${officialStats.total})`
+                  : `Allowed Roster (${officialStats.enabled}/${officialStats.total})`,
               },
               { id: 'sessions', label: isVi ? 'Lịch buổi chuẩn' : 'Standard Sessions' },
               { id: 'biometrics', label: isVi ? 'Quản lý khuôn mặt & Passkey' : 'Faces & Passkeys' },
@@ -845,7 +846,7 @@ export const AdminAttendancePanel: React.FC<AdminAttendancePanelProps> = ({
                       <td className="py-3 px-3">
                         <div className="font-semibold">{getDepartmentLabel(r.department, isVi)}</div>
                         <div style={{ color: 'var(--fg-faint)' }}>{getSubteamLabel(r.department, r.subteam, isVi)}</div>
-                        <div className="text-[10px] mt-0.5">{r.workMode === 'lab' ? '🏫 Lab' : '💻 Online'}</div>
+                        <div className="text-[10px] mt-0.5">{r.workMode === 'lab' ? 'Lab' : 'Online'}</div>
                       </td>
                       <td className="py-3 px-3 whitespace-nowrap">
                         <div>In: {new Date(r.checkInAt).toLocaleString('vi-VN')}</div>
@@ -1040,8 +1041,8 @@ export const AdminAttendancePanel: React.FC<AdminAttendancePanelProps> = ({
                   className="w-full rounded-xl border px-2.5 py-2 text-xs"
                   style={{ background: 'var(--bg-sunken)', borderColor: 'var(--line-strong)', color: 'var(--fg)' }}
                 >
-                  <option value="tech">{isVi ? '⚙️ Ban Tech' : '⚙️ Tech Dept'}</option>
-                  <option value="non-tech">{isVi ? '🎨 Ban Non-Tech' : '🎨 Non-Tech Dept'}</option>
+                  <option value="tech">{isVi ? 'Ban Tech' : 'Tech Dept'}</option>
+                  <option value="non-tech">{isVi ? 'Ban Non-Tech' : 'Non-Tech Dept'}</option>
                 </select>
               </label>
             </div>
@@ -1116,8 +1117,8 @@ export const AdminAttendancePanel: React.FC<AdminAttendancePanelProps> = ({
             {
               key: 'non-tech',
               title: isVi
-                ? `🎨 Ban Non-Tech (${officialNonTech.length} thành viên)`
-                : `🎨 Non-Tech Dept (${officialNonTech.length} members)`,
+                ? `Ban Non-Tech (${officialNonTech.length} thành viên)`
+                : `Non-Tech Dept (${officialNonTech.length} members)`,
               badgeColor: 'var(--amber)',
               rows: officialNonTech,
               startIndex: 1,
@@ -1125,8 +1126,8 @@ export const AdminAttendancePanel: React.FC<AdminAttendancePanelProps> = ({
             {
               key: 'tech',
               title: isVi
-                ? `⚙️ Ban Tech (${officialTech.length} thành viên)`
-                : `⚙️ Tech Dept (${officialTech.length} members)`,
+                ? `Ban Tech (${officialTech.length} thành viên)`
+                : `Tech Dept (${officialTech.length} members)`,
               badgeColor: 'var(--accent)',
               rows: officialTech,
               startIndex: officialNonTech.length + 1,
@@ -1597,7 +1598,7 @@ export const AdminAttendancePanel: React.FC<AdminAttendancePanelProps> = ({
                                 style={{ background: 'var(--bg-sunken)', borderColor: 'var(--line)' }}
                               >
                                 <div className="min-w-0">
-                                  <div className="font-semibold text-[11px] break-words">🔑 {pk.deviceName}</div>
+                                  <div className="font-semibold text-[11px] break-words">{pk.deviceName}</div>
                                   <div className="text-[10px] font-mono" style={{ color: 'var(--fg-faint)' }}>
                                     {new Date(pk.createdAt).toLocaleDateString('vi-VN')}
                                   </div>
@@ -1769,7 +1770,7 @@ export const AdminAttendancePanel: React.FC<AdminAttendancePanelProps> = ({
           >
             <label className="block space-y-1 text-xs">
               <span className="font-semibold">
-                📅 {isVi ? 'Link Google Sheet Deadline (CSV Sync)' : 'Deadline Google Sheet URL (CSV Sync)'}
+                <MinimalIllust name="calendar" size={14} /> {isVi ? 'Link Google Sheet Deadline (CSV Sync)' : 'Deadline Google Sheet URL (CSV Sync)'}
               </span>
               <input
                 type="url"

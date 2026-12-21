@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { MinimalIllust } from '../../components/MinimalIllustrations';
 import type {
   AttendancePasskeyItem,
   AttendancePublicProfile,
@@ -100,7 +101,7 @@ export const BiometricManagerModal: React.FC<BiometricManagerModalProps> = ({
               {isVi ? 'MENU QUẢN LÝ SINH TRẮC HỌC' : 'BIOMETRIC MANAGEMENT MENU'}
             </div>
             <h2 className="text-lg font-bold mt-0.5">
-              🔐 {isVi ? 'Passkey & Khuôn mặt AI' : 'Passkeys & Face AI'} · {displayName}
+              <MinimalIllust name="lock" size={16} /> {isVi ? 'Passkey & Khuôn mặt AI' : 'Passkeys & Face AI'} · {displayName}
             </h2>
           </div>
           <button
@@ -128,9 +129,14 @@ export const BiometricManagerModal: React.FC<BiometricManagerModalProps> = ({
                 ? isVi
                   ? '✓ Đã hoàn tất Setup bắt buộc — Sẵn sàng chấm công'
                   : '✓ Mandatory Setup complete — Ready to check in'
-                : isVi
-                  ? '⚠️ Chưa hoàn tất Setup — Cần đủ Hồ sơ + Khuôn mặt + Passkey để chấm công'
-                  : '⚠️ Setup incomplete — Profile + Face AI + Passkey required to check in'}
+                : (
+                  <span className="inline-flex items-center gap-1.5">
+                    <MinimalIllust name="warning" size={14} />
+                    {isVi
+                      ? 'Chưa hoàn tất Setup — Cần đủ Hồ sơ + Khuôn mặt + Passkey để chấm công'
+                      : 'Setup incomplete — Profile + Face AI + Passkey required to check in'}
+                  </span>
+                )}
             </span>
           </div>
         )}
@@ -150,7 +156,7 @@ export const BiometricManagerModal: React.FC<BiometricManagerModalProps> = ({
           >
             <div className="flex items-center justify-between gap-2">
               <div>
-                <div className="text-xs font-bold">📷 {isVi ? 'Khuôn mặt AI (128-d)' : 'Face AI Template (128-d)'}</div>
+                <div className="text-xs font-bold inline-flex items-center gap-1.5"><MinimalIllust name="camera" size={14} /> {isVi ? 'Khuôn mặt AI (128-d)' : 'Face AI Template (128-d)'}</div>
                 <div className="text-[11px] mt-0.5" style={{ color: 'var(--fg-faint)' }}>
                   {profile?.hasFace
                     ? profile.faceEnrolledAt
@@ -199,7 +205,7 @@ export const BiometricManagerModal: React.FC<BiometricManagerModalProps> = ({
                 className="px-3.5 py-1.5 rounded-full text-xs font-bold border-0 cursor-pointer transition hover:brightness-110 disabled:opacity-50"
                 style={{ background: 'var(--accent-fill)', color: 'var(--on-accent)' }}
               >
-                📷 {profile?.hasFace ? (isVi ? 'Đăng ký lại khuôn mặt' : 'Re-enroll Face') : isVi ? '+ Đăng ký khuôn mặt' : '+ Enroll Face'}
+                <MinimalIllust name="camera" size={13} /> {profile?.hasFace ? (isVi ? 'Đăng ký lại khuôn mặt' : 'Re-enroll Face') : isVi ? '+ Đăng ký khuôn mặt' : '+ Enroll Face'}
               </button>
 
               {profile?.hasFace && (
@@ -232,7 +238,7 @@ export const BiometricManagerModal: React.FC<BiometricManagerModalProps> = ({
                     className="px-3.5 py-1.5 rounded-full text-xs font-semibold border cursor-pointer"
                     style={{ background: 'transparent', borderColor: 'var(--danger)', color: 'var(--danger)' }}
                   >
-                    🗑️ {isVi ? 'Xóa khuôn mặt' : 'Delete Face'}
+                    <MinimalIllust name="trash" size={13} /> {isVi ? 'Xóa khuôn mặt' : 'Delete Face'}
                   </button>
                 )
               )}
@@ -247,7 +253,7 @@ export const BiometricManagerModal: React.FC<BiometricManagerModalProps> = ({
             <div className="flex items-center justify-between gap-2">
               <div>
                 <div className="text-xs font-bold">
-                  🔑 {isVi ? `Danh sách Passkey của bạn (${passkeys.length})` : `Your Passkeys (${passkeys.length})`}
+                  <MinimalIllust name="key" size={14} /> {isVi ? `Danh sách Passkey của bạn (${passkeys.length})` : `Your Passkeys (${passkeys.length})`}
                 </div>
                 <div className="text-[11px] mt-0.5" style={{ color: 'var(--fg-faint)' }}>
                   {isVi
@@ -285,7 +291,7 @@ export const BiometricManagerModal: React.FC<BiometricManagerModalProps> = ({
                       style={{ background: 'var(--bg-raised)', borderColor: 'var(--line)' }}
                     >
                       <div className="min-w-0">
-                        <div className="font-semibold break-words">🔑 {pk.deviceName}</div>
+                        <div className="font-semibold break-words inline-flex items-center gap-1.5"><MinimalIllust name="key" size={13} /> {pk.deviceName}</div>
                         <div className="text-[11px] font-mono" style={{ color: 'var(--fg-faint)' }}>
                           {isVi ? 'Đăng ký:' : 'Added:'} {new Date(pk.createdAt).toLocaleString('vi-VN')}
                         </div>
@@ -320,7 +326,7 @@ export const BiometricManagerModal: React.FC<BiometricManagerModalProps> = ({
                           className="px-2.5 py-1 rounded-lg border text-[11px] font-semibold cursor-pointer shrink-0"
                           style={{ background: 'transparent', borderColor: 'var(--danger)', color: 'var(--danger)' }}
                         >
-                          🗑️ {isVi ? 'Xóa Passkey' : 'Delete'}
+                          <MinimalIllust name="trash" size={12} /> {isVi ? 'Xóa Passkey' : 'Delete'}
                         </button>
                       )}
                     </div>

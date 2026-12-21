@@ -14,6 +14,7 @@ import {
   type ActivityNavTarget,
 } from '../ui/ActivityNotificationPanel';
 import { CommunityNavRail } from '../ui/CommunityNavRail';
+import { MinimalIllust } from '../components/MinimalIllustrations';
 import { DirectMessagesView } from '../ui/DirectMessagesView';
 import { GroupRoomsAndScrimmages } from '../ui/GroupRoomsAndScrimmages';
 import { F3dnProfileCard } from '../ui/F3dnProfileCard';
@@ -2354,7 +2355,7 @@ export const CommunityPage: React.FC = () => {
                                 </div>
                                 <div className="shrink-0 font-mono text-[11px] flex items-center gap-3" style={{ color: 'var(--fg-muted)' }}>
                                   <span>♥ {p.votes}</span>
-                                  <span>💬 {p.comments.length}</span>
+                                  <span className="inline-flex items-center gap-1"><MinimalIllust name="chat" size={13} /> {p.comments.length}</span>
                                 </div>
                               </div>
                             ))}
@@ -2590,7 +2591,7 @@ export const CommunityPage: React.FC = () => {
                     <div className="p-4 border-b space-y-3" style={{ borderColor: 'var(--line)', background: 'var(--bg-high)' }}>
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <p className="font-mono text-xs font-bold uppercase tracking-wider" style={{ color: 'var(--accent)' }}>
-                          📁 {isVi ? 'Bộ sưu tập đã lưu' : 'Saved Collections'}
+                          <MinimalIllust name="folder" size={14} /> {isVi ? 'Bộ sưu tập đã lưu' : 'Saved Collections'}
                         </p>
                         <form onSubmit={createSavedCollection} className="flex items-center gap-1.5">
                           <input

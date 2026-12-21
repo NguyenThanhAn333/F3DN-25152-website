@@ -2,6 +2,7 @@ import React from 'react';
 import { ASSET_BASE } from '../data/content';
 import { useAppStore } from '../store/appStore';
 import { Reveal } from '../ui/Reveal';
+import { MinimalIllust } from '../components/MinimalIllustrations';
 
 interface SponsorItem {
   id: string;
@@ -215,7 +216,7 @@ export const SponsorsSection: React.FC = () => {
                   onClick={() => navigate('home', 'contact')}
                   className="f3-btn f3-btn-primary px-6 py-3 text-sm font-bold"
                 >
-                  {isVi ? '🤝 Tài trợ cho đội' : '🤝 Sponsor Our Team'}
+                  <span className="inline-flex items-center gap-1.5"><MinimalIllust name="handshake" size={15} /> {isVi ? 'Tài trợ cho đội' : 'Sponsor Our Team'}</span>
                 </button>
                 <a
                   href="mailto:f3dn43.25152@gmail.com?subject=Sponsorship%20Inquiry%20-%20FTC%20Team%20F3DN%20%2325152"

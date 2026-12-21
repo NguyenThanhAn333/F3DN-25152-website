@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { achievementImage, CONTENT } from '../data/content';
 import { apiClient, type OwnerOverviewResponse } from '../services/apiClient';
 import { useAppStore } from '../store/appStore';
+import { MinimalIllust } from '../components/MinimalIllustrations';
 import type { Language, SiteContentOverrides } from '../types';
 
 const OWNER_EMAILS = ['vunguyen4490@gmail.com', 'lebathiennhan2010@gmail.com'];
@@ -650,7 +651,7 @@ export const OwnerDashboardPage: React.FC = () => {
                     className="px-3.5 py-2 rounded-xl border text-xs font-semibold flex items-center justify-center cursor-pointer"
                     style={{ background: 'var(--bg-raised)', borderColor: 'var(--line-strong)', color: 'var(--fg)' }}
                   >
-                    📷 {isVi ? 'Tải ảnh từ máy' : 'Upload photo'}
+                    <MinimalIllust name="camera" size={14} /> {isVi ? 'Tải ảnh từ máy' : 'Upload photo'}
                     <input
                       type="file"
                       accept="image/*"

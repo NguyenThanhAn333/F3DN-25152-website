@@ -4,6 +4,7 @@ import { useAppStore } from '../store/appStore';
 import { Reveal } from '../ui/Reveal';
 import { ScrollFillText } from '../ui/ScrollFillText';
 import { ImageLightboxModal, type LightboxImage } from '../components/ImageLightboxModal';
+import { MinimalIllust } from '../components/MinimalIllustrations';
 
 export const AboutSection: React.FC = () => {
   const { content, lang, siteConfig, user, navigate } = useAppStore();
@@ -67,7 +68,7 @@ export const AboutSection: React.FC = () => {
                   color: '#f0ecdd',
                 }}
               >
-                🔍 {isVi ? 'Xem ảnh lớn' : 'View full photo'}
+                <MinimalIllust name="search" size={13} /> {isVi ? 'Xem ảnh lớn' : 'View full photo'}
               </span>
             </button>
           </Reveal>

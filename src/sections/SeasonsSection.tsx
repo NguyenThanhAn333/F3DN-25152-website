@@ -4,6 +4,7 @@ import { achievementImage } from '../data/content';
 import { useAppStore } from '../store/appStore';
 import { Reveal } from '../ui/Reveal';
 import { ImageLightboxModal, type LightboxImage } from '../components/ImageLightboxModal';
+import { MinimalIllust } from '../components/MinimalIllustrations';
 
 interface SeasonAward {
   nameVi: string;
@@ -267,7 +268,7 @@ export const SeasonsSection: React.FC = () => {
                         boxShadow: '0 4px 14px rgba(245, 158, 11, 0.38)',
                       }}
                     >
-                      🏆 {isVi ? season.topAwardVi : season.topAwardEn}
+                      <MinimalIllust name="trophy" size={13} /> {isVi ? season.topAwardVi : season.topAwardEn}
                     </span>
                   </div>
                 </div>
@@ -357,7 +358,7 @@ export const SeasonsSection: React.FC = () => {
                     {selectedSeason.name}
                   </h3>
                   <p className="text-sm font-semibold text-amber-400">
-                    🏆 {isVi ? selectedSeason.topAwardVi : selectedSeason.topAwardEn}
+                    <MinimalIllust name="trophy" size={14} /> {isVi ? selectedSeason.topAwardVi : selectedSeason.topAwardEn}
                   </p>
                 </div>
                 <button

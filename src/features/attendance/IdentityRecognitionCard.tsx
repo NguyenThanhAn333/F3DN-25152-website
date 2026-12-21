@@ -4,6 +4,7 @@ import {
   getSubteamLabel,
   type RecognizedIdentityResult,
 } from '../../types/attendance';
+import { MinimalIllust, type MinimalIllustName } from '../../components/MinimalIllustrations';
 
 interface IdentityRecognitionCardProps {
   identity: RecognizedIdentityResult;
@@ -31,16 +32,16 @@ export const IdentityRecognitionCard: React.FC<IdentityRecognitionCardProps> = (
   onDismiss,
   compact = false,
 }) => {
-  const methodBadge =
+  const methodBadge: { icon: MinimalIllustName; label: string; detail?: string } =
     identity.method === 'passkey'
       ? {
-          icon: '👆',
+          icon: 'fingerprint',
           label: isVi ? 'Vân tay / Passkey' : 'Fingerprint / Passkey',
           detail: identity.deviceName || undefined,
         }
       : identity.method === 'face-1to1'
         ? {
-            icon: '📷',
+            icon: 'camera',
             label: isVi ? 'Khuôn mặt AI (1:1)' : 'Face AI (1:1)',
             detail:
               identity.matchPercent !== undefined
@@ -49,7 +50,7 @@ export const IdentityRecognitionCard: React.FC<IdentityRecognitionCardProps> = (
           }
         : identity.method === 'face-1toN'
           ? {
-              icon: '📷',
+              icon: 'camera',
               label: isVi ? 'Khuôn mặt AI (1:N)' : 'Face AI (1:N)',
               detail:
                 identity.matchPercent !== undefined
@@ -57,7 +58,7 @@ export const IdentityRecognitionCard: React.FC<IdentityRecognitionCardProps> = (
                   : undefined,
             }
           : {
-              icon: '🔢',
+              icon: 'keypad',
               label: isVi ? 'Mã PIN cá nhân' : 'Personal PIN',
               detail: undefined,
             };
@@ -192,7 +193,7 @@ export const IdentityRecognitionCard: React.FC<IdentityRecognitionCardProps> = (
               color: 'var(--fg)',
             }}
           >
-            <span>{methodBadge.icon}</span>
+            <MinimalIllust name={methodBadge.icon} size={13} />
             <span>{methodBadge.label}</span>
             {methodBadge.detail && (
               <span style={{ color: 'var(--green)' }}>· {methodBadge.detail}</span>

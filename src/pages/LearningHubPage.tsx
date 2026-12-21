@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { useAppStore } from '../store/appStore';
 import { Reveal } from '../ui/Reveal';
+import { MinimalIllust, type MinimalIllustName } from '../components/MinimalIllustrations';
 
 type StemCategory = 'cad' | 'programming' | 'electronics' | 'robotics';
 type LessonLevel = 'Beginner' | 'Intermediate' | 'Advanced';
@@ -26,11 +27,11 @@ interface StemLesson {
   nextLessonId?: string;
 }
 
-const CATEGORIES: Array<{ id: StemCategory; labelVi: string; labelEn: string; icon: string }> = [
-  { id: 'cad', labelVi: '3D Design (CAD)', labelEn: '3D Design (CAD)', icon: '📐' },
-  { id: 'programming', labelVi: 'Programming', labelEn: 'Programming', icon: '💻' },
-  { id: 'electronics', labelVi: 'Electronics', labelEn: 'Electronics', icon: '⚡' },
-  { id: 'robotics', labelVi: 'Robotics', labelEn: 'Robotics', icon: '🤖' },
+const CATEGORIES: Array<{ id: StemCategory; labelVi: string; labelEn: string; icon: MinimalIllustName }> = [
+  { id: 'cad', labelVi: '3D Design (CAD)', labelEn: '3D Design (CAD)', icon: 'ruler' },
+  { id: 'programming', labelVi: 'Programming', labelEn: 'Programming', icon: 'laptop' },
+  { id: 'electronics', labelVi: 'Electronics', labelEn: 'Electronics', icon: 'bolt' },
+  { id: 'robotics', labelVi: 'Robotics', labelEn: 'Robotics', icon: 'robot' },
 ];
 
 const LESSONS: StemLesson[] = [
@@ -289,7 +290,7 @@ export const LearningHubPreviewSection: React.FC = () => {
               onClick={() => navigate('learn')}
               className="f3-btn f3-btn-primary px-6 py-3 text-sm font-bold shrink-0"
             >
-              {isVi ? '📚 Mở Góc học tập STEM →' : '📚 Open STEM Learning Hub →'}
+              <span className="inline-flex items-center gap-1.5"><MinimalIllust name="book" size={15} /> {isVi ? 'Mở Góc học tập STEM →' : 'Open STEM Learning Hub →'}</span>
             </button>
           </Reveal>
 
@@ -304,7 +305,7 @@ export const LearningHubPreviewSection: React.FC = () => {
                   className="text-left rounded-2xl p-5 border space-y-2 cursor-pointer transition hover:-translate-y-0.5"
                   style={{ background: 'var(--bg-raised)', borderColor: 'var(--line)' }}
                 >
-                  <span className="text-2xl">{cat.icon}</span>
+                  <span style={{ color: 'var(--accent)' }}><MinimalIllust name={cat.icon} size={24} /></span>
                   <h3 className="text-base font-bold" style={{ color: 'var(--fg)' }}>
                     {isVi ? cat.labelVi : cat.labelEn}
                   </h3>
@@ -448,7 +449,7 @@ export const LearningHubPage: React.FC = () => {
                     borderColor: active ? 'var(--fg)' : 'var(--line-strong)',
                   }}
                 >
-                  {cat.icon} {isVi ? cat.labelVi : cat.labelEn}
+                  <MinimalIllust name={cat.icon} size={14} /> {isVi ? cat.labelVi : cat.labelEn}
                 </button>
               );
             })}
@@ -498,7 +499,7 @@ export const LearningHubPage: React.FC = () => {
                   >
                     <div className="flex items-center justify-between gap-2 flex-wrap">
                       <span className="font-mono text-[11px]" style={{ color: 'var(--fg-muted)' }}>
-                        {cat?.icon} {isVi ? cat?.labelVi : cat?.labelEn}
+                        {cat && <MinimalIllust name={cat.icon} size={13} />} {isVi ? cat?.labelVi : cat?.labelEn}
                       </span>
                       <span
                         className="px-2 py-0.5 rounded-full font-mono text-[10px] font-bold border"
@@ -560,7 +561,7 @@ export const LearningHubPage: React.FC = () => {
               {/* Objectives */}
               <div className="space-y-2.5">
                 <h3 className="font-mono text-xs uppercase tracking-[0.14em]" style={{ color: 'var(--accent)' }}>
-                  {isVi ? '🎯 Mục tiêu bài học' : '🎯 Learning Objectives'}
+                  <MinimalIllust name="target" size={15} /> {isVi ? 'Mục tiêu bài học' : 'Learning Objectives'}
                 </h3>
                 <ul className="space-y-1.5 pl-4 list-disc text-sm" style={{ color: 'var(--fg)' }}>
                   {(isVi ? activeLesson.objectivesVi : activeLesson.objectivesEn).map((obj) => (
@@ -572,7 +573,7 @@ export const LearningHubPage: React.FC = () => {
               {/* Step-by-step Guide */}
               <div className="space-y-3">
                 <h3 className="font-mono text-xs uppercase tracking-[0.14em]" style={{ color: 'var(--accent)' }}>
-                  {isVi ? '🛠 Hướng dẫn từng bước' : '🛠 Step-by-Step Guide'}
+                  <MinimalIllust name="wrench" size={15} /> {isVi ? 'Hướng dẫn từng bước' : 'Step-by-Step Guide'}
                 </h3>
                 <ol className="space-y-2.5">
                   {(isVi ? activeLesson.stepsVi : activeLesson.stepsEn).map((step, i) => (
@@ -622,7 +623,7 @@ export const LearningHubPage: React.FC = () => {
                 style={{ background: 'var(--bg-high)', borderColor: 'var(--line-strong)' }}
               >
                 <h3 className="font-mono text-xs uppercase tracking-[0.14em] text-emerald-400">
-                  {isVi ? '✅ Bài tập thực hành' : '✅ Practical Exercise'}
+                  <MinimalIllust name="check" size={15} /> {isVi ? 'Bài tập thực hành' : 'Practical Exercise'}
                 </h3>
                 <p className="text-sm leading-relaxed" style={{ color: 'var(--fg)' }}>
                   {isVi ? activeLesson.exerciseVi : activeLesson.exerciseEn}

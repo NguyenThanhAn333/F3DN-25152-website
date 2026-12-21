@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import type { Language } from '../../types';
 import { FTC_CARDS, pickText, shuffleArray, type FtcCard } from './ftcDeckData';
 import { launchFireworks } from './fireworks';
+import { MinimalIllust } from '../../components/MinimalIllustrations';
 
 interface FloatingTarget {
   uid: string;
@@ -391,7 +392,7 @@ export const BlastGame: React.FC<BlastGameProps> = ({
         >
           <div className="space-y-1">
             <span className="font-mono text-[11px] uppercase tracking-wider" style={{ color: 'var(--accent)' }}>
-              {isVi ? '🎯 Bắn đúng thuật ngữ cho định nghĩa này' : '🎯 Blast the term matching this definition'} ·{' '}
+              <MinimalIllust name="target" size={14} /> {isVi ? 'Bắn đúng thuật ngữ cho định nghĩa này' : 'Blast the term matching this definition'} ·{' '}
               {promptCard.tag}
             </span>
             <p className="text-sm sm:text-base font-semibold leading-snug">
@@ -488,7 +489,7 @@ export const BlastGame: React.FC<BlastGameProps> = ({
 
           <div className="text-center pt-2">
             <button type="button" onClick={startGame} className="f3-btn f3-btn-primary">
-              {isVi ? 'Bắn lượt mới 🚀' : 'Play Blast Again 🚀'}
+              <span className="inline-flex items-center gap-1.5">{isVi ? 'Bắn lượt mới' : 'Play Blast Again'} <MinimalIllust name="rocket" size={14} /></span>
             </button>
           </div>
         </div>
@@ -542,7 +543,7 @@ export const BlastGame: React.FC<BlastGameProps> = ({
                   : 'Read the definition prompt and click the floating asteroid with the matching FTC term. Build streaks for up to x4 score multipliers — wrong hits cost -2.0s!'}
               </p>
               <button type="button" onClick={startGame} className="f3-btn f3-btn-primary">
-                {isVi ? `Bắt đầu bắn (${duration}s) 🚀` : `Launch Blast (${duration}s) 🚀`}
+                <span className="inline-flex items-center gap-1.5">{isVi ? `Bắt đầu bắn (${duration}s)` : `Launch Blast (${duration}s)`} <MinimalIllust name="rocket" size={14} /></span>
               </button>
             </div>
           )}

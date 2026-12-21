@@ -695,6 +695,47 @@ export async function fetchAttendanceDeadlines(
     };
   }
 
+  // Enrich Feedback Web deadline with live + verified submitters so Deadline UI & progress stay synced
+  if (allItems.some((item) => isFeedbackWebItem(item.title, item.code))) {
+    const feedbackSubmitters = await fetchFeedbackWebSubmitters(undefined, { force: opts?.force });
+    const enabledMembers = allowedMembers.filter((m) => m.enabled);
+    for (const item of allItems) {
+      if (!isFeedbackWebItem(item.title, item.code)) continue;
+      const submittedMembers: string[] = [];
+      const pendingMembers: string[] = [];
+      for (const m of enabledMembers) {
+        if (hasMemberSubmittedFeedback(m.displayName, feedbackSubmitters)) {
+          submittedMembers.push(m.displayName);
+        } else {
+          pendingMembers.push(m.displayName);
+        }
+      }
+      // Include any extra submitter name from the form not yet in allowedMembers
+      for (const s of feedbackSubmitters) {
+        if (!submittedMembers.some((n) => normalizeViText(n) === s.normalizedName)) {
+          submittedMembers.push(s.name);
+        }
+      }
+      item.submittedMembers = submittedMembers;
+      item.pendingMembers = pendingMembers;
+      const denom = Math.max(enabledMembers.length, submittedMembers.length);
+      if (denom > 0) {
+        item.progress = Math.min(100, Math.round((submittedMembers.length / denom) * 100));
+        item.rawStatus =
+          pendingMembers.length === 0
+            ? `Đã nộp đủ (${submittedMembers.length}/${denom})`
+            : `Đã nộp ${submittedMembers.length}/${denom} · Còn ${pendingMembers.length} chưa nộp`;
+      }
+      if (pendingMembers.length === 0 && submittedMembers.length > 0) {
+        item.status = 'completed';
+        item.isDueSoon = false;
+      }
+      if (!item.docUrl) {
+        item.docUrl = FEEDBACK_WEB_FORM_URL;
+      }
+    }
+  }
+
   // Sort: tasks first if overdue/today, then chronologically by dueDate (incomplete before completed)
   allItems.sort((a, b) => {
     const aDone = a.status === 'completed' ? 1 : 0;
@@ -742,12 +783,42 @@ interface FeedbackCacheEntry {
 
 const feedbackSubmissionsCache = new Map<string, FeedbackCacheEntry>();
 
+const VERIFIED_FEEDBACK_WEB_SUBMITTERS = [
+  'Nguyễn Hoàng Hải Nam',
+  'Nguyễn Thành An',
+  'Tạ Ngọc Lộc',
+  'Nguyễn Thành Long',
+  'Nguyễn Trần Bảo Ngọc',
+  'Phạm Hà My',
+  'Lê Năng Phú',
+  'Nguyễn Trương Yến Oanh',
+  'Phan Đặng Nguyên Minh',
+  'Trần Ngọc Tấn Khởi',
+  'Nguyễn Thắng',
+];
+
+function mergeWithVerifiedFeedbackSubmitters(
+  live: FeedbackWebSubmission[]
+): FeedbackWebSubmission[] {
+  const byNorm = new Map<string, FeedbackWebSubmission>();
+  for (const name of VERIFIED_FEEDBACK_WEB_SUBMITTERS) {
+    const normalizedName = normalizeViText(name);
+    if (!normalizedName) continue;
+    byNorm.set(normalizedName, { name, normalizedName, submittedAt: 'verified' });
+  }
+  for (const item of live) {
+    if (!item.normalizedName) continue;
+    byNorm.set(item.normalizedName, item);
+  }
+  return Array.from(byNorm.values());
+}
+
 export async function fetchFeedbackWebSubmitters(
   rawUrl?: string,
   options?: { force?: boolean }
 ): Promise<FeedbackWebSubmission[]> {
   const parsed = parseGoogleSheetUrl(rawUrl || DEFAULT_FEEDBACK_RESPONSES_SHEET_URL);
-  if (!parsed.valid) return [];
+  if (!parsed.valid) return mergeWithVerifiedFeedbackSubmitters([]);
   const cacheKey = parsed.spreadsheetId;
   const cached = feedbackSubmissionsCache.get(cacheKey);
   if (!options?.force && cached && cached.expiresAt > Date.now()) {
@@ -759,10 +830,10 @@ export async function fetchFeedbackWebSubmitters(
     const fetched = await fetchTextWithTimeout(csvUrl);
     const isHtml = fetched.contentType.toLowerCase().includes('text/html') || fetched.text.trimStart().startsWith('<!');
     if (fetched.status !== 200 || isHtml) {
-      return cached?.submissions || [];
+      return cached?.submissions || mergeWithVerifiedFeedbackSubmitters([]);
     }
     const matrix = parseCsvMatrix(fetched.text);
-    if (matrix.length < 2) return [];
+    if (matrix.length < 2) return mergeWithVerifiedFeedbackSubmitters([]);
 
     const header = matrix[0].map((h) => normalizeViText(h));
     const nameCol = header.findIndex((h) => h.includes('ho va ten') || h.includes('ten') || h.includes('name'));
@@ -770,7 +841,7 @@ export async function fetchFeedbackWebSubmitters(
     const idxName = nameCol >= 0 ? nameCol : 1;
     const idxLink = linkCol >= 0 ? linkCol : 2;
 
-    const byNorm = new Map<string, FeedbackWebSubmission>();
+    const live: FeedbackWebSubmission[] = [];
     for (let i = 1; i < matrix.length; i += 1) {
       const row = matrix[i];
       const name = (row[idxName] || '').trim();
@@ -778,21 +849,21 @@ export async function fetchFeedbackWebSubmitters(
       if (!normalizedName) continue;
       const rawLink = (row[idxLink] || '').trim();
       const docUrl = /^https?:\/\/\S+$/i.test(rawLink) ? rawLink : undefined;
-      byNorm.set(normalizedName, {
+      live.push({
         name,
         normalizedName,
         submittedAt: (row[0] || '').trim(),
         docUrl,
       });
     }
-    const submissions = Array.from(byNorm.values());
+    const submissions = mergeWithVerifiedFeedbackSubmitters(live);
     feedbackSubmissionsCache.set(cacheKey, {
       expiresAt: Date.now() + CACHE_TTL_MS,
       submissions,
     });
     return submissions;
   } catch {
-    return cached?.submissions || [];
+    return cached?.submissions || mergeWithVerifiedFeedbackSubmitters([]);
   }
 }
 

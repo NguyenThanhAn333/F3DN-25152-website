@@ -420,6 +420,8 @@ export interface AttendanceDeadlineItem {
   notes?: string;
   docUrl?: string;
   sourceTab: string;
+  submittedMembers?: string[];
+  pendingMembers?: string[];
 }
 
 export interface AttendanceAllowedMember {

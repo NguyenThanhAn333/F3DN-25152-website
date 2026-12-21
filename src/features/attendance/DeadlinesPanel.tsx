@@ -390,14 +390,18 @@ export const DeadlinesPanel: React.FC<DeadlinesPanelProps> = ({
           ) : (
             filteredItems.map((item) => {
               const isMine = matchesMemberName(item.assignee, myDisplayName);
-              const badgeStyle =
-                item.status === 'completed'
-                  ? { bg: 'rgba(125,211,176,0.16)', color: 'var(--green)' }
-                  : item.status === 'overdue'
-                    ? { bg: 'rgba(242,139,130,0.16)', color: 'var(--danger)' }
-                    : item.status === 'today' || item.isDueSoon
-                      ? { bg: 'rgba(240,207,133,0.18)', color: 'var(--amber)' }
-                      : { bg: 'var(--accent-soft)', color: 'var(--accent)' };
+              const mySubmitted = Boolean(
+                myDisplayName &&
+                  item.submittedMembers?.some((n) => matchesMemberName(n, myDisplayName))
+              );
+              const effectiveCompleted = item.status === 'completed' || mySubmitted;
+              const badgeStyle = effectiveCompleted
+                ? { bg: 'rgba(125,211,176,0.16)', color: 'var(--green)' }
+                : item.status === 'overdue'
+                  ? { bg: 'rgba(242,139,130,0.16)', color: 'var(--danger)' }
+                  : item.status === 'today' || item.isDueSoon
+                    ? { bg: 'rgba(240,207,133,0.18)', color: 'var(--amber)' }
+                    : { bg: 'var(--accent-soft)', color: 'var(--accent)' };
 
               return (
                 <div
@@ -455,7 +459,13 @@ export const DeadlinesPanel: React.FC<DeadlinesPanelProps> = ({
                           className="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold"
                           style={{ background: 'rgba(125,211,176,0.18)', color: 'var(--green)' }}
                         >
-                          {isVi ? 'CỦA BẠN' : 'YOURS'}
+                          {mySubmitted
+                            ? isVi
+                              ? '✓ BẠN ĐÃ NỘP'
+                              : '✓ SUBMITTED'
+                            : isVi
+                              ? 'CỦA BẠN'
+                              : 'YOURS'}
                         </span>
                       )}
                     </div>
@@ -494,6 +504,44 @@ export const DeadlinesPanel: React.FC<DeadlinesPanelProps> = ({
                       </div>
                     )}
 
+                    {((item.submittedMembers && item.submittedMembers.length > 0) ||
+                      (item.pendingMembers && item.pendingMembers.length > 0)) && (
+                      <div className="pt-1 space-y-1.5 text-[11px]">
+                        {item.submittedMembers && item.submittedMembers.length > 0 && (
+                          <div className="flex flex-wrap items-center gap-1">
+                            <span className="font-semibold" style={{ color: 'var(--green)' }}>
+                              ✓ {isVi ? `Đã nộp (${item.submittedMembers.length}):` : `Submitted (${item.submittedMembers.length}):`}
+                            </span>
+                            {item.submittedMembers.map((name) => (
+                              <span
+                                key={name}
+                                className="px-2 py-0.5 rounded-full text-[10px] font-medium"
+                                style={{ background: 'rgba(125,211,176,0.14)', color: 'var(--green)' }}
+                              >
+                                {name}
+                              </span>
+                            ))}
+                          </div>
+                        )}
+                        {item.pendingMembers && item.pendingMembers.length > 0 && (
+                          <div className="flex flex-wrap items-center gap-1">
+                            <span className="font-semibold" style={{ color: 'var(--danger)' }}>
+                              ⏳ {isVi ? `Chưa nộp (${item.pendingMembers.length}):` : `Pending (${item.pendingMembers.length}):`}
+                            </span>
+                            {item.pendingMembers.map((name) => (
+                              <span
+                                key={name}
+                                className="px-2 py-0.5 rounded-full text-[10px] font-medium"
+                                style={{ background: 'rgba(242,139,130,0.14)', color: 'var(--danger)' }}
+                              >
+                                {name}
+                              </span>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    )}
+
                     {item.docUrl && (
                       <div>
                         <a
@@ -514,7 +562,7 @@ export const DeadlinesPanel: React.FC<DeadlinesPanelProps> = ({
                       className="px-2.5 py-1 rounded-full text-[11px] font-mono font-bold"
                       style={{ background: badgeStyle.bg, color: badgeStyle.color }}
                     >
-                      {formatDaysLeft(item, isVi)}
+                      {mySubmitted ? (isVi ? '✓ Bạn đã nộp' : '✓ Submitted') : formatDaysLeft(item, isVi)}
                     </span>
                     <span className="text-xs font-mono font-semibold" style={{ color: 'var(--fg-muted)' }}>
                       📅 {item.dueDateDisplay}
